@@ -5,7 +5,7 @@
 #include <SDL.h>
 #include "core/screen.h"
 
-enum { ST_WELCOME = 0, ST_UI, ST_THEME, ST_WIFI, ST_TIME, ST_CONTROLS, ST_DONE, ST_COUNT };
+enum { ST_WELCOME = 0, ST_UI, ST_WIFI, ST_TIME, ST_CONTROLS, ST_DONE, ST_COUNT };
 enum { SU_TIME_ROWS = 4 };   /* time zone, date, time, 24-hour clock; row 4 = next */
 
 typedef struct {

@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RELEASES_REPO="${RELEASES_REPO:-pocket-foundation/pocket-os-releases}"
+RELEASES_REPO="${RELEASES_REPO:-pocket-foundation/pocket-os}"
 PUSH=0; PKG=""; NOTES=""
 for a in "$@"; do
     case "$a" in

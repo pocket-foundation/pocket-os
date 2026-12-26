@@ -35,7 +35,6 @@ pub static SYSTEMS: &[System] = &[
     s("nes", "fc|famicom", "Nintendo - Nintendo Entertainment System", ".nes|.unf|.unif|.fds|.zip"),
     s("fds", "", "Nintendo - Family Computer Disk System", ".fds|.nes|.unf|.unif|.zip"),
     s("snes", "supernintendo", "Nintendo - Super Nintendo Entertainment System", ".sfc|.smc|.swc|.fig|.bs|.st|.zip"),
-    s("sfc", "", "Nintendo - Super Nintendo Entertainment System", ".sfc|.smc|.swc|.fig|.bs|.st|.zip"),
     s("mastersystem", "sms", "Sega - Master System - Mark III", ".sms|.sg|.bin|.zip"),
     s("sg-1000", "sg1000", "Sega - SG-1000", ".sg|.bin|.zip"),
     s("megadrive", "md|mega_drive", "Sega - Mega Drive - Genesis", ".md|.gen|.smd|.mdx|.68k|.bin|.zip"),

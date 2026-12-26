@@ -64,3 +64,6 @@ void gp_stage_dirty(void);
  * drawer's area. */
 int      gp_stage_ok(app_ctx_t *ctx);
 SDL_Rect gp_drawer_rect(void);
+/* Clock and battery above the game picture (drawn by gp_frame); the sig changes with what they show. */
+SDL_Rect gp_status_rect(void);
+unsigned gp_status_sig(void);

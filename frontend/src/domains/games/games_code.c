@@ -65,11 +65,13 @@ static void core_log(int level, const char *fmt, ...) {
     if (level >= LOG_WARN) fputs(b, stderr);
 }
 
-/* Only these two are asked to talk: the others write to the log themselves, as before. */
+/* Only these two are asked to talk: the others write to the log themselves, as before. They are told
+ * "none" in so many words: Handy (Lynx) never looks at the answer and calls whatever is in there. */
 int games_code_env(unsigned cmd, void *data) {
-    if (cmd != ENV_LOG || !data || (!is("psx") && !is("dreamcast"))) return 0;
-    ((struct log_cb *)data)->log = core_log;
-    return 1;
+    if (cmd != ENV_LOG || !data) return 0;
+    int talk = is("psx") || is("dreamcast");
+    ((struct log_cb *)data)->log = talk ? core_log : NULL;
+    return talk;
 }
 
 static int get(FILE *f, long at, char *out, size_t n) { return fseek(f, at, SEEK_SET) == 0 && fread(out, 1, n, f) == n; }
@@ -111,7 +113,7 @@ void games_code_file(const char *path) {
         if (cheat_psp_id(path, id, sizeof(id)) && strlen(id) == 10) { memmove(id + 4, id + 5, 6); disc_code(id); }
         return;
     }
-    int md = is("megadrive") || is("genesis"), sn = is("snes") || is("sfc"), gb = is("gb") || is("gbc") || is("gba");
+    int md = is("megadrive") || is("genesis"), sn = is("snes"), gb = is("gb") || is("gbc") || is("gba");
     FILE *f = md || sn || gb ? fopen(path, "rb") : NULL;
     if (!f) return;
     if (md) mega(f);

@@ -14,7 +14,11 @@
  * press hotkey in hotkeys.conf, so those keep working exactly as configured.
  *
  * Side switch: core/side_switch.h gives on / off; prefs side_fn says what on
- * means. Applied at start without a toast, on each flip with one. */
+ * means. Applied at start, on each flip with a toast. The UI also starts anew
+ * after each port, so a mute or unmute by hand (volume keys, Control Center)
+ * is kept in <run>/side-hand until the switch is moved or the handheld is off.
+ * Starting muted by the switch is said once: no sound must not look broken. */
+#define _POSIX_C_SOURCE 200809L
 #include "shell/shell_priv.h"
 #include "core/hold.h"
 #include "core/leds.h"
@@ -26,7 +30,12 @@
 #include "domains/games/game_overlay_screen.h"
 #include "domains/settings/settings_screen.h"
 
+#include "shell/boot_handover.h"
+#include "core/dev_mode.h"
+
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 #define HOME_HOLD_MS 600u
 #define LOCK_TOAST_MS 2500u
@@ -86,7 +95,48 @@ static const char *flip_toast(int fn, int on) {
     }
 }
 
-static void side_tick(app_ctx_t *ctx) {
+/* ---- a mute or unmute by hand, kept over a restart of the UI ---- */
+
+static int g_say;           /* "muted by the side switch" is still to be said */
+static int g_hand = -1;     /* what <run>/side-hand holds: -1 nothing, else the mute set by hand */
+
+static int hand_path(char *p, size_t cap) {
+    const char *d = getenv("POCKET_RUN_DIR");
+    if (dev_snapshot_active() && !d) return 0;
+    snprintf(p, cap, "%s/side-hand", d && d[0] ? d : "/run/pocketos");
+    return 1;
+}
+
+static int switch_mutes(void) { return g_on == 1 && (g_fn == SIDE_FN_SILENT || g_fn == SIDE_FN_STEALTH); }
+
+static void hand_restore(void) {   /* at start, after the switch was applied */
+    char p[256];
+    int on = -1, mute = -1;
+    FILE *fp = hand_path(p, sizeof(p)) ? fopen(p, "r") : NULL;
+    if (fp) {
+        if (fscanf(fp, "%d %d", &on, &mute) == 2 && on == g_on && (mute == 0 || mute == 1)) {
+            sys_hw_set_speaker_mute(mute);
+            g_hand = mute;
+        }
+        fclose(fp);
+    }
+    g_say = sys_hw_speaker_muted() && switch_mutes() && !getenv("POCKET_RESUME");
+    fprintf(stderr, "[PocketOS] sound at start: %s%s\n", sys_hw_speaker_muted() ? "muted" : "on", g_hand >= 0 ? " (set by hand)" : "");
+}
+
+static void hand_note(void) {
+    int muted = sys_hw_speaker_muted(), hand = muted != switch_mutes() ? muted : -1;
+    char p[256];
+    if (hand == g_hand || !hand_path(p, sizeof(p))) return;
+    g_hand = hand;
+    if (hand < 0) { unlink(p); return; }
+    FILE *fp = fopen(p, "w");
+    if (!fp) return;
+    fprintf(fp, "%d %d\n", g_on, hand);
+    fclose(fp);
+}
+
+static void side_apply(app_ctx_t *ctx) {
     int flipped = side_switch_poll();
     int fn = prefs_get()->side_fn, on = side_switch_on();
     if (fn == g_fn && on == g_on) return;
@@ -156,6 +206,16 @@ void keys_home(app_ctx_t *ctx, input_action_t act) {
     g_armed = 1;
     g_home_t0 = SDL_GetTicks();
     g_home_rel = hold_releases();
+}
+
+static void side_tick(app_ctx_t *ctx) {
+    int boot = g_fn < 0;
+    side_apply(ctx);
+    if (boot) hand_restore();
+    else hand_note();
+    if (!g_say || boot_handover_active()) return;
+    g_say = 0;
+    if (sys_hw_speaker_muted()) shell_toast(ctx, "Muted by the side switch", 0);
 }
 
 void keys_tick(app_ctx_t *ctx) {

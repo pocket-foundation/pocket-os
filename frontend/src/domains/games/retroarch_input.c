@@ -18,7 +18,7 @@
  * device for something else (mGBA's gyro / tilt emulation reads it). PS1,
  * arcade, ports and anything not listed trust the core instead. */
 static const char *const DIGITAL[] = {
-    "gb", "gbc", "gba", "nes", "fds", "snes", "sfc", "mastersystem", "sg-1000", "megadrive", "genesis",
+    "gb", "gbc", "gba", "nes", "fds", "snes", "mastersystem", "sg-1000", "megadrive", "genesis",
     "gamegear", "sega32x", "segacd", "pcengine", "pcenginecd", "ngp", "ngpc", "wonderswan",
     "wonderswancolor", "atari2600", "atari7800", "atarilynx", "neogeo", "cps1", "cps2", "cps3",
 };

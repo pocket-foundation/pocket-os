@@ -1,0 +1,60 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Keeps what lives in the system slot over an update. An update writes a whole new
+# system into the other slot; everything of the user is on the card (.pocketos/,
+# saves/, ...) except the few things below, which can't be there (exFAT has no
+# ":" in names and no permissions). At the first start of a new system they are
+# copied from the slot that ran before. The old slot is only read.
+# A new thing kept in the slot must be added to KEEP; better: keep it on the card.
+# Before S40bluetoothd and S50dropbear. Test: scripts/test-carry.sh
+
+KEEP="var/lib/bluetooth etc/dropbear"
+ROOT="${POCKET_CARRY_ROOT:-}"
+DONE="$ROOT/var/lib/pocketos/carried"
+OLD="${POCKET_CARRY_OLD:-/run/pocketos/old-slot}"
+
+other_dev() {
+    dev=$(awk '$2 == "/" && $1 ~ /^\/dev\// { print $1; exit }' /proc/mounts)
+    case "$dev" in
+        *p5) echo "${dev%5}6" ;;
+        *p6) echo "${dev%6}5" ;;
+    esac
+}
+
+carry() {
+    for k in $KEEP; do
+        [ -d "$OLD/$k" ] && [ ! -L "$OLD/$k" ] || continue
+        [ -n "$(ls -A "$OLD/$k" 2>/dev/null)" ] || continue
+        [ -d "$ROOT/$k" ] && [ ! -L "$ROOT/$k" ] && [ -n "$(ls -A "$ROOT/$k")" ] && continue   # this system has its own already
+        rm -rf "$ROOT/$k.new"
+        mkdir -p "$ROOT/${k%/*}"
+        if cp -a "$OLD/$k" "$ROOT/$k.new"; then
+            if [ -L "$ROOT/$k" ]; then rm -f "$ROOT/$k"; else rmdir "$ROOT/$k" 2>/dev/null; fi
+            mv "$ROOT/$k.new" "$ROOT/$k" || rm -rf "$ROOT/$k.new"
+        else
+            rm -rf "$ROOT/$k.new"
+        fi
+    done
+}
+
+case "$1" in
+  start)
+    [ -e "$DONE" ] && exit 0
+    if [ -z "${POCKET_CARRY_OLD:-}" ]; then
+        dev=$(other_dev); [ -b "$dev" ] || exit 0
+        mkdir -p "$OLD"
+        # A fresh card has nothing in the other slot: the mount fails and that is fine.
+        if mount -o ro,noload "$dev" "$OLD" 2>/dev/null; then
+            carry
+            umount "$OLD"
+        fi
+        rmdir "$OLD" 2>/dev/null
+    else
+        carry
+    fi
+    mkdir -p "${DONE%/*}"; : > "$DONE"
+    ;;
+  stop|restart|reload) ;;
+  *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac
+exit 0

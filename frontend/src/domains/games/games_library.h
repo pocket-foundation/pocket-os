@@ -8,7 +8,7 @@
  * games_systems.c (one row per ES-DE system name); ROMs are scanned from the
  * ROMS partition (see docs/rom-layout.md). */
 
-#define GAMES_CON_COUNT   34      /* rows in the system table */
+#define GAMES_CON_COUNT   33      /* rows in the system table */
 #define GAMES_MAX_ROMS    4096    /* per system; ROM arrays are heap-allocated on demand */
 #define GAMES_MAX_TOTAL   12000   /* across all systems (bounds wall refs + memory) */
 

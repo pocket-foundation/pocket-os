@@ -28,7 +28,7 @@ PAGES.games = async (v, parts) => {
   const paint = async () => {
     const [s, first] = await Promise.all([api('GET', '/api/games/summary?days=7'), api('GET', '/api/games?' + q({ sort: sort[2], limit: 500, offset: 0 }))]); if (!v.isConnected) return;
     if (!s.library && !s.total) return put(v, head('Play time'), gameNow('Playing now'), empty('game', 'No play time yet', 'Open Games on PocketOS once. Play time is counted there by itself.'));
-    if (!s.total && !first.total) return put(v, head('Play time'), gameNow('Playing now'), empty('game', 'No play time yet', 'Play any game. Its time is counted here by itself.'));
+    if (!s.total && !first.total) return put(v, head('Play time'), gameNow('Playing now'), empty('game', 'No play time yet', 'Play any game. Its time is counted here automatically.'));
     const list = first.games; while (list.length < first.total) { const m = await api('GET', '/api/games?' + q({ sort: sort[2], limit: 500, offset: list.length })); if (!m.games.length) break; list.push(...m.games); } if (!v.isConnected) return;
     const span = s.clock ? Math.min(7, s.span) : 0, big = (k, t) => [h('span', { class: 'k' }, k), h('span', { class: 'v num' }, t)];
     put(top, head('Play time'), gameNow('Playing now'), h('div', { class: 'sum' }, span ? [h('div', { class: 'stat' }, big(span === 7 ? 'Last 7 days' : span === 1 ? 'Today' : 'Last ' + span + ' days', fmtM(span === 1 ? s.today : s.week)), span > 1 ? kv('Today', fmtM(s.today)) : null, kv('Total', fmtM(s.total))), chart(s.days, s.today_is)]

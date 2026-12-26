@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Creates the EmulationStation-DE style ROM folder skeleton on the ROMS partition
 # (mounted at /mnt/SD1 by S06pocket-growroms) plus a short README.txt.
-# Idempotent: only `mkdir -p` and "write README if missing" - nothing is ever
-# deleted, renamed or overwritten. Folder names are ES-DE system names (see docs/rom-layout.md).
+# Idempotent: only `mkdir -p` and "write README if missing" - no file is ever
+# deleted, renamed or overwritten. The one folder older versions made and nothing
+# reads any more (sfc: those games go in snes) is removed, only when it is empty. Folder names are ES-DE system names (see docs/rom-layout.md).
 
 MNT="/mnt/SD1"
 ROMS="$MNT/roms"
 
-SYSTEMS="gba gbc gb nes fds snes sfc mastersystem sg-1000 megadrive genesis gamegear \
+SYSTEMS="gba gbc gb nes fds snes mastersystem sg-1000 megadrive genesis gamegear \
 sega32x segacd pcengine pcenginecd psx psp dreamcast ngp ngpc wonderswan wonderswancolor \
 atari2600 atari7800 atarilynx arcade mame fbneo neogeo cps1 cps2 cps3 ports"
 
@@ -22,6 +23,10 @@ Put games in the folder named after the system, e.g.
   psx/    PlayStation              megadrive/  Sega Mega Drive
   arcade/ mame/ fbneo/ neogeo/     ports/  PortMaster ports (.sh)
   cps1/ cps2/ cps3/  Capcom CPS boards (FBNeo romsets)
+  pcengine/ pcenginecd/  PC Engine   wonderswan/ wonderswancolor/  WonderSwan
+  ngp/ ngpc/  Neo Geo Pocket       atari2600/ atari7800/ atarilynx/  Atari
+Every folder here has its emulator in PocketOS: there is nothing to install.
+The list: Games > Emulation settings > Systems.
 Folder names are the ES-DE system names (lowercase). A system tab appears
 in Games only when its folder has games.
 
@@ -35,8 +40,8 @@ in Games only when its folder has games.
 * Cover art: the <image> in gamelist.xml, ../ES-DE/downloaded_media/<system>/
   covers/<game>.png (or 3dboxes, miximages, screenshots, titlescreens), or
   <system>/images/<game>.png. PNG and JPEG are supported.
-* Games need a libretro core in /mnt/SD1/cores (e.g. mgba_libretro.so).
-  BIOS files go to /mnt/SD1/bios.
+* Some systems need BIOS files: put them in the bios folder of this card.
+  Games > Emulation settings > BIOS files shows which ones.
 EOF
 }
 
@@ -45,6 +50,7 @@ case "$1" in
     mountpoint -q "$MNT" 2>/dev/null || exit 0
     mkdir -p "$ROMS" || exit 0
     for s in $SYSTEMS; do mkdir -p "$ROMS/$s"; done
+    rmdir "$ROMS/sfc" 2>/dev/null   # rmdir never removes a folder with anything in it
     write_readme
     ;;
   stop|restart|reload) ;;

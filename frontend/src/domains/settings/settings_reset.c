@@ -204,7 +204,7 @@ void rst_render(app_ctx_t *ctx, SDL_Renderer *r) {
         ctrl_panel(ctx, r, g_view == V_PREV ? "Go back to the version before" : "Reset settings", NULL);
         font_draw(f, r, g_view == V_PREV ? "Switching\xE2\x80\xA6" : "Resetting settings\xE2\x80\xA6", x, kb_ty(PNL_Y + (con ? 140 : 120), tp), tp,
                   FONT_SEMIBOLD, th->text);
-        font_draw(f, r, "The handheld restarts in a moment.", x, kb_ty(PNL_Y + (con ? 186 : 160), bp), bp, FONT_MEDIUM, th->muted);
+        font_draw(f, r, "The handheld will restart automatically in a moment.", x, kb_ty(PNL_Y + (con ? 186 : 160), bp), bp, FONT_MEDIUM, th->muted);
         return;
     }
     if (g_view == V_MENU) {

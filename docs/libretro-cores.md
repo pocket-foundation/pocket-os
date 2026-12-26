@@ -21,7 +21,7 @@ Pinned commits are the libretro `HEAD` on 2026-12-05. Sources are GitHub archive
 | `libretro-mgba` | `libretro/mgba` @ `1cf9aba08f86` | `mgba_libretro.so` | gba | MPL-2.0 | CMake (fork has no `Makefile.libretro`): `BUILD_LIBRETRO=ON LIBMGBA_ONLY=ON SKIP_LIBRARY=ON`, no GL/frontends/deps, LTO off | 3.1 MiB |
 | `libretro-gambatte` | `libretro/gambatte-libretro` @ `b14881d382d2` | `gambatte_libretro.so` | gb, gbc | GPL-2.0 | `Makefile.libretro` | 4.6 MiB |
 | `libretro-nestopia` | `libretro/nestopia` @ `d613c2c38f6d` | `nestopia_libretro.so` | nes, fds | GPL-2.0+ | `libretro/Makefile` | 6.1 MiB |
-| `libretro-snes9x` | `libretro/snes9x` @ `204ea1c0b851` | `snes9x_libretro.so` | snes, sfc | **Snes9x non-commercial** | `libretro/Makefile` | 2.6 MiB |
+| `libretro-snes9x` | `libretro/snes9x` @ `204ea1c0b851` | `snes9x_libretro.so` | snes | **Snes9x non-commercial** | `libretro/Makefile` | 2.6 MiB |
 | `libretro-genesis-plus-gx` | `libretro/Genesis-Plus-GX` @ `51348f65738b` | `genesis_plus_gx_libretro.so` | mastersystem, sg-1000, megadrive, genesis, gamegear, segacd | **Genesis Plus GX non-commercial** | `Makefile.libretro` | 12.0 MiB |
 | `libretro-picodrive` | `libretro/picodrive` @ `1890c2932234` (git, submodules) | `picodrive_libretro.so` | sega32x | **PicoDrive non-commercial** | `Makefile.libretro ARCH=aarch64` -> AArch64 SH2 dynarec (`use_sh2drc`); submodules emu2413, libchdr, dr_libs | 1.8 MiB |
 | `libretro-beetle-pce-fast` | `libretro/beetle-pce-fast-libretro` @ `2e08e70fdb55` | `mednafen_pce_fast_libretro.so` | pcengine, pcenginecd | GPL-2.0 | `Makefile` | 4.3 MiB |
@@ -174,3 +174,23 @@ output/host/bin/aarch64-buildroot-linux-gnu-readelf --dyn-syms -W output/target/
 ```
 
 `<pkg>-dirclean` then the same command rebuilds from scratch. To bump a core: change `<PKG>_VERSION`, download the new archive, and update the `.hash` (`sha256sum build/dl/<pkg>/<pkg>-<sha>.tar.gz`).
+
+## Checked with free games on the handheld (2026-12-27)
+
+Hidden runs from `/tmp` with homebrew and self-made files, picture looked at, the cores of 1.0.0:
+
+| System | Core | Result |
+| :--- | :--- | :--- |
+| Game Gear, SG-1000 | Genesis Plus GX | runs |
+| 32X | PicoDrive | runs |
+| PC Engine | Beetle PCE Fast | runs |
+| Neo Geo Pocket, Color | Beetle NeoPop | runs |
+| WonderSwan, Color | Beetle Cygne | runs (one test program, both folders) |
+| Atari 2600, 7800 | Stella 2014, ProSystem | runs |
+| Atari Lynx | Handy | crashed at every start until 2026-12-27, runs now (free replacement boot rom) |
+| Famicom Disk System | Nestopia UE | not tested: the core takes only the original BIOS |
+| Sega CD, PC Engine CD | Genesis Plus GX, Beetle PCE Fast | not tested: need their BIOS |
+
+Not covered by those runs: sound, buttons, and speed at the clock a real game gets (with the screen off the handheld stays at 408 MHz).
+
+The Lynx crash: Handy asks for the log callback, ignores the answer "no" and calls whatever its own uninitialised struct holds. `games_code_env()` therefore writes `NULL` into it before it says no. Keep that for every core.

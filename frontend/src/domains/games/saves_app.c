@@ -9,6 +9,7 @@
 #include "core/ui.h"
 #include "domains/games/game_overlay_screen.h"
 #include "domains/games/games_bios_all.h"
+#include "domains/games/games_sys_all.h"
 #include "domains/games/games_prompt.h"
 #include "domains/games/games_saves.h"
 
@@ -115,6 +116,7 @@ static void in_game(app_ctx_t *ctx, input_action_t act, const save_game_t *g) {
 static void show(int page, int con) {
     V.page = page;
     if (page == SP_BIOS) games_bios_all_open(con);
+    else if (page == SP_SYSTEMS) games_sys_all_open();
     else saves_read();
 }
 
@@ -137,7 +139,8 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
     }
     if (V.inside && g) { in_game(ctx, act, g); return; }
     if (act == ACT_BACK) { shell_back(ctx); return; }
-    if (act == ACT_L1 || act == ACT_R1) { show(!V.page, -1); return; }
+    if (act == ACT_L1 || act == ACT_R1) { show((V.page + (act == ACT_R1 ? 1 : SP_COUNT - 1)) % SP_COUNT, -1); return; }
+    if (V.page == SP_SYSTEMS) { games_sys_all_on_action(act); return; }
     if (V.page == SP_BIOS) {
         int con = games_bios_all_on_action(act);
         if (con >= 0) games_prompt_bios_info(con);
@@ -175,7 +178,7 @@ static void on_return(app_ctx_t *ctx, domain_id_t from) {   /* a game was played
     V.armed = 0;
     saves_sheet_close();
     games_thumbs_flush();
-    show(V.page, V.page == SP_BIOS ? games_bios_all_con() : -1);
+    if (V.page != SP_SYSTEMS) show(V.page, V.page == SP_BIOS ? games_bios_all_con() : -1);
 }
 
 static void render(app_ctx_t *ctx, SDL_Renderer *r) {
@@ -192,6 +195,7 @@ static const char *hint_text(const app_ctx_t *ctx) {
     if (saves_sheet_shown()) return saves_sheet_hint();
     if (bios_files()) return "[B] Back";
     if (V.page == SP_BIOS) return shell_hint_home(ctx, "[A] Show files  [B] Back");
+    if (V.page == SP_SYSTEMS) return shell_hint_home(ctx, "[B] Back");
     const save_game_t *g = saves_game();
     if (!g) return shell_hint_home(ctx, "[B] Back");
     if (!V.inside) return shell_hint_home(ctx, V.by_time ? "[A] Open  [X] Biggest first  [Y] Clean up  [B] Back" : "[A] Open  [X] Last played first  [Y] Clean up  [B] Back");
@@ -205,6 +209,7 @@ static const char *hint_meta(const app_ctx_t *ctx) {
     (void)ctx;
     if (saves_sheet_shown() || bios_files()) return NULL;
     if (V.page == SP_BIOS) { int n, at = games_bios_all_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return n > 0 ? m : NULL; }
+    if (V.page == SP_SYSTEMS) { int n, at = games_sys_all_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return m; }
     if (!g) return NULL;
     snprintf(m, sizeof(m), "%d / %d", (V.inside ? V.save : V.game) + 1, V.inside ? g->n : saves_set()->n);
     return m;

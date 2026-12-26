@@ -4,7 +4,7 @@ config BR2_PACKAGE_LIBRETRO_SNES9X
 	help
 	  libretro core: SNES / Super Famicom (Snes9x).
 	  Installs /usr/lib/libretro/snes9x_libretro.so for the PocketOS
-	  in-process libretro host. Systems: snes, sfc. NOTE: non-commercial licence (personal use only).
+	  in-process libretro host. System: snes. NOTE: non-commercial licence (personal use only).
 
 	  https://github.com/libretro/snes9x
 

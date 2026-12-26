@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Systems: the list of what PocketOS plays, with the emulator and the folder
+ * for the games of each (user decision 2026-12-26). Straight from the system
+ * table (games_systems.c), so it can never say something else than what runs.
+ * The line at the bottom names the kinds of files the focused system opens. */
+#include "domains/games/games_sys_all.h"
+#include "domains/games/games_icons.h"
+#include "domains/games/games_library.h"
+#include "core/kb.h"
+#include "core/ui.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int  g_sel, g_top, g_vis = 1;
+static char g_have[GAMES_CON_COUNT];
+
+void games_sys_all_open(void) {
+    g_sel = g_top = 0;
+    for (int c = 0; c < GAMES_CON_COUNT; ++c)
+        g_have[c] = games_lib_console(c)->launch == GAME_LAUNCH_PORT || games_lib_core_ready(c);
+}
+
+void games_sys_all_on_action(input_action_t act) {
+    int i = g_sel + (act == ACT_DOWN) - (act == ACT_UP) + (act == ACT_RIGHT ? g_vis : 0) - (act == ACT_LEFT ? g_vis : 0);
+    g_sel = i < 0 ? 0 : i >= GAMES_CON_COUNT ? GAMES_CON_COUNT - 1 : i;
+}
+
+int games_sys_all_at(int *n) { *n = GAMES_CON_COUNT; return g_sel; }
+
+static void kinds(const char *exts, char *out, size_t cap) {   /* ".gba|.zip" -> "gba, zip" */
+    size_t n = 0;
+    out[0] = '\0';
+    for (const char *p = exts; *p && n + 3 < cap; ++p) {
+        if (*p == '.') continue;
+        if (*p == '|') { out[n++] = ','; out[n++] = ' '; }
+        else out[n++] = *p;
+        out[n] = '\0';
+    }
+}
+
+void games_sys_all_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
+    const ui_metrics_t *m = ui_m();
+    int con = ui_console(), x = 32, w = 960, rh = m->row_h_sm, pitch = rh + m->row_gap, y0 = con ? 152 : 142;
+    int foot = m->meta_px + 16, sp = m->secondary_px, mid = x + 440, dir_x = x + 650;
+    g_vis = (ui_content_bot() - foot - 8 - y0 + m->row_gap) / pitch;
+    if (g_vis < 1) g_vis = 1;
+    ui_scroll_follow(&g_top, g_sel, g_vis, GAMES_CON_COUNT);
+    for (int i = g_top, y = y0; i < GAMES_CON_COUNT && i < g_top + g_vis; ++i, y += pitch) {
+        const game_console_t *c = games_lib_console(i);
+        int foc = i == g_sel && !kb_focus_suppressed(), cy = y + rh / 2;
+        SDL_Color fg = kb_row_fg(th, foc), mu = kb_row_muted(th, foc);
+        char dir[48];
+        snprintf(dir, sizeof(dir), "roms/%s", c->folder);
+        kb_row(r, th, x, y, w, rh, foc);
+        games_icon_draw_box(r, games_icon_for_con(i), 72, 32, x + 16, cy - 16, fg);
+        font_draw_ellipsis(f, r, c->full_name, x + 104, kb_ty(cy, m->primary_px), mid - x - 120, m->primary_px, FONT_SEMIBOLD, fg);
+        font_draw_ellipsis(f, r, g_have[i] ? c->core_name : "Not installed", mid, kb_ty(cy, sp), dir_x - mid - 16, sp, FONT_MEDIUM, mu);
+        font_draw_ellipsis(f, r, dir, dir_x, kb_ty(cy, sp), x + w - 20 - dir_x, sp, FONT_SEMIBOLD, fg);
+    }
+    char k[128], t[200];
+    kinds(games_lib_console(g_sel)->exts, k, sizeof(k));
+    if (games_lib_console(g_sel)->launch == GAME_LAUNCH_PORT) snprintf(t, sizeof(t), "PortMaster puts its games here for you");
+    else snprintf(t, sizeof(t), "Copy games to roms/%s on the card \xC2\xB7 file types: %s", games_lib_console(g_sel)->folder, k);
+    font_draw_ellipsis(f, r, t, x + 6, ui_content_bot() - foot, w - 12, m->meta_px, FONT_REGULAR, th->muted);
+}

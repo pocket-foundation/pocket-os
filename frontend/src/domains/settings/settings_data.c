@@ -165,6 +165,7 @@ void set_format(const setting_item_t *it, char *out, size_t cap) {
     case SID_WALLPAPER: s = wall_label(); break;
     case SID_WIFI:      s = settings_net_wifi_summary(); break;
     case SID_BT:        s = settings_net_bt_summary(); break;
+    case SID_SSH_USER:  s = "root"; break;
     case SID_SSH_PASS:  s = settings_net_ssh_pass()[0] ? settings_net_ssh_pass() : "Made at first use"; break;
     case SID_USB:       s = settings_usb_summary(); break;
     case SID_ADDRESS:   s = settings_net_address()[0] ? settings_net_address() : "Not connected"; break;

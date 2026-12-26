@@ -194,7 +194,7 @@ All JSON. Errors are `{"error":"<code>"[,"retry_after":s]}`. Every `/api/*` rout
 | `GET /api/games/:id` | `?days=7` | One `game` plus `week` and `days` |
 | `GET /api/games/:id/cover` | | The picture the handheld would show, only from inside the shared folders, at most 8 MB; else 404 |
 | `POST /api/games/:id` | `{favorite?, finished?, forget?}` | Sets or removes the marks; `forget` only for a game that is gone. A browser can never start a game. Answer `{ok, game}`; `507 not_saved` when the card refuses |
-| `GET /api/recents` | | The UI's recent activity (`$POCKETOS_RECENTS`, else `$HOME/.config/pocketos/recents.tsv`): `{cat, ts, title, sub, prog, root?, path?}`; `root`/`path` only when the file is inside a root |
+| `GET /api/recents` | | The UI's recent activity (`$POCKETOS_RECENTS`, else `<card>/.pocketos/recents.tsv`): `{cat, ts, title, sub, prog, root?, path?}`; `root`/`path` only when the file is inside a root |
 | `GET /api/stream` | `?root=&path=`, `Range` | Range-capable inline streaming for `<audio>`, `<video>`, the photo viewer and the readers (single range, `206`/`416`) |
 
 ## One player
@@ -298,7 +298,7 @@ The device values are set in `S30pocket-webd`. On desktop, export the same varia
 | `POCKET_ROMS_DIR`, `POCKET_MUSIC_DIR`, `POCKET_VIDEO_DIR`, `POCKET_BOOKS_ROOT`, `POCKET_PHOTOS_DIR`, `POCKET_BIOS_DIR`, `POCKET_SAVES_DIR` | per-root overrides |
 | `POCKET_MUSIC_SOCK` | `/run/pocket-musicd.sock` |
 | `POCKET_SD2_ROOT` | unset: `/mnt/SD2`, only while mounted |
-| `POCKETOS_PREFS` / `POCKETOS_RECENTS` | the handheld's settings file (its folder holds the art / thumb / reader caches; default `$POCKET_FILES_ROOT/.pocketos`) / history file (default `$HOME/.config/pocketos/recents.tsv`, `HOME` defaulting to `/root`) |
+| `POCKETOS_PREFS` / `POCKETOS_RECENTS` | the handheld's settings file (its folder holds the art / thumb / reader caches; default `$POCKET_FILES_ROOT/.pocketos`) / history file (default `<card>/.pocketos/recents.tsv`, `HOME` defaulting to `/root`) |
 | `POCKET_FFMPEG` | `/usr/bin/ffmpeg` |
 | `POCKET_UI_STATE` | `/tmp/pocket-ui.state` |
 | `POCKET_WEBD_MAX_UPLOAD_MB` / `_FREE_RESERVE_MB` / `_MAX_UPLOADS` | `8192` / `64` / `3` |

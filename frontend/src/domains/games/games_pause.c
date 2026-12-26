@@ -218,11 +218,11 @@ const char *games_pause_hint(void) {
 
 /* Partial frames (shell_partial.c): what the last main view frame showed. A
  * press then repaints the drawer (the focus lives only there), the media card
- * when what it shows changed (the position bar: once a second while a song plays),
+ * when what it shows changed (the position bar: once a second while a song plays), the clock and battery likewise,
  * and the hint bar when its text did; not the stage. Anything else is a full frame: a sub-view, the
  * first frames of an open, a stage re-bake, a theme or look change; overlays,
  * toasts and other screens the shell rules out itself. */
-static struct { int valid, con; unsigned music; const theme_t *th; Uint32 ms; char hint[160]; } g_shown;
+static struct { int valid, con; unsigned music, status; const theme_t *th; Uint32 ms; char hint[160]; } g_shown;
 
 int games_pause_damage(app_ctx_t *ctx, SDL_Rect *out) {
     if (!g_shown.valid || g_view != GMENU_MAIN || g_pending || !game_overlay_running() || game_overlay_playing() ||
@@ -231,6 +231,7 @@ int games_pause_damage(app_ctx_t *ctx, SDL_Rect *out) {
     int n = 0;
     out[n++] = gp_drawer_rect();
     if (media_card_sig() != g_shown.music) out[n++] = gp_card_rect();
+    if (gp_status_sig() != g_shown.status) out[n++] = gp_status_rect();
     if (strcmp(games_pause_hint(), g_shown.hint) != 0) out[n++] = (SDL_Rect){0, SCREEN_H - HINTBAR_H, SCREEN_W, HINTBAR_H};
     return n;
 }
@@ -239,6 +240,7 @@ static void shown_note(app_ctx_t *ctx) {
     g_shown.valid = g_view == GMENU_MAIN && gp_stage_ok(ctx);
     g_shown.con = ui_m()->console; g_shown.th = app_theme(ctx); g_shown.ms = SDL_GetTicks();
     g_shown.music = media_card_sig();
+    g_shown.status = gp_status_sig();
     snprintf(g_shown.hint, sizeof(g_shown.hint), "%s", games_pause_hint());
 }
 

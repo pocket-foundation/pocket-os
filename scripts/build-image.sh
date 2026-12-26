@@ -153,6 +153,15 @@ else
     echo "[PocketOS] Reusing existing ${OUT_DIR}/.config (pass --reconfigure to refresh)."
 fi
 
+# Every core and PocketOS package we ask for must really be in the settings: PPSSPP once was not (2026-12-26), and
+# the image had it only because an older build had left it in output/target.
+all_there() {
+    local lost
+    lost="$(grep -E '^BR2_PACKAGE_(LIBRETRO|POCKET)[A-Z0-9_]*=y' "${DEFCONFIG_FILE}" | grep -vxFf "${OUT_DIR}/.config" || true)"
+    [ -z "${lost}" ] || { echo "[PocketOS] ERROR: not in ${OUT_DIR}/.config (try --reconfigure; look for \"recursive dependency\" in the log): ${lost}" >&2; exit 1; }
+}
+all_there
+
 if [ -n "${DEV_PKGS}" ]; then
     # Developer push (scripts/push-dev.sh --build): only the named packages,
     # rebuilt and installed into output/target. No rootfs, SD image or OTA.
@@ -223,6 +232,8 @@ else
     echo "[PocketOS] Building ARM64 rootfs, daemons, and pocketos-ui..."
     make -C "${BUILDROOT_DIR}" O="${OUT_DIR}" WGET="${WGET_IPV4}" -j"$(nproc)"
 fi
+
+all_there   # make writes the settings again
 
 echo "[PocketOS] Staging ${DEV_NAME} vendor boot files from: ${BOOT_PKG_DIR}"
 for f in boot_package.fex kernel.bin sunxi.dtb; do

@@ -1,5 +1,5 @@
 The first public version of PocketOS
-Games: more than 30 systems, save states, rewind, fast forward, cheats, covers and play time
+Games: more than 25 systems, save states, rewind, fast forward, cheats, covers and play time
 Music, videos, photos, books and comics, with the same buttons everywhere
 Web companion: copy files and enjoy your library from a phone or computer on the same Wi-Fi
 Emulation settings: your save states and BIOS files in one place

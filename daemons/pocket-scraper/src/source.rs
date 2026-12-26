@@ -21,7 +21,7 @@ use crate::net::{encode_segment, Net, NetErr};
 use crate::results::KINDS;
 use crate::systems::System;
 
-pub const RELEASE_INDEX: &str = "https://github.com/pocket-foundation/pocket-os-releases/releases/latest/download/art-index-{repo}.tsv.gz";
+pub const RELEASE_INDEX: &str = "https://github.com/pocket-foundation/pocket-os/releases/latest/download/art-index-{repo}.tsv.gz";
 const API: &str = "https://api.github.com/repos/libretro-thumbnails";
 
 pub struct Sources {

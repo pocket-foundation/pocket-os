@@ -218,7 +218,7 @@ def bios():
         assert p.wait(90) == 0 and [k for k, _ in c.did()][:1] == ["start"], c.did()
     seed(c, "7", 7000)
     app = ["a"] + SOME + ["up", "left", "left", "right", "right", "a"] + SOME
-    p = c.start(app + ["r1", "a", "b", "l1", "x", "a"] + SOME + ["x"] + SOME + ["x"] + SOME)   # there and back: the saves still work
+    p = c.start(app + ["l1", "down", "right", "a", "l1", "a", "b", "l1", "x", "a"] + SOME + ["x"] + SOME + ["x"] + SOME)   # there and back: the saves still work
     assert p.wait(90) == 0 and c.files() == [], c.files()
 
 

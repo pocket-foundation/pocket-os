@@ -227,7 +227,7 @@ confirmation's default focus is cancel.
 
 ## Reset
 
-"reset settings" lists what goes (settings, theme, sounds, button mapping,
+"reset settings" lists what goes (settings, sounds, button mapping,
 stick calibration, hotkeys, time zone, wi-fi networks, paired browsers, setup
 flag) and what stays (games, saves, states, music, playlists, videos, photos,
 books and reading progress, screenshots, backups). The red key needs A held
@@ -244,13 +244,12 @@ folders from a computer.
 Shown once, from `shell/first_boot.c`, when `<prefs dir>/setup-done` is
 missing and the card is writable. An existing `settings.conf` means an
 existing user: the flag is written and nothing is shown. Steps: welcome →
-interface (console ui or modern ui, applied as the focus moves) → theme (live
-preview of Frost / Onyx / Smoke) → wi-fi (opens the normal wi-fi
+interface (console ui or modern ui, applied as the focus moves) → wi-fi (opens the normal wi-fi
 panel) → date & time (zone list, date and time editors, 24-hour) → buttons
 (standard or a / b swapped, written to `buttons.conf`) → done ("start using
 PocketOS" writes the flag and goes Home). Y skips the whole setup on welcome
 and skips the wi-fi and date & time steps; the other steps already have a choice
-made, so they only offer A / B. B goes back. One progress cue: `step 3 of 7`
+made, so they only offer A / B. B goes back. One progress cue: `step 3 of 6`
 (no dots). English only for now. On that boot the wizard replaces
 the clock prompt (`clock_prompt_skip()`); later boots with an unset clock still
 get the prompt. Snapshot mode never writes the flag; `POCKETOS_SETUP=1` forces

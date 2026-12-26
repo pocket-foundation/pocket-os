@@ -8,6 +8,7 @@
 #include "domains/games/games_time.h"
 #include "domains/media/media_session.h"
 #include "core/dev_mode.h"
+#include "domains/games/games_sysart.h"
 #include "core/empty_state.h"
 #include "core/icons.h"
 #include "core/kb.h"
@@ -152,6 +153,8 @@ static void fmt_mb(char *out, size_t cap, long long b) {
     snprintf(out, cap, "%d.%d", (int)(b / 1000000 % 100000), (int)(b % 1000000 / 100000));
 }
 
+static int pm_art(SDL_Renderer *r, SDL_Rect box) { return games_sysart_draw(r, games_ports_con(), box); }
+
 void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int w, int h) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -171,7 +174,7 @@ void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int
             snprintf(body, sizeof(body), "%s\nIt keeps going if you leave this screen", st->msg[0] ? st->msg : st->phase);
         if (g_cancel) snprintf(body, sizeof(body), "Stop the download?\nA cancels it, B keeps it going");
         es.action = g_cancel ? "Cancel download" : "Cancel";
-        empty_state_render(r, f, th, x, y, w, h - 40, &es);
+        empty_state_render_art(r, f, th, x, y, w, h - 40, &es, pm_art);
         if (body[0] >= 'a' && body[0] <= 'z') body[0] = (char)(body[0] - 32);
         double frac = !strcmp(st->phase, "downloading") ? st->pct / 100.0 : (!strcmp(st->phase, "connecting") ? 0.0 : 1.0);
         kb_progress(r, th, x + w / 2 - 200, y + h - 34, 400, frac);
@@ -190,7 +193,7 @@ void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int
         snprintf(body, sizeof(body), "PortMaster gets free games made to run on handhelds\nThe download is " PM_ZIP_MB " and needs Wi-Fi\nor copy PortMaster.zip to the updates folder on the card");
         es.action = "Get PortMaster";
     }
-    empty_state_render(r, f, th, x, y, w, h, &es);
+    empty_state_render_art(r, f, th, x, y, w, h, &es, pm_art);
 }
 
 /* <run>/port-result is written by pocket-port-run: exit=<code> log=<path> secs=<how long it ran>. */

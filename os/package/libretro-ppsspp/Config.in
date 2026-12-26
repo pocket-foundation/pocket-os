@@ -2,7 +2,8 @@ config BR2_PACKAGE_LIBRETRO_PPSSPP
 	bool "libretro-ppsspp"
 	depends on BR2_PACKAGE_BRICK_PRO_VENDOR # libEGL, libGLESv2
 	depends on BR2_PACKAGE_SDL2 # the Khronos headers it bundles
-	select BR2_PACKAGE_FFMPEG
+	# Not "select": with it and SDL2 above, Kconfig finds a circle (ffplay selects SDL2) and drops this core.
+	depends on BR2_PACKAGE_FFMPEG
 	select BR2_PACKAGE_FFMPEG_SWSCALE
 	select BR2_PACKAGE_ZLIB
 	help

@@ -171,7 +171,7 @@ static void confirm_render(app_ctx_t *ctx, SDL_Renderer *r) {
     font_draw(f, r, "Restore this backup?", x + 32, kb_ty(y + (con ? 54 : 50), tp), tp, FONT_SEMIBOLD, th->text);
     font_draw_ellipsis(f, r, when, x + 32, kb_ty(y + (con ? 102 : 92), vp), w - 64, vp, FONT_MEDIUM, th->text);
     font_draw_wrapped(f, r, "Your settings, controls and saves are replaced by the ones in the backup. "
-                      "Saves made since then with the same name are overwritten. The handheld restarts when it's done.", x + 32, y + (con ? 134 : 124), w - 64, bp,
+                      "Saves made since then with the same name are overwritten. The handheld will restart automatically when it's done.", x + 32, y + (con ? 134 : 124), w - 64, bp,
                       con ? pn_line(bp) : 26, FONT_MEDIUM, th->muted);
     static const char *const lbl[2] = {"Cancel", "Restore and restart"};
     static const int st[2] = {KEY_ESC, KEY_DNG};
@@ -189,7 +189,7 @@ void bak_render(app_ctx_t *ctx, SDL_Renderer *r) {
         font_draw(f, r, back ? "Backing up settings and saves\xE2\x80\xA6" : "Restoring\xE2\x80\xA6", x, kb_ty(PNL_Y + (con ? 140 : 120), tp), tp,
                   FONT_SEMIBOLD, th->text);
         font_draw_wrapped(f, r, back ? "You can leave this screen: the backup keeps going." :
-                          "Don't turn the handheld off. It restarts by itself when it's done.",
+                          "Don't turn the handheld off. It will restart automatically when it's done.",
                           x, PNL_Y + (con ? 172 : 148), w, bp, con ? pn_line(bp) : 26, FONT_MEDIUM, back ? th->muted : th->danger_ink);
         sys_progress(ctx, r, x, PNL_Y + (con ? 260 : 220), w, j.done, j.total, 0);
         if (back) {

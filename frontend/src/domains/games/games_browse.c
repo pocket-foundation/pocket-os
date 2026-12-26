@@ -178,7 +178,7 @@ static void on_option(app_ctx_t *ctx, gopt_t o) {
     case GOPT_VIEW:     games_view_flip(tab_con()); break;
     case GOPT_BIOS:     saves_app_open_bios(ctx, tab_con()); break;
     case GOPT_BIOS_ALL: saves_app_open_bios(ctx, -1); break;
-    case GOPT_RESCAN:   games_browse_rescan(); shell_toast(ctx, "Rescanned rom folders", 0); break;
+    case GOPT_RESCAN:   games_browse_rescan(); shell_toast(ctx, "Rescanned ROM folders", 0); break;
     case GOPT_FIND:     shell_push(ctx, DOMAIN_SEARCH); break;
     default:            games_art_option(ctx, o, tab_con(), f); break;
     }

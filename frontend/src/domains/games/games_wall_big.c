@@ -12,6 +12,7 @@
 #include "core/kb.h"
 #include "core/motion.h"
 #include "core/ui.h"
+#include "domains/games/games_sysart.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_cover.h"
 #include "domains/games/games_facts.h"
@@ -63,8 +64,9 @@ static void draw_pm(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, in
     out.a = 0;   /* clear corners */
     ink.a = 13;
     glook_mat(r, x, y, g->cw, g->ch, g->rad, th->display_bg, GPAT_DOTS, ink, out);
-    glook_tilted(r, 0x9a6b0001u ^ th->play.r ^ ((Uint32)th->play_fg.r << 8), 76, 76, -6.0f, x + 58, y + 60, th->play,
-                 pm_bag, (void *)th);
+    if (!games_sysart_draw(r, games_ports_con(), (SDL_Rect){x + 18, y + 20, 128, 128}))
+        glook_tilted(r, 0x9a6b0001u ^ th->play.r ^ ((Uint32)th->play_fg.r << 8), 76, 76, -6.0f, x + 58, y + 60, th->play,
+                     pm_bag, (void *)th);
     int px = ui_px(28), spx = ui_px(20);
     font_draw_ellipsis(f, r, "PortMaster", x + 20, kb_ty(y + g->ch - 82, px), g->cw - 36, px, FONT_BOLD, th->display_ink);
     font_draw_ellipsis(f, r, "Get free games", x + 20, kb_ty(y + g->ch - 35, spx), g->cw - 36, spx, FONT_SEMIBOLD,
@@ -146,11 +148,12 @@ static void caption(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, in
 
 void games_wall_big_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int tab, const wall_ref_t *refs, int n, int sel) {
     wgeo_t g = geo(tab);
+    const int top = GW_TOP + (g.ports ? 22 : 0);   /* slim tiles grow further up: room under the tabs */
     const game_rom_t *fr = games_wall_rom(&refs[sel]);
 
     /* edge scrolling by rows (whole rows at the top), the next row peeks in */
     int row = sel / g.cols, rows = (n + g.cols - 1) / g.cols, bot = ui_content_bot();
-    int vis = (bot - GW_TOP - PEEK + 20) / g.pitch;
+    int vis = (bot - top - PEEK + 20) / g.pitch;
     if (tab != g_last_tab) g_row0 = 0;
     ui_scroll_follow(&g_row0, row, vis < 1 ? 1 : vis, rows);
     static int last_sel;   /* a page or letter jump lands at once */
@@ -166,7 +169,7 @@ void games_wall_big_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, in
     static fun_lift_t lift_st;
     int foc_ok = !kb_focus_suppressed(), lift = foc_ok ? fun_lift(&lift_st, sel) : 0;
     for (int i = sc / g.pitch * g.cols; i < n; ++i) {
-        int x = g.x0 + (i % g.cols) * (g.cw + g.gap), y = GW_TOP + (i / g.cols) * g.pitch - sc;
+        int x = g.x0 + (i % g.cols) * (g.cw + g.gap), y = top + (i / g.cols) * g.pitch - sc;
         if (y >= bot) break;
         if (y + g.pitch <= GW_TOP - 14) continue;
         const game_rom_t *rom = games_wall_rom(&refs[i]);
@@ -174,7 +177,7 @@ void games_wall_big_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, in
         if (!foc) draw_cell(r, f, th, x, y, &g, rom);
         caption(r, f, th, x, y, &g, rom, foc);
     }
-    int fx = g.x0 + (sel % g.cols) * (g.cw + g.gap), fy = GW_TOP + row * g.pitch - sc + lift;
+    int fx = g.x0 + (sel % g.cols) * (g.cw + g.gap), fy = top + row * g.pitch - sc + lift;
     if (!g.ports) { if (foc_ok) games_cell_focus(r, f, th, (SDL_Rect){fx - 9, fy - 10, g.cw + 18, g.ch + 18}, g.rad + 2, g.tpx, fr); }
     else if (foc_ok) draw_focus(r, f, th, fx, fy, &g, fr);
     SDL_RenderSetClipRect(r, had ? &keep : NULL);

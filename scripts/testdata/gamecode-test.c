@@ -36,7 +36,7 @@ int main(int c, char **a) {
         return 0;
     }
     file("gba", "good.gba", "AGB-ZZ9E"); file("gba", "none.gba", ""); file("gbc", "good.gbc", "CGB-BZZE"); file("gb", "none.gb", "");
-    file("megadrive", "good.md", "T-99999-00"); file("genesis", "none.md", ""); file("snes", "good.sfc", "SNS-ZZ"); file("sfc", "old.sfc", "SNS-ZZ"); file("snes", "none.sfc", "");
+    file("megadrive", "good.md", "T-99999-00"); file("genesis", "none.md", ""); file("snes", "good.sfc", "SNS-ZZ"); file("snes", "old.sfc", "SNS-ZZ"); file("snes", "none.sfc", "");
     file("psp", "good.iso", "ZZZZ-12345"); file("psp", "cut.iso", ""); file("nes", "good.gba", ""); file("gba", "not there", "");
     line("psx", "CD-ROM ID: SLUS99999\n", "SLUS-99999"); line("psx", "CD-ROM ID: \n", ""); line("psx", "CD-ROM ID: SL", ""); line("psx", "CD-ROM ID: ../../etc", "");
     line("dreamcast", "Game ID is [T-9999N   ]", "T-9999N"); line("dreamcast", "Game ID is [", ""); line("dreamcast", "Game ID is [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]", ""); line("gba", "CD-ROM ID: SLUS99999", "");

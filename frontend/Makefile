@@ -269,6 +269,7 @@ SRCS = \
 	src/domains/games/games_wall_detail.c \
 	src/domains/games/games_bios_sheet.c \
 	src/domains/games/games_bios_all.c \
+	src/domains/games/games_sys_all.c \
 	src/domains/games/games_icons.c \
 	src/domains/games/games_sysart.c \
 	src/domains/games/games_ui.c \

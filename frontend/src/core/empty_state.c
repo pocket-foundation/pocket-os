@@ -126,6 +126,11 @@ static int ill_for(uint32_t cp) {
 
 void empty_state_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
                         int x, int y, int w, int h, const empty_state_t *es) {
+    empty_state_render_art(r, f, th, x, y, w, h, es, NULL);
+}
+
+void empty_state_render_art(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y, int w, int h,
+                            const empty_state_t *es, int (*pic)(SDL_Renderer *r, SDL_Rect box)) {
     if (!r || !f || !th || !es || w <= 0 || h <= 0) return;
 
     int compact = (h < 320 || w < 420);
@@ -160,6 +165,7 @@ void empty_state_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
         pw = ill_w;
         ph = fun_ill_h(ill, ill_w);
     }
+    if (pic) pw = ph = compact ? 72 : 120;
     char lines[ES_MAX_LINES * 2][ES_LINE_MAX];
     int nlines = split_lines(es->body, lines);
     if (ui_console()) nlines = rewrap(f, lines, nlines, ES_MAX_LINES * 2, body_sz, w - 48);
@@ -179,7 +185,8 @@ void empty_state_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
     int cy = y + (h - total) / 2;
     if (cy < y + 8) cy = y + 8;
 
-    if (ill) fun_ill(r, th, ill, cx - pw / 2, cy, ill_w);
+    if (pic && pic(r, (SDL_Rect){cx - pw / 2, cy, pw, ph})) { }
+    else if (ill && !pic) fun_ill(r, th, ill, cx - pw / 2, cy, ill_w);
     else {
         draw_rrect(r, cx - pw / 2, cy, pw, ph, well_r, well);
         draw_art(r, th, es->icon, cx, cy + ph / 2, art);

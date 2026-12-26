@@ -118,7 +118,7 @@ static const char *row_text(gopt_t o, char *detail, size_t dc) {
         return "Covers";
     }
     case GOPT_BIOS_ALL: return "BIOS files";
-    case GOPT_RESCAN:   return "Rescan rom folders";
+    case GOPT_RESCAN:   return "Rescan ROM folders";
     case GOPT_FIND:     snprintf(detail, dc, "Search by name"); return "Find a game";
     default:            return "";
     }

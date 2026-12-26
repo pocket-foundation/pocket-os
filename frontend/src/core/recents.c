@@ -9,26 +9,25 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/stat.h>
 
 static recent_item_t g_items[RECENTS_MAX];
 static int           g_count  = 0;
 static int           g_loaded = 0;
 static unsigned      g_rev = 1, g_clear_gen = 0;
 
+/* Before 2026-12-27: in the system slot, so an update (it starts the other slot) began with an empty list. Still read once. */
+static void old_path(char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    snprintf(out, cap, "%s/.config/pocketos/recents.tsv", home && home[0] ? home : "/tmp");
+}
+
 static void recents_path(char *out, size_t cap) {
-    /* POCKETOS_RECENTS=<file> overrides the history file (snapshot runs and
-     * tests use a throwaway file so ~/.config/pocketos is never touched). */
+    /* POCKETOS_RECENTS=<file> overrides the history file (snapshot runs and tests use a throwaway file). */
     const char *ov = getenv("POCKETOS_RECENTS");
     if (ov && ov[0]) { snprintf(out, cap, "%s", ov); return; }
-    const char *home = getenv("HOME");
-    if (!home || !home[0]) home = "/tmp";
-    char dir[256];
-    snprintf(dir, sizeof(dir), "%s/.config", home);
-    mkdir(dir, 0755);
-    snprintf(dir, sizeof(dir), "%s/.config/pocketos", home);
-    mkdir(dir, 0755);
-    snprintf(out, cap, "%s/recents.tsv", dir);
+    char dir[544];
+    prefs_dir(dir, sizeof(dir));   /* on the card beside settings.conf: updates never touch it */
+    snprintf(out, cap, "%.500s/recents.tsv", dir);
 }
 
 static void clean_field(char *dst, size_t cap, const char *src) {
@@ -56,9 +55,11 @@ static void save_all(void);
 static void ensure_loaded(void) {
     if (g_loaded) return;
     g_loaded = 1;
-    char p[320];
+    char p[544];
     recents_path(p, sizeof(p));
     FILE *fp = fopen(p, "r");
+    int moved = 0;
+    if (!fp && !getenv("POCKETOS_RECENTS")) { old_path(p, sizeof(p)); fp = fopen(p, "r"); moved = fp != NULL; }
     if (!fp) return;
     static char line[RECENTS_PATH_MAX + 512];   /* title 64 + sub 80 + path + numbers; old files: shorter */
     int dropped = 0;
@@ -85,7 +86,7 @@ static void ensure_loaded(void) {
         if (it->prog < RECENTS_PROG_NONE || it->prog > RECENTS_PROG_DONE) it->prog = RECENTS_PROG_NONE;
     }
     fclose(fp);
-    if (dropped) save_all();
+    if (dropped || moved) save_all();
 }
 
 int recents_in_library(rec_cat_t cat, const char *path) {
@@ -101,7 +102,7 @@ int recents_in_library(rec_cat_t cat, const char *path) {
 
 static void save_all(void) {
     g_rev++;
-    char p[320];
+    char p[544];
     recents_path(p, sizeof(p));
     fsx_out_t o;
     FILE *fp = fsx_begin(&o, p);

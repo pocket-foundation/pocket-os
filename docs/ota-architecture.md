@@ -79,7 +79,7 @@ Every image build generates a GitHub Release-ready bundle in `output/images/`:
 
 ### 3.2 Release files: one per device (2026-12-26)
 
-Releases live in the public repo `pocket-foundation/pocket-os-releases`. A handheld reads only its own file, `stable/<device>.json` on `main` (`raw.githubusercontent.com`, no API limit), so a release for one device never hides or offers anything to another.
+Releases live in the public repo `pocket-foundation/pocket-os`. A handheld reads only its own file, `stable/<device>.json` on `main` (`raw.githubusercontent.com`, no API limit), so a release for one device never hides or offers anything to another.
 
 ```json
 {"payload": "<text of the JSON below>", "sig": "<base64 Ed25519 signature of that text>"}
@@ -139,3 +139,13 @@ Not covered: a broken panel, or a setting on the card that both systems share.
 ## 6. Desktop Smoke Testing (No Hardware Required)
 
 All paths in `pocket-update` can be redirected via environment variables (`POCKET_RUN`, `POCKET_DATA`, `POCKET_BOOT`, `POCKET_SLOT`, `POCKET_SLOT_A`, `POCKET_SLOT_B`, `POCKET_VERSION`, `POCKET_BOOT_ID`, `POCKET_UPDATE_FEED`, `POCKET_PUBKEY` (public key path), `POCKET_LIBCRYPTO` (libcrypto for the ctypes check, e.g. Homebrew's `libcrypto.3.dylib`); macOS has no `flock`, so put a no-op one on `PATH` for `apply`) to test full A/B apply, readback verification, and rollback against regular files in `/tmp/`. `scripts/test-update.sh` does all of this (32 checks: signatures, wrong device, replay, withdrawal, refusals, trial, cores, go back; macOS and Linux). By hand: serve a fake release file and package locally (`python3 -m http.server`) for `check` / `download`; never test against the real feed. Running the script with the image's busybox (`qemu-aarch64-static -L output/target output/target/bin/busybox sh`) catches applet gaps (it has no `stat` and no tar compression).
+
+## What an update keeps (2026-12-27)
+
+An update writes a whole new system into the other slot, so nothing in a slot survives it. Audit of what is written where:
+
+- **On the card, never touched by an update:** settings, Wi-Fi, the login password, favorites, play time, Recents, view choices, covers, trash, reading places, companion sessions (`<SD1>/.pocketos/`), saves, save states, memory cards (`saves/`, `states/`), BIOS files, PortMaster games with their own folders.
+- **Copied from the slot before at the first start of a new system** (`S08pocket-carry`): Bluetooth pairings (`/var/lib/bluetooth`), the SSH host key (`/etc/dropbear`).
+- **Not kept, made again:** random seed, start sound volume mirror, update watch.
+
+To check again: on the handheld list the files in the slot that are newer than its start (`find / -xdev -newer <file>`).

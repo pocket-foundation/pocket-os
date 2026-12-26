@@ -132,6 +132,6 @@ void games_sysgrid_render(app_ctx_t *ctx, SDL_Renderer *r, int tab) {
     if (tab >= 0 && tab < n && foc_ok)
         draw_tile(r, f, th, 32 + (tab % SG_COLS) * (SG_TW + SG_GAP), gtop + row * SG_PITCH - sc + lift,
                   games_wall_tab_con(tab), 1);
-    if (games_wall_no_games()) games_wall_no_games_text(r, f, th, 297, 140);
+    if (games_wall_no_games()) games_wall_no_games_text(r, f, th, 56, GRID_Y + SG_TH + 56);   /* under the one row of tiles */
     SDL_RenderSetClipRect(r, had ? &keep : NULL);
 }

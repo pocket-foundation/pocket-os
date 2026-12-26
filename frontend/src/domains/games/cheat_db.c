@@ -64,7 +64,7 @@ void cheat_norm_key(const char *name, char *out, size_t cap) {
 
 const char *cheat_sys_for_tag(const char *tag) {
     static const char *const map[][2] = {
-        {"snes", "snes"}, {"sfc", "snes"}, {"nes", "nes"}, {"fc", "nes"}, {"fds", "fds"},
+        {"snes", "snes"}, {"nes", "nes"}, {"fc", "nes"}, {"fds", "fds"},
         {"gb", "gb"}, {"gbc", "gbc"}, {"gba", "gba"}, {"md", "megadrive"}, {"gen", "megadrive"},
         {"sms", "mastersystem"}, {"gg", "gamegear"}, {"scd", "segacd"}, {"pce", "pcengine"},
         {"pcecd", "pcenginecd"}, {"psx", "psx"}, {"psp", "psp"}, {"ngp", "ngp"}, {"ngpc", "ngpc"}, {"ws", "wonderswan"},

@@ -19,7 +19,7 @@
 static const struct { const char *folder; signed char fam, pat; short ratio; } LOOK[] = {
     {"gba", FAM_GREEN, GPAT_STRIPES, 100}, {"gbc", FAM_YELLOW, GPAT_DOTS, 100}, {"gb", FAM_GREY, GPAT_STRIPES, 100},
     {"nes", FAM_RED, GPAT_DOTS, 70}, {"fds", FAM_YELLOW, GPAT_STRIPES, 70},
-    {"snes", FAM_GREY, GPAT_DOTS, 140}, {"sfc", FAM_RED, GPAT_STRIPES, 140}, {"n64", FAM_GREEN, GPAT_DOTS, 140},
+    {"snes", FAM_GREY, GPAT_DOTS, 140}, {"n64", FAM_GREEN, GPAT_DOTS, 140},
     {"mastersystem", FAM_RED, GPAT_STRIPES, 70}, {"sg-1000", FAM_GREY, GPAT_DOTS, 70},
     {"megadrive", FAM_BLUE, GPAT_STRIPES, 70}, {"genesis", FAM_BLUE, GPAT_STRIPES, 70},
     {"gamegear", FAM_BLUE, GPAT_DOTS, 100}, {"sega32x", FAM_YELLOW, GPAT_DOTS, 70},

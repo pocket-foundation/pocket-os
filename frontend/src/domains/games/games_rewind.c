@@ -51,7 +51,7 @@ static void drop_ring(void) {
 }
 
 void games_rw_begin(const char *folder) {
-    static const char *const sys[] = {"nes", "famicom", "fc", "snes", "sfc", "megadrive", "genesis", "gb", "gbc", "gba"};
+    static const char *const sys[] = {"nes", "famicom", "fc", "snes", "megadrive", "genesis", "gb", "gbc", "gba"};
     games_rw_end();
     for (size_t i = 0; i < sizeof(sys) / sizeof(sys[0]); ++i) if (!strcmp(folder, sys[i])) g_sys = 1;
 }

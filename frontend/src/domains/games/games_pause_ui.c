@@ -6,12 +6,16 @@
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/games_pause.h"
 #include "domains/media/media_session.h"
+#include "core/clock.h"
 #include "core/fun.h"
 #include "core/icons.h"
 #include "core/sprite.h"
 #include "core/kb_form.h"
+#include "core/prefs.h"
+#include "core/sys_hw.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 gp_lay_t gp_lay(void) {
     const ui_metrics_t *m = ui_m();
@@ -77,6 +81,32 @@ static unsigned stage_key(const theme_t *th, int con) {
 int gp_stage_ok(app_ctx_t *ctx) { return g_stage && g_stage_key == stage_key(app_theme(ctx), ui_m()->console); }
 SDL_Rect gp_drawer_rect(void) { return (SDL_Rect){0, 0, ui_m()->console ? 518 : 464, SCREEN_H - HINTBAR_H}; }
 
+/* Clock and battery over the picture's right end: a running game hides the top bar. */
+SDL_Rect gp_status_rect(void) { return ui_m()->console ? (SDL_Rect){548, 0, 448, 40} : (SDL_Rect){476, 0, 532, 36}; }
+
+unsigned gp_status_sig(void) {
+    int batt = -1, chg = 0;
+    sys_hw_get_battery(&batt, &chg);
+    return (unsigned)(clock_now() / 60) * 1024u + (unsigned)(batt + 1) * 4u + (chg ? 2u : 0u) + (prefs_get()->time_24h ? 1u : 0u);
+}
+
+static void status(app_ctx_t *ctx, SDL_Renderer *r) {
+    const theme_t *th = app_theme(ctx);
+    font_ctx_t *f = app_font(ctx);
+    SDL_Rect b = gp_status_rect();
+    int px = ui_m()->band_status_px, cy = b.y + b.h / 2, rx = b.x + b.w, batt = -1, chg = 0;
+    char t[16];
+    sys_hw_get_battery(&batt, &chg);
+    if (batt >= 0) {
+        kb_battery(r, th, rx - KB_BATTERY_W, cy - KB_BATTERY_H / 2, batt, chg, th->display_bg);
+        rx -= KB_BATTERY_W + 10;
+        snprintf(t, sizeof(t), "%d%%", batt);
+        rx -= font_draw_tnum_right(f, r, t, rx, kb_ty(cy, px), px, FONT_MEDIUM, th->display_ink) + 20;
+    }
+    clock_hm(t, sizeof(t), prefs_get()->time_24h);
+    font_draw_tnum_right(f, r, t, rx, kb_ty(cy, px), px, FONT_SEMIBOLD, th->display_ink);
+}
+
 void gp_frame(app_ctx_t *ctx, SDL_Renderer *r, int live) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -104,6 +134,7 @@ void gp_frame(app_ctx_t *ctx, SDL_Renderer *r, int live) {
         SDL_RenderSetViewport(r, &vp);
         g_stage_key = 0;             /* the preview moved on: bake again when it is still */
     }
+    status(ctx, r);
     if (live) {
         int px = m->meta_px, fx0 = con ? 548 : 476, ly = (con ? 40 : 36) + (con ? 448 : 532) * 3 / 4 + 30;
         kb_marker(r, fx0, ly - px / 2 - 2, px - 2, th->display_yellow);

@@ -16,7 +16,7 @@ spaces as underscores). Format (daemons/pocket-scraper/src/index.rs):
 
 Run it on a developer machine before a release; it uses the GitHub tree API
 (1 + 3 requests per system; 60 an hour without a token, so set GITHUB_TOKEN for
-the full list). Upload the files as release assets of pocket-foundation/pocket-os-releases.
+the full list). Upload the files as release assets of pocket-foundation/pocket-os.
 
     scripts/build-art-index.py [--out DIR] [--system REPO ...] [--list]
 """

@@ -2,9 +2,9 @@
 
 PocketOS reads games from the **ROMS partition** (`p7`, exFAT, mounted at `/mnt/SD1` by `S06pocket-growroms`). The UI scans **`/mnt/SD1/roms`** (the shell shows it as `SD1/roms`). On desktop, `POCKET_ROMS_DIR`, `$POCKET_FILES_ROOT/sd1/roms` and `$POCKET_SD2_ROOT/roms` are scanned too (`file_explorer/sd1/roms` in the repo). Each root is `realpath`-deduplicated, so the same folder is never listed twice.
 
-Folder names are the **EmulationStation-DE system names** (lowercase, from ES-DE's `es_systems.xml`). Matching is case-insensitive and legacy names still work (`GBA`, `SFC`, `PS1`, `PSX`, `MD`, `GENESIS`, `FBA`, `FC`, `LYNX`, ...).
+Folder names are the **EmulationStation-DE system names** (lowercase, from ES-DE's `es_systems.xml`). Matching is case-insensitive and legacy names still work (`GBA`, `PS1`, `PSX`, `MD`, `GENESIS`, `FBA`, `FC`, `LYNX`, ...).
 
-`S07pocket-romdirs` creates the skeleton (`mkdir -p` only, never deletes/renames/overwrites) and a `roms/README.txt` on every boot. Source of truth for the table: `frontend/src/domains/games/games_systems.c`.
+`S07pocket-romdirs` creates the skeleton (`mkdir -p`; never deletes, renames or overwrites a file; an empty `sfc` folder of an older version is removed, 2026-12-27: Super Famicom games go in `snes`) and a `roms/README.txt` on every boot. Source of truth for the table: `frontend/src/domains/games/games_systems.c`.
 
 ## System -> core -> extensions
 
@@ -16,7 +16,7 @@ Extensions are ES-DE's list for the system, filtered to what the core can load. 
 | `gbc` / `gb` | `gambatte_libretro` | gbc gb dmg zip |
 | `nes` | `nestopia_libretro` | nes unf unif fds zip |
 | `fds` | `nestopia_libretro` | fds nes unf unif zip |
-| `snes` / `sfc` | `snes9x_libretro` | sfc smc swc fig bs st zip |
+| `snes` (Super Famicom games too) | `snes9x_libretro` | sfc smc swc fig bs st zip |
 | `mastersystem` | `genesis_plus_gx_libretro` | sms sg bin zip |
 | `sg-1000` | `genesis_plus_gx_libretro` | sg bin zip |
 | `megadrive` / `genesis` | `genesis_plus_gx_libretro` | md gen smd mdx 68k bin zip |

@@ -53,7 +53,11 @@ static void drain(void) {
 }
 
 int side_switch_poll(void) {
-    if (g_fd == -2 && dev_snapshot_active()) g_fd = -3;   /* snapshots: simulated level only */
+    if (g_fd == -2 && dev_snapshot_active()) {   /* snapshots: simulated level only; POCKETOS_SIDE=1 starts it at on */
+        const char *e = getenv("POCKETOS_SIDE");
+        g_fd = -3;
+        if (e && (e[0] == '0' || e[0] == '1')) g_sim = e[0] - '0';
+    }
     if (g_fd == -3) g_dirty = 0;
     else if (g_fd == -2) {
 #ifndef __linux__

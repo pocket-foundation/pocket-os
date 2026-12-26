@@ -292,7 +292,7 @@ A switch in settings → connections. Off by default; the choice survives reboot
 | On, connected | `on a computer, type: ssh root@192.168.1.42 and the password h7mp3xqd9k` (this handheld's own, `pocket-login-pass`) |
 | On, not connected | `on, but it needs wi-fi. connect first.` |
 
-**Login password** (row below, user decision 2026-12-26): shows this handheld's password for both kinds of remote login; `A` opens the keyboard for another one (8 to 63 characters, no spaces). `settings_ssh.c`, `pocket-login-pass`.
+**Login user name** (`root`, only shown) and **Login password** (rows below, user decision 2026-12-26): shows this handheld's password for both kinds of remote login; `A` opens the keyboard for another one (8 to 63 characters, no spaces). `settings_ssh.c`, `pocket-login-pass`.
 
 Toasts: `remote login on: root@192.168.1.42` · `remote login on. connect to wi-fi to use it.` · `remote login off` · `remote login couldn't start` (error) · `only available on the handheld` (desktop).
 

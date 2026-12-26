@@ -145,18 +145,17 @@ static void draw_main(app_ctx_t *ctx, SDL_Renderer *r) {
     int iy = ly + lh * 2 + (ui_console() ? 20 : 16);
     int step = ui_console() ? 38 : 34;
     if (st->enabled) {
-        info_row(ctx, r, ix, iy, iw, "Device address", st->ip, 1);
-        info_row(ctx, r, ix, iy + step, iw, "Computer address", st->host_ip, 1);
         char cmd[80];
         snprintf(cmd, sizeof(cmd), "ssh root@%s", st->ip);
-        info_row(ctx, r, ix, iy + step * 2, iw, "Connect with", cmd, 0);
-        info_row(ctx, r, ix, iy + step * 3, iw, "Password", settings_net_ssh_pass()[0] ? settings_net_ssh_pass() : ELLIPSIS, 0);
+        info_row(ctx, r, ix, iy, iw, "Connect with", cmd, 1);
+        info_row(ctx, r, ix, iy + step, iw, "User name", "root", 1);
+        info_row(ctx, r, ix, iy + step * 2, iw, "Password", settings_net_ssh_pass()[0] ? settings_net_ssh_pass() : ELLIPSIS, strlen(settings_net_ssh_pass()) < 28);
     } else {
         font_draw(f, r, "No network or SSH listener while off.", ix, kb_ty(iy, ui_console() ? 22 : 18),
                   ui_console() ? 22 : 18, FONT_MEDIUM, th->muted);
     }
     if (st->enabled && st->state == USB_ST_READY && st->ssh_listening[0] &&
-        iy + step * 3 + 22 < cy + ch - (ui_console() ? 30 : 22)) {
+        iy + step * 2 + 22 < cy + ch - (ui_console() ? 30 : 22)) {
         int fy = cy + ch - (ui_console() ? 28 : 24);
         char line[96];
         snprintf(line, sizeof(line), "Listening on %s", st->ssh_listening);

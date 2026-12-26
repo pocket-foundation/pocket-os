@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* First-boot setup wizard (REQ §28.1): welcome -> interface (console ui by
- * default, modern ui) -> theme -> wi-fi -> date & time
+ * default, modern ui) -> wi-fi -> date & time
  * -> controls -> done. Y skips the whole setup on welcome and the wi-fi and
  * date & time steps (the other steps already have a choice made), B goes back a
  * step, A goes on. It reuses the settings panels: the wi-fi panel (settings_net.c) and
@@ -26,11 +26,6 @@ static setup_state_t g_s;
 const setup_state_t *setup_state(void) { return &g_s; }
 int setup_wifi_ok(void) { return settings_net_available() && settings_net_bar_level() != -1; }
 
-static int theme_index(const app_ctx_t *ctx) {
-    for (int i = 0; i < THEME_COUNT; ++i) if (strcmp(THEMES[i].name, app_theme(ctx)->name) == 0) return i;
-    return 0;
-}
-
 static int remap_swapped(void) {
     ctrl_remap_t m;
     ctrl_remap_load(&m);
@@ -42,7 +37,6 @@ static void enter(int step) {
     g_s.step = step;
     g_s.sel = 0;
     if (step == ST_UI) g_s.sel = prefs_get()->ui_mode;
-    if (step == ST_THEME) g_s.sel = -1;          /* resolved against the live theme on first use */
     if (step == ST_CONTROLS) g_s.sel = g_s.swap;
     if (step == ST_WIFI && (!setup_wifi_ok() || settings_net_bar_level() >= 1)) g_s.sel = 1;
     if (step == ST_TIME) g_s.sel = SU_TIME_ROWS; /* "next" */
@@ -56,11 +50,7 @@ void setup_open(void) {
 
 void settings_open_setup(app_ctx_t *ctx) { settings_sys_open(ctx, SYS_SETUP); }
 
-static void apply_theme(app_ctx_t *ctx, int idx) {
-    for (int guard = 0; guard < THEME_COUNT && theme_index(ctx) != idx; ++guard) app_cycle_theme(ctx);
-}
-
-/* The whole system switches as the focus moves (like the theme step). */
+/* The whole system switches as the focus moves. */
 static void apply_ui(int mode) {
     sys_prefs_t p = *prefs_get();
     if (p.ui_mode == mode) return;
@@ -103,7 +93,6 @@ static void time_row(app_ctx_t *ctx, int row) {
 
 /* 1 = still open. */
 int setup_on_action(app_ctx_t *ctx, input_action_t act) {
-    if (g_s.step == ST_THEME && g_s.sel < 0) g_s.sel = theme_index(ctx);
     if (act == ACT_BACK) {
         if (g_s.step > ST_WELCOME) enter(g_s.step - 1);
         return 1;
@@ -119,12 +108,7 @@ int setup_on_action(app_ctx_t *ctx, input_action_t act) {
         break;
     case ST_UI:
         if (act == ACT_LEFT || act == ACT_RIGHT) { g_s.sel = act == ACT_RIGHT; apply_ui(g_s.sel); }
-        else if (act == ACT_CONFIRM) { apply_ui(g_s.sel); enter(ST_THEME); }
-        break;
-    case ST_THEME:
-        if (act == ACT_LEFT && g_s.sel > 0) apply_theme(ctx, --g_s.sel);
-        else if (act == ACT_RIGHT && g_s.sel < THEME_COUNT - 1) apply_theme(ctx, ++g_s.sel);
-        else if (act == ACT_CONFIRM) enter(ST_WIFI);
+        else if (act == ACT_CONFIRM) { apply_ui(g_s.sel); enter(ST_WIFI); }
         break;
     case ST_WIFI:
         if (act == ACT_LEFT && setup_wifi_ok()) g_s.sel = 0;
@@ -156,7 +140,6 @@ int setup_on_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 void setup_render(app_ctx_t *ctx, SDL_Renderer *r) {
-    if (g_s.step == ST_THEME && g_s.sel < 0) g_s.sel = theme_index(ctx);
     setup_draw_step(ctx, r, &g_s);
 }
 
@@ -164,7 +147,6 @@ const char *setup_hint(void) {
     switch (g_s.step) {
     case ST_WELCOME:  return "[A] Start  [Y] Skip setup";
     case ST_UI:       return "[Left/Right] Choose  [A] Next  [B] Back";
-    case ST_THEME:    return "[Left/Right] Theme  [A] Next  [B] Back";
     case ST_WIFI:     return "[Left/Right] Choose  [A] OK  [Y] Skip  [B] Back";
     case ST_TIME:     return "[Up/Down] Choose  [A] OK  [Y] Skip  [B] Back";
     case ST_CONTROLS: return "[Left/Right] Layout  [A] Next  [B] Back";

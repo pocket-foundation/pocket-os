@@ -25,8 +25,6 @@ static const game_console_t CONSOLES[GAMES_CON_COUNT] = {
      ".fds|.nes|.unf|.unif|.zip", GAME_LAUNCH_LIBRETRO, C(214, 96, 60)},
     {"snes", "SNES", "Super Nintendo", "SUPERNINTENDO", "Snes9x", "snes9x_libretro.so",
      ".sfc|.smc|.swc|.fig|.bs|.st|.zip", GAME_LAUNCH_LIBRETRO, C(124, 92, 230)},
-    {"sfc", "SFC", "Super Famicom", "", "Snes9x", "snes9x_libretro.so",
-     ".sfc|.smc|.swc|.fig|.bs|.st|.zip", GAME_LAUNCH_LIBRETRO, C(140, 100, 220)},
     {"mastersystem", "SMS", "Sega Master System", "SMS", "Genesis Plus GX", "genesis_plus_gx_libretro.so",
      ".sms|.sg|.bin|.zip", GAME_LAUNCH_LIBRETRO, C(30, 90, 200)},
     {"sg-1000", "SG1000", "Sega SG-1000", "SG1000", "Genesis Plus GX", "genesis_plus_gx_libretro.so",

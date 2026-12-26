@@ -25,7 +25,7 @@ OPTS(O_LOWBATT) = {{"No change", "Your colours stay"}, {"Red", "Also when the sc
                    {"Dim my colours", "Saves a little battery"}, {"Turn lights off", "Saves the most battery"}};
 OPTS(O_BOOST)   = {{"Off", "100 is the loudest"}, {"Up to 125", "For quiet files"}, {"Up to 150", "Can distort on the speaker"}};
 OPTS(O_CLICKS)  = {{"Off", "Silent menus"}, {"Soft", "Quiet and warm"}, {"Clear", "Easier to hear"}};
-OPTS(O_RESUME)  = {{"Always", "Straight back to where you stopped"}, {"Ask me", "Asks first, so you can start fresh"}, {"Never", "Nothing is saved by itself"}};
+OPTS(O_RESUME)  = {{"Always", "Straight back to where you stopped"}, {"Ask me", "Asks first, so you can start fresh"}, {"Never", "Nothing is saved automatically"}};
 OPTS(O_REPEAT)  = {{"Stop", "Silence after the last song"}, {"Start again", "From the first song"}, {"Repeat the song", "The same song over and over"}};
 OPTS(O_VSTART)  = {{"Where you stopped", "Carries on with the same scene"}, {"At the beginning", "Every time"}};
 OPTS(O_VDARK)   = {{"Pause", "The video waits for you"}, {"Keep the sound", "Like a radio, the screen stays dark"}};
@@ -71,10 +71,11 @@ static setting_item_t g_rows[] = {
     {SID_BG_MUSIC, CAT_SOUND, "While playing", "Music keeps playing in games", "Off: your music pauses when a game starts.", "background music song", SWITCH, 1, 0},
     {SID_GAME_VOL, CAT_SOUND, NULL, "Game sound level", "Lower it to hear your music over the game.", "game audio mix mixer volume", LEVEL, 100, 0},
 
-    {SID_WIFI, CAT_NET, NULL, "Wi-Fi", "Join a network. PocketOS remembers it and reconnects by itself.", "wifi internet network ssid wlan password online connectivity", PAGE, FAC_NONE, 0},
-    {SID_BT, CAT_NET, NULL, "Bluetooth", "Headphones, speakers and gamepads. Paired ones reconnect by themselves.", "headphones earbuds speaker gamepad joy-con pair wireless connectivity", PAGE, FAC_NONE, 0},
+    {SID_WIFI, CAT_NET, NULL, "Wi-Fi", "Join a network. PocketOS remembers it and reconnects automatically.", "wifi internet network ssid wlan password online connectivity", PAGE, FAC_NONE, 0},
+    {SID_BT, CAT_NET, NULL, "Bluetooth", "Headphones, speakers and gamepads. Paired ones reconnect automatically.", "headphones earbuds speaker gamepad joy-con pair wireless connectivity", PAGE, FAC_NONE, 0},
     {SID_ADDRESS, CAT_NET, NULL, "Device address", "What a phone or computer on the same Wi-Fi uses to reach this handheld.", "ip address companion network", INFO, FAC_NONE, 0},
     {SID_SSH, CAT_NET, "For computers", "Remote login (SSH)", "For computers on the same Wi-Fi. Leave it off if you're not sure.", "ssh developer debugging terminal shell", SWITCH, 0, 0},
+    {SID_SSH_USER, CAT_NET, NULL, "Login user name", "Type this name when the computer asks who you are. It is the same on every PocketOS.", "ssh root user name", INFO, FAC_NONE, 0},
     {SID_SSH_PASS, CAT_NET, NULL, "Login password", "For both kinds of remote login. Made for this handheld; you can choose your own.", "ssh root password change", PAGE, FAC_NONE, 0},
     {SID_USB, CAT_NET, NULL, "Remote login over USB", "For computers on the USB-C cable, without Wi-Fi.", "usb debugging ssh cable developer", PAGE, FAC_PAGE, 0},
 
@@ -107,9 +108,9 @@ static setting_item_t g_rows[] = {
     {SID_INCOGNITO, CAT_LOCK, NULL, "Incognito", "Nothing you open or search for is remembered. Off again after a restart.", "private history secret", SWITCH, FAC_NONE, 0},
     {SID_CLEAR_HISTORY, CAT_LOCK, NULL, "Clear history", "Empties recent activity, searches and play times. Your files, saves and places in books stay.", "delete recent activity private", PAGE, FAC_NONE, 0},
 
-    {SID_TIME_AUTO, CAT_TIME, NULL, "Set by itself over Wi-Fi", "Off: you set the date and time yourself.", "automatically ntp sync internet clock", SWITCH, 1, 0},
+    {SID_TIME_AUTO, CAT_TIME, NULL, "Set automatically", "Uses Wi-Fi. Off: you set the date and time yourself.", "automatically ntp sync internet clock", SWITCH, 1, 0},
     {SID_TIME_SYNC, CAT_TIME, NULL, "Set it now", "Asks the internet for the time right now.", "sync ntp clock", PAGE, FAC_NONE, 0},
-    {SID_DATE_TIME, CAT_TIME, NULL, "Date and time", "First the date, then the time. Turns off setting by itself.", "clock day month year hour minute", PAGE, FAC_NONE, 0},
+    {SID_DATE_TIME, CAT_TIME, NULL, "Date and time", "First the date, then the time. Turns off \"Set automatically\".", "clock day month year hour minute", PAGE, FAC_NONE, 0},
     {SID_TZ, CAT_TIME, NULL, "Time zone", "Where you are. The clock, recent activity and games all use it.", "city country utc gmt clock", PAGE, FAC_NONE, 0},
     {SID_CLOCK, CAT_TIME, NULL, "Clock", "How the time is written.", "24-hour 12-hour am pm format", PICK(O_CLOCK), 0, 0},
 

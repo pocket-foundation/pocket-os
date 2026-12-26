@@ -175,7 +175,7 @@ static void rows(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const dash_t
     if (d->n <= 0) {
         int done = d->list == STATS_DONE;
         two_lines(r, f, th, g.x + g.w / 2, (g.top + g.bot) / 2, done ? "Nothing finished yet" : "No play time yet",
-                  done ? "Press Y on a game, then mark as finished." : "Play any game. Its time is counted here by itself.", g.w);
+                  done ? "Press Y on a game, then mark as finished." : "Play any game. Its time is counted here automatically.", g.w);
         last_list = -1;
         return;
     }
@@ -253,7 +253,7 @@ void games_dash_render(app_ctx_t *ctx, SDL_Renderer *r) {
     games_cover_begin_frame();
     if (!games_dash_any()) {
         int con = ui_console();
-        two_lines(r, f, th, con ? SCREEN_W / 2 : GM_X + GM_W / 2, 380, "No play time yet", "Play any game. Its time is counted here by itself.", con ? 960 : GM_W);
+        two_lines(r, f, th, con ? SCREEN_W / 2 : GM_X + GM_W / 2, 380, "No play time yet", "Play any game. Its time is counted here automatically.", con ? 960 : GM_W);
         if (recents_paused()) incognito(r, f, th, con ? 992 : GM_X + GM_W, con ? GW_CHIPS : 102, 400);
         return;
     }

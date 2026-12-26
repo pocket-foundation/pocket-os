@@ -57,10 +57,17 @@ if git -C "${PUBLIC_DIR}" rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; t
     exit 1
 fi
 
-# Replace the public tree with this release's tree (keep its .git).
-find "${PUBLIC_DIR}" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+# Start from what is public now: publish-update.sh commits stable/ there by itself.
+if git -C "${PUBLIC_DIR}" fetch -q origin main 2>/dev/null; then git -C "${PUBLIC_DIR}" reset -q --hard origin/main; fi
+
+# Replace the public tree with this release's tree (keep its .git and the update files in stable/).
+find "${PUBLIC_DIR}" -mindepth 1 -maxdepth 1 ! -name .git ! -name stable -exec rm -rf {} +
 git archive --format=tar HEAD | tar -xf - -C "${PUBLIC_DIR}"
 for p in "${PUBLIC_EXCLUDE[@]}"; do rm -rf "${PUBLIC_DIR:?}/${p}"; done
+# The front page is for people who want to use it; the developer README becomes BUILDING.md.
+mv "${PUBLIC_DIR}/README.md" "${PUBLIC_DIR}/BUILDING.md"
+cp -R "${PUBLIC_DIR}/docs/releases-repo/." "${PUBLIC_DIR}/"
+rm -rf "${PUBLIC_DIR}/docs/releases-repo"
 
 cd "${PUBLIC_DIR}"
 git add -A

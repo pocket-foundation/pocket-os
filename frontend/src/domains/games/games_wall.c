@@ -43,6 +43,7 @@ void games_wall_rebuild_tabs(void) {
     /* favorites, play time, emulation settings and covers, then the systems: always there once there are
      * games (a tile that came and went would move the focus); empty, they say how they fill */
     if (!games_wall_no_games()) { g_tabcon[g_ntabs++] = WALL_TAB_FAV; g_tabcon[g_ntabs++] = WALL_TAB_TIME; g_tabcon[g_ntabs++] = WALL_TAB_SAVES; g_tabcon[g_ntabs++] = WALL_TAB_COVERS; }
+    else g_tabcon[g_ntabs++] = WALL_TAB_SAVES;   /* an empty card: its Systems tab says which folder is for what */
     int pc = games_ports_con();
     for (int c = 0; c < GAMES_CON_COUNT; ++c) {
         g_core[c] = (signed char)games_lib_core_ready(c);
@@ -132,7 +133,7 @@ void games_wall_empty(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int con
         int cx = x + w / 2, cy = y + h / 2 - 20;
         games_icon_draw(r, GICON_SAVES, 64, cx - 32, cy - 84, th->text);
         font_draw_center(f, r, "Emulation settings", cx, kb_ty(cy + 24, 24), 24, FONT_SEMIBOLD, th->text);
-        font_draw_center(f, r, "Save states and BIOS files", cx, kb_ty(cy + 60, 20), 20, FONT_REGULAR, th->muted);
+        font_draw_center(f, r, "Save states, BIOS files and systems", cx, kb_ty(cy + 60, 20), 20, FONT_REGULAR, th->muted);
         return;
     }
     if (con == WALL_TAB_COVERS) {
@@ -146,14 +147,14 @@ void games_wall_empty(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int con
     }
     int rec = con == WALL_TAB_REC;
     empty_state_t es = {PH_GAMEPAD, rec ? "Nothing played yet" : "No games yet",
-                        rec ? "Games you play show up here, newest first." : "Copy games to SD1/roms, then press Y\nand pick rescan rom folders.", NULL, NULL};
+                        rec ? "Games you play show up here, newest first." : "Copy games to SD1/roms, then press Y\nand pick Rescan ROM folders.", NULL, NULL};
     empty_state_render(r, f, th, x, y, w, h, &es);
 }
 
 void games_wall_no_games_text(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int cy) {
     int px = ui_console() ? ui_px(32) : 24, bpx = ui_console() ? ui_px(22) : 18, lh = ui_console() ? ui_px(32) : 26;
     font_draw(f, r, "No games yet", x, kb_ty(cy, px), px, FONT_SEMIBOLD, th->text);
-    gui_wrap(r, f, "Copy games to SD1/roms, one folder for each system: roms/gba, roms/snes, roms/psx. Then press Y and pick rescan rom folders.",
+    gui_wrap(r, f, "Copy games to SD1/roms, one folder for each system: roms/gba, roms/snes, roms/psx. Emulation settings \xE2\x80\xBA Systems shows them all. Then press Y and pick Rescan ROM folders.",
              x, cy + 30, 640, bpx, lh, 5, FONT_REGULAR, th->muted);
 }
 

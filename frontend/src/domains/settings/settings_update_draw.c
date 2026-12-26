@@ -19,9 +19,9 @@
 #define KEY_Y (PNL_Y + PNL_H - 32 - pn_key_h())
 
 static const char *const BEFORE[] = {
-    "Takes a few minutes, then the handheld restarts by itself",
+    "Takes a few minutes. The handheld will restart automatically",
     "Screen stays black? Hold power 10 seconds, turn it on, then do both again: this version comes back",
-    "If the new version can't start, this one comes back by itself",
+    "If the new version can't start, this one is restored automatically",
     "Games, saves, music and settings are not touched",
 };
 
@@ -43,8 +43,8 @@ static double install_frac(const job_state_t *j, const char **what) {
 
 static const char *auto_line(void) {
     switch (prefs_get()->auto_update) {
-    case 1:  return "PocketOS also looks by itself about once a day, while Wi-Fi is already on.";
-    case 2:  return "PocketOS also looks by itself about once a day and downloads on the charger. Installing always waits for you.";
+    case 1:  return "PocketOS also checks automatically about once a day, while Wi-Fi is already on.";
+    case 2:  return "PocketOS also checks automatically about once a day and downloads on the charger. Installing always waits for you.";
     default: return "Automatic updates are off: PocketOS only looks when you ask.";
     }
 }
@@ -83,7 +83,7 @@ static void words(const job_state_t *j, char *head, size_t hc, char *sub, size_t
         break;
     case U_DOWNLOADING:
         snprintf(head, hc, strcmp(j->stage, "verifying") ? "Downloading PocketOS %s" : "Checking the download\xE2\x80\xA6", u->latest);
-        if (u->auto_job) snprintf(sub, sc, "Downloading by itself while the charger is in. It pauses when you unplug it or start a game.");
+        if (u->auto_job) snprintf(sub, sc, "Downloading automatically while charging. It pauses when you unplug it or start a game.");
         else snprintf(sub, sc, "You can leave this screen and keep playing: the download goes on.");
         break;
     case U_PAUSED:
@@ -101,7 +101,7 @@ static void words(const job_state_t *j, char *head, size_t hc, char *sub, size_t
         break;
     case U_INSTALLING:
         snprintf(head, hc, "Installing PocketOS %s", u->latest);
-        snprintf(sub, sc, "Don't turn the handheld off. It restarts by itself when it's done.");
+        snprintf(sub, sc, "Don't turn the handheld off. It will restart automatically when the update is done.");
         break;
     case U_INSTALLED:
         snprintf(head, hc, "PocketOS %s is installed", u->latest);
@@ -110,8 +110,8 @@ static void words(const job_state_t *j, char *head, size_t hc, char *sub, size_t
     case U_ERROR:
         snprintf(head, hc, "%s", u->err_retry == JOB_DOWNLOAD ? "The download didn't finish"
                  : u->err_retry == JOB_APPLY ? "The update wasn't installed" : "Couldn't check for updates");
-        snprintf(sub, sc, "%s.%s", u->err, u->err_retry == JOB_APPLY ? " the system you are using was not touched."
-                 : u->err_retry == JOB_DOWNLOAD ? " try again picks up where it stopped when it can." : "");
+        snprintf(sub, sc, "%s.%s", u->err, u->err_retry == JOB_APPLY ? " The system you are using was not touched."
+                 : u->err_retry == JOB_DOWNLOAD ? " Try again picks up where it stopped when it can." : "");
         break;
     case U_NOWIFI:
         snprintf(head, hc, "Wi-Fi is not connected");
@@ -140,7 +140,7 @@ static int note_card(char *out, size_t cap, int *icon, int *warn) {
     if (s != U_IDLE && s != U_UPTODATE && s != U_AVAILABLE && s != U_PAUSED && s != U_READY) return 0;
     if (!strcmp(u->last_result, "failed")) {
         *icon = ICON_INFO;
-        snprintf(out, cap, "The update to %s didn't start, so PocketOS went back to %s by itself. Nothing was lost.",
+        snprintf(out, cap, "The update to %s didn't start, so PocketOS went back to %s automatically. Nothing was lost.",
                  u->last_ver, sys_version());
         return 1;
     }

@@ -62,42 +62,10 @@ static void welcome(app_ctx_t *ctx, SDL_Renderer *r) {
     keys(ctx, r, "Let's go", KEY_PRI, NULL, 0, 0);
 }
 
-/* A miniature of theme t inside (x, y, w, h). */
 /* A choice card: its picture on top, its name under it. Focused = the plate. */
 static void card(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int h, int foc) {
     if (kb_row_focused(foc)) kb_focus_cell(r, th, x, y, w, h);
     else draw_rrect(r, x, y, w, h, KB_R_CELL, th->surface);
-}
-
-static void theme_card(SDL_Renderer *r, const theme_t *t, int x, int y, int w, int h) {
-    draw_rrect(r, x, y, w, h, KB_R_ROW, t->bg);
-    draw_rrect(r, x, y, w, 30, KB_R_ROW, t->band);
-    draw_rect(r, x, y + 16, w, 14, t->band);
-    draw_rrect(r, x + 16, y + 46, w - 32, 40, 10, t->surface);
-    draw_rrect(r, x + 28, y + 60, (w - 32) / 2, 12, 6, t->text);
-    draw_rrect(r, x + 16, y + 98, w - 32, 40, 10, t->focus_fill);
-    draw_rrect(r, x + 28, y + 112, (w - 32) / 3, 12, 6, t->muted);
-    draw_rrect(r, x + 16, y + h - 46, 64, 30, 10, t->accent);
-    draw_rrect(r, x + 88, y + h - 46, 64, 30, 10, t->esc);
-    draw_rrect(r, x + 160, y + h - 46, 30, 30, 10, t->play);
-}
-
-static void theme_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
-    const theme_t *th = app_theme(ctx);
-    font_ctx_t *f = app_font(ctx);
-    head(ctx, r, ST_THEME, "Choose a theme", "Move left and right to try each one. You can change it later in settings \xC2\xB7 look.");
-    int cw = (W0 - 2 * 40) / THEME_COUNT, h = card_h(300), np = CON ? ui_m()->primary_px : 22, mp = pn_sub_px();
-    for (int i = 0; i < THEME_COUNT; ++i) {
-        int x = X0 + i * (cw + 40), y = BODY_Y;
-        int foc = i == s->sel;
-        card(r, th, x, y, cw, h, foc);
-        theme_card(r, &THEMES[i], x + 16, y + 16, cw - 32, h - 100);
-        char name[24];
-        kb_copy(name, sizeof(name), THEMES[i].name);
-        font_draw(f, r, name, x + 20, kb_ty(y + h - (CON ? 56 : 52), np), np, FONT_SEMIBOLD, kb_row_fg(th, foc));
-        font_draw(f, r, i == 0 ? "Light" : "Dark", x + 20, kb_ty(y + h - (CON ? 24 : 22), mp), mp, FONT_MEDIUM, kb_row_muted(th, foc));
-    }
-    keys(ctx, r, "Next", KEY_PRI, NULL, 0, -1);
 }
 
 /* Interface cards: a miniature of each look (big rows vs. dense rows). */
@@ -125,9 +93,9 @@ static int y_name(int h, int below) { return h - below; }
 static void ui_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
-    head(ctx, r, ST_UI, "Choose your interface", "Both have every menu. You can switch later in settings \xC2\xB7 look.");
+    head(ctx, r, ST_UI, "Choose your interface", "Both have every menu. You can switch later in Settings \xE2\x80\xBA Look.");
     int cw = (W0 - 32) / 2;
-    static const char *const name[2] = {"Console ui", "Modern ui"};
+    static const char *const name[2] = {"Console UI", "Modern UI"};
     static const char *const what[2] = {"Big text and big buttons. Easy from arm's length. Recommended.",
                                         "Smaller text, more on each screen."};
     int h = card_h(312), np = CON ? ui_m()->primary_px : 24, dp = CON ? pn_sub_px() : 18, bp = CON ? pn_sub_px() : 18;
@@ -147,8 +115,8 @@ static void ui_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
 static void wifi_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
-    head(ctx, r, ST_WIFI, "Connect to Wi-Fi", "Wi-Fi sets the clock by itself and lets you check for updates. "
-         "You can also do it later in settings \xC2\xB7 connections.");
+    head(ctx, r, ST_WIFI, "Connect to Wi-Fi", "Wi-Fi sets the clock automatically and lets you check for updates. "
+         "You can also do it later in Settings \xE2\x80\xBA Connections.");
     int avail = setup_wifi_ok(), lv = settings_net_bar_level();
     int lp = pn_label_px(), rh = CON ? ui_m()->row_h : 96;
     draw_rrect(r, X0, BODY_Y, W0, rh, CON ? ui_m()->row_r : KB_R_ROW, th->surface);
@@ -191,7 +159,7 @@ static void pad(app_ctx_t *ctx, SDL_Renderer *r, int cx, int cy, int swap, int f
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     static const int dx[4] = {0, -1, 1, 0}, dy[4] = {-1, 0, 0, 1};   /* x north, y west, a east, b south */
-    static const char *const leg[4] = {"x", "y", "a", "b"};
+    static const char *const leg[4] = {"X", "Y", "A", "B"};
     for (int i = 0; i < 4; ++i) {
         int k = CON ? 46 : 52, bx = cx + dx[i] * k, by = cy + dy[i] * k, lp = CON ? 24 : 20;
         int ok = swap ? i == 3 : i == 2, back = swap ? i == 2 : i == 3;
@@ -220,24 +188,21 @@ static void controls_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *
         font_draw(f, r, name[i], x + 24, kb_ty(y + h - (CON ? 56 : 54), np), np, FONT_SEMIBOLD, kb_row_fg(th, foc));
         font_draw_ellipsis(f, r, what[i], x + 24, kb_ty(y + h - 24, mp), cw - 48, mp, FONT_MEDIUM, kb_row_muted(th, foc));
     }
-    font_draw_ellipsis(f, r, "Menu opens the control center \xC2\xB7 start opens settings \xC2\xB7 L3 searches",
+    font_draw_ellipsis(f, r, "Menu opens the Control Center \xC2\xB7 Start opens Settings \xC2\xB7 L3 searches",
                        X0, kb_ty(BODY_Y + h + (CON ? 6 + bp : 30), bp), W0, bp, FONT_MEDIUM, th->muted);
     keys(ctx, r, "Next", KEY_PRI, NULL, 0, -1);
 }
 
 static void done_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
-    head(ctx, r, ST_DONE, "You're all set", "Change any of this later in settings.");
-    char theme[24];
-    kb_copy(theme, sizeof(theme), app_theme(ctx)->name);
-    ctrl_row_t rows[5] = {
+    head(ctx, r, ST_DONE, "You're all set", "Change any of this later in Settings.");
+    ctrl_row_t rows[4] = {
         {"Interface", NULL, prefs_get()->ui_mode ? "Modern UI" : "Console UI", 0, 0, 0},
-        {"Theme", NULL, theme, 0, 0, 0},
         {"Wi-Fi", NULL, setup_wifi_ok() ? settings_net_wifi_summary() : "Not available", 0, 0, 0},
         {"Time zone", NULL, clock_tz_name(prefs_get()->time_zone), 0, 0, 0},
         {"Buttons", NULL, s->swap ? "B confirms (swapped)" : "A confirms (standard)", 0, 0, 0},
     };
     int rh = CON ? 64 : PNL_ROW_H, pitch = CON ? 68 : PNL_PITCH;
-    for (int i = 0; i < 5; ++i) ctrl_row_h(ctx, r, BODY_Y - 12 + i * pitch, rh, &rows[i], 0);
+    for (int i = 0; i < 4; ++i) ctrl_row_h(ctx, r, BODY_Y - 12 + i * pitch, rh, &rows[i], 0);
     keys(ctx, r, "Start using PocketOS", KEY_PRI, NULL, 0, 0);
 }
 
@@ -246,7 +211,6 @@ void setup_draw_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     switch (s->step) {
     case ST_WELCOME:  welcome(ctx, r); break;
     case ST_UI:       ui_step(ctx, r, s); break;
-    case ST_THEME:    theme_step(ctx, r, s); break;
     case ST_WIFI:     wifi_step(ctx, r, s); break;
     case ST_TIME:     time_step(ctx, r, s); break;
     case ST_CONTROLS: controls_step(ctx, r, s); break;

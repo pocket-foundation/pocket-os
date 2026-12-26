@@ -7,7 +7,7 @@
 
 #define SAVES_COLS 4
 
-enum { SP_SAVES = 0, SP_BIOS };
+enum { SP_SAVES = 0, SP_BIOS, SP_SYSTEMS, SP_COUNT };
 typedef struct {
     int inside;     /* 0 the games, 1 one game's saves */
     int page;       /* SP_* */

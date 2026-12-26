@@ -81,13 +81,11 @@ impl Config {
         let sd2_env = var("POCKET_SD2_ROOT");
         roots.push(("sd2".to_string(), sd2_env.clone().map(PathBuf::from).unwrap_or_else(|| "/mnt/SD2".into())));
         let mount_roots = if sd2_env.is_some() { Vec::new() } else { vec!["sd2".to_string()] };
-        // Same rules as core/prefs.c (POCKETOS_PREFS) and core/recents.c (POCKETOS_RECENTS, $HOME).
+        // Same rules as core/prefs.c (POCKETOS_PREFS) and core/recents.c (POCKETOS_RECENTS, else beside settings.conf).
         let prefs_dir = var("POCKETOS_PREFS")
             .and_then(|p| PathBuf::from(p).parent().map(|d| d.to_path_buf()))
             .unwrap_or_else(|| base.join(".pocketos"));
-        let recents_file = var("POCKETOS_RECENTS").map(PathBuf::from).unwrap_or_else(|| {
-            PathBuf::from(var("HOME").unwrap_or_else(|| "/root".into())).join(".config/pocketos/recents.tsv")
-        });
+        let recents_file = var("POCKETOS_RECENTS").map(PathBuf::from).unwrap_or_else(|| prefs_dir.join("recents.tsv"));
         let state_default = base.join(".pocketos").join("webd.state");
         let qr_secs: u64 = num("POCKET_WEBD_QR_TTL", 60u64).clamp(30, 300);
         Config {

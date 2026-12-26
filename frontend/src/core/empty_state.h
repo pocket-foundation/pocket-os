@@ -32,3 +32,6 @@ typedef struct {
  * when the available height is small (cards, split panes). */
 void empty_state_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
                         int x, int y, int w, int h, const empty_state_t *es);
+/* The same with a picture of the caller's in place of the icon; art() returns 0 = it has none, the icon shows. */
+void empty_state_render_art(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y, int w, int h,
+                            const empty_state_t *es, int (*art)(SDL_Renderer *r, SDL_Rect box));

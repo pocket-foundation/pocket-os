@@ -7,6 +7,7 @@
 #include "core/motion.h"
 #include "core/ui.h"
 #include "domains/games/games_bios_all.h"
+#include "domains/games/games_sys_all.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_cover.h"
 #include "domains/games/games_ui.h"
@@ -199,10 +200,11 @@ void saves_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     font_ctx_t *f = app_font(ctx);
     const save_set_t *s = saves_set();
     const saves_view_t *v = saves_view();
-    static const char *const lb[2] = {"Save states", "BIOS files"};
+    static const char *const lb[SP_COUNT] = {"Save states", "BIOS files", "Systems"};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    if (!v->inside) gui_tabs(r, f, th, lb, 2, v->page);
+    if (!v->inside) gui_tabs(r, f, th, lb, SP_COUNT, v->page);
     if (v->page == SP_BIOS) { games_bios_all_render(r, f, th); return; }
+    if (v->page == SP_SYSTEMS) { games_sys_all_render(r, f, th); return; }
     if (s->n > 0 && !v->inside) {   /* what X changes */
         int px = ui_console() ? ui_px(20) : 16;
         font_draw_right(f, r, v->by_time ? "Last played first" : "Biggest first", 992, kb_ty(ui_console() ? 114 : 102, px), px, FONT_MEDIUM, th->muted);

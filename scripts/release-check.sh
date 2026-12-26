@@ -24,8 +24,8 @@ SHA="${SHA%% *}"; FILE="${DIR}/$(meta board)-$(meta VERSION).txt"
 
 ASK=(
     "Installed from Settings on a real handheld that ran the last public version"
-    "It restarted by itself and the picture came up"
-    "Home looks right in Console UI and in Modern UI, in every theme"
+    "The handheld restarted automatically and the picture came up"
+    "Home looks right in Console UI and in Modern UI"
     "Brightness lowest and highest: the picture can be seen"
     "Screen off for 10 seconds, then on again: the picture is back"
     "Screen off for 3 minutes, then on again: the picture is back"

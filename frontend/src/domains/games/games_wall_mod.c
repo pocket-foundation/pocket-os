@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Modern ui: header, cover wall and info strip (games_wall_mod.h). */
+#include "domains/games/games_sysart.h"
 #include "domains/games/games_wall_mod.h"
 #include "core/kb.h"
 #include "core/motion.h"
@@ -64,8 +65,10 @@ static void header(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int con) {
 /* PortMaster: the store, a dark tile in every theme. */
 static void draw_pm(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y, const mgeo_t *g) {
     draw_rrect(r, x, y, g->w, g->h, 14, th->display_bg);
-    draw_rrect(r, x + 12, y + 14, 48, 48, 14, th->play);
-    games_icon_draw(r, GICON_BAG, 28, x + 22, y + 24, th->play_fg);
+    if (!games_sysart_draw(r, games_ports_con(), (SDL_Rect){x + 12, y + 12, 64, 64})) {
+        draw_rrect(r, x + 12, y + 14, 48, 48, 14, th->play);
+        games_icon_draw(r, GICON_BAG, 28, x + 22, y + 24, th->play_fg);
+    }
     font_draw_ellipsis(f, r, "PortMaster", x + 12, kb_ty(y + 90, 18), g->w - 20, 18, FONT_BOLD, th->display_ink);
     gui_wrap(r, f, "Get free games", x + 12, kb_ty(y + g->h - 44, 16), g->w - 24, 16, 22, 2, FONT_MEDIUM, th->display_muted);
 }
@@ -83,7 +86,8 @@ static void covers(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int tab, c
     static int row0, last_tab = -1, last_sel;
     mgeo_t g = geo(tab);
     int bot = g.ports ? PORT_BOT : GM_BOT;
-    int pitch = g.h + GAP_Y, vis = ui_rows_fit(bot - GM_TOP, g.h, GAP_Y), rows = (n + g.cols - 1) / g.cols;
+    const int top = GM_TOP + (g.ports ? 14 : 0);   /* the grown tile stays clear of the heading */
+    int pitch = g.h + GAP_Y, vis = ui_rows_fit(bot - top, g.h, GAP_Y), rows = (n + g.cols - 1) / g.cols;
     if (tab != last_tab) row0 = 0;
     ui_scroll_follow(&row0, sel / g.cols, vis, rows);
     int far = sel - last_sel > g.cols + 1 || last_sel - sel > g.cols + 1;
@@ -97,13 +101,13 @@ static void covers(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int tab, c
     int foc = !kb_focus_suppressed();
     const gcell_t c = {g.w, g.h, 14, 7, 0, g.w < 150 ? 16 : 18};
     for (int i = sc / pitch * g.cols; i < n; ++i) {
-        int x = GM_X + i % g.cols * (g.w + GAP_X), y = GM_TOP + i / g.cols * pitch - sc;
+        int x = GM_X + i % g.cols * (g.w + GAP_X), y = top + i / g.cols * pitch - sc;
         if (y >= bot) break;
         if (y + g.h <= GM_TOP - 6) continue;
         if (i != sel || !foc) cell(r, f, th, x, y, &g, &c, games_wall_rom(&refs[i]));
     }
     if (sel >= 0 && sel < n) {
-        int x = GM_X + sel % g.cols * (g.w + GAP_X), y = GM_TOP + sel / g.cols * pitch - sc;
+        int x = GM_X + sel % g.cols * (g.w + GAP_X), y = top + sel / g.cols * pitch - sc;
         if (!g.ports && foc) games_cell_focus(r, f, th, (SDL_Rect){x - 9, y - 15, g.w + 18, g.h + 15}, 16, 16, games_wall_rom(&refs[sel]));
         else if (foc) {   /* a port: grown over its neighbours above the bar, never a frame */
             SDL_Rect q = kb_pic_rect(x, y, g.w, g.h, GAP_Y);
@@ -140,6 +144,7 @@ static void strip(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const game_
         games_hero_draw(r, th, rom, box, 10, 152, rest);
         x = box.x + box.w + 20;
     }
+    if (ports && games_is_portmaster(rom->path) && games_sysart_draw(r, rom->con, (SDL_Rect){GM_X + 16, top + 14, 88, 88})) x = GM_X + 124;
     if (games_has_spot(rom)) {
         end = GM_X + GM_W - 12 - SPOT_STRIP_W;
         int sy = top + (STRIP_END - top - SPOT_STRIP_H) / 2;
@@ -189,6 +194,7 @@ void games_wall_mod_render(app_ctx_t *ctx, SDL_Renderer *r, int tab, const wall_
         games_ports_render_panel(ctx, r, GM_X, y, GM_W, EMPTY_B - y);
         return;
     }
+    if (n <= 0 && con == WALL_TAB_SAVES && games_wall_no_games()) games_wall_no_games_text(r, f, th, GM_X, HEAD_Y + 6);
     if (n <= 0) { games_wall_empty(r, f, th, con, GM_X, EMPTY_Y, GM_W, EMPTY_B - EMPTY_Y); return; }
     header(r, f, th, con);
     if (v == GV_LIST || v == GV_RECENTS) games_rows_render(r, f, th, v, con, refs, n, sel);

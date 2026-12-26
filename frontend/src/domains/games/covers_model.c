@@ -221,17 +221,17 @@ static void why_words(cov_panel_t *p) {
     char hm[16] = "", buf[128];
     if (st->state == ART_ERROR) { w = "Stopped"; n = st->msg; }
     else switch (st->why) {
-    case ART_WHY_WIFI: case ART_WHY_SLEEP: w = "No Wi-Fi"; n = "It goes on by itself when Wi-Fi is back."; break;
-    case ART_WHY_POWER: w = "Battery low"; n = "It goes on by itself when you plug in."; break;
-    case ART_WHY_HEAT:  w = "Cooling down"; n = "It goes on by itself in a few minutes."; break;
+    case ART_WHY_WIFI: case ART_WHY_SLEEP: w = "No Wi-Fi"; n = "It continues automatically when Wi-Fi is back."; break;
+    case ART_WHY_POWER: w = "Battery low"; n = "It continues automatically when you plug in."; break;
+    case ART_WHY_HEAT:  w = "Cooling down"; n = "It continues automatically in a few minutes."; break;
     case ART_WHY_PLAY:  w = "Waiting"; n = "It goes on when you leave the game or video."; break;
-    case ART_WHY_BUSY:  w = "Waiting"; n = "The cover server is busy. It tries again by itself."; break;
-    case ART_WHY_UI: case ART_WHY_CMD: w = "One moment"; n = "It goes on by itself."; break;
+    case ART_WHY_BUSY:  w = "Waiting"; n = "The cover server is busy. It tries again automatically."; break;
+    case ART_WHY_UI: case ART_WHY_CMD: w = "One moment"; n = "It continues automatically."; break;
     case ART_WHY_LIST: {
         time_t t = (time_t)st->wait_until;
         struct tm tmv;
         if (localtime_r(&t, &tmv)) strftime(hm, sizeof(hm), "%H:%M", &tmv);
-        snprintf(buf, sizeof(buf), "The cover server is busy. It goes on by itself at %s.", hm);
+        snprintf(buf, sizeof(buf), "The cover server is busy. It continues automatically at %s.", hm);
         w = "Waiting"; n = buf;
         break;
     }

@@ -204,7 +204,7 @@ Hold `MENU` (the hotkey modifier) and press: **`R1` play / pause · `L2` previou
 - **Hotkeys rule:** while HOME is the hotkey modifier or a single-press hotkey (settings → buttons → shortcuts), both home rows read "off: home is used by hotkeys" and HOME does only its hotkey job.
 
 ### Side switch
-- Two positions, level based; raw 1 = on (the test unit shipped at raw 0 = off); `side switch direction: flipped` swaps them. The current state is applied when the UI starts (no toast); each flip toasts (shown even with do not disturb on, it is a user action).
+- Two positions, level based; raw 1 = on (the test unit shipped at raw 0 = off); `side switch direction: flipped` swaps them. The current state is applied when the UI starts; starting muted by it says `Muted by the side switch` once per start of the handheld. The UI also starts anew after every port: a mute or unmute by hand (volume keys, Control Center) is kept in `/run/pocketos/side-hand` until the switch is moved or the handheld is turned off (2026-12-26, `scripts/test-side.sh`); each flip toasts (shown even with do not disturb on, it is a user action).
 - `silent`: speaker off (amp held low) and no UI sounds; headphones and bluetooth keep playing. Top-bar mute glyph; toast `silent on` / `silent off`. `A` on the Control Center's volume sets the same speaker mute (2026-12-13, D19).
 - `lock buttons`: pocket protection without the lock screen: every button except power is ignored and does not wake the screen; a running game is paused; music and video keep playing. Top-bar lock glyph; a press while the screen is on toasts `buttons locked · slide the side switch to unlock` (at most every 2.5 s). Ports (PortMaster) are not covered.
 - `do not disturb`: switch on/off = do not disturb on/off (moon glyph in the top bar while on, also when set from the Control Center).
@@ -278,7 +278,7 @@ A song is current (playing or paused; a stopped one is gone; `lock_music_on()`: 
 
 ### 4.2 First-Run Onboarding Wizard (Requirements §28.1)
 
-As built: `docs/system-maintenance.md` §First-boot setup wizard (7 steps, `Y` skips everything on welcome and skips wi-fi and date & time; one `step n of 7` cue). Original plan, kept for reference: short, controller-first, skippable, 6 focused steps:
+As built: `docs/system-maintenance.md` §First-boot setup wizard (6 steps, no theme choice, `Y` skips everything on welcome and skips wi-fi and date & time; one `step n of 6` cue). Original plan, kept for reference: short, controller-first, skippable, 6 focused steps:
 1. **Language & Timezone** (select locale + 12h/24h clock).
 2. **Choose Theme** (live 3-card picker: **Light Lime**, **Dark Lime**, **Dark Orange**).
 3. **Connect Wi-Fi** (optional scan + OSK, or `[Skip for Offline Use]`).

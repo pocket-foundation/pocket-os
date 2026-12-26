@@ -9,7 +9,7 @@ SOME = ["wait"] * 24
 
 class Card:
     def __init__(self, name):
-        self.name, self.dir = name, "%s/%s" % (D, name)
+        self.name, self.dir, self.env = name, "%s/%s" % (D, name), {}
         for s, e in (("gba", "gba"), ("snes", "sfc")):
             os.makedirs("%s/roms/%s" % (self.dir, s))
             for i in range(6):
@@ -23,6 +23,7 @@ class Card:
                  POCKETOS_KEYS=",".join(keys), POCKETOS_PREFS=self.dir + "/prefs", POCKETOS_RECENTS=self.dir + "/recents", POCKET_FILES_ROOT=self.dir, POCKET_SD2_ROOT=D + "/none",
                  POCKET_ROMS_DIR=self.dir + "/roms", POCKET_MUSIC_DIR=D + "/none", POCKET_VIDEO_DIR=D + "/none", POCKET_BOOKS_ROOT=D + "/none", POCKET_LIBRETRO_CORES=D + "/cores",
                  FAKE_LOG=self.dir + "/log", FAKE_KB="20")
+        e = {k: v for k, v in dict(e, **self.env).items() if v is not None}
         p = subprocess.run([os.environ["POCKETOS_UI_BIN"]], cwd=HERE + "/../../frontend", env=e, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", timeout=90)
         assert p.returncode == 0, "the UI ended with %s" % p.returncode
         if os.environ.get("KEEP"):
@@ -55,6 +56,21 @@ def starts_modern():
     starts("modern")
 
 
+def update():
+    """an update starts the other system slot: the list is on the card beside the settings; one from an older version is taken over"""
+    c = Card("update")
+    sys_dir = c.dir + "/slot/.config/pocketos"
+    os.makedirs(sys_dir)
+    c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
+    os.rename(c.dir + "/recents", sys_dir + "/recents.tsv")
+    c.env = dict(POCKETOS_RECENTS=None, HOME=c.dir + "/slot")
+    c.run(["left", "a"] + SOME)
+    shutil.rmtree(c.dir + "/slot")
+    os.makedirs(c.dir + "/slot")
+    assert c.run(["left", "a"] + SOME + ["down", "a"] + SOME + ["fn-start"] + SOME, shot="-after") == 1, "the list was gone after an update"
+    assert sum(1 for _ in open(c.dir + "/recents.tsv")) == 2
+
+
 def empty(mode="console"):
     """nothing played yet: it says so, and A starts nothing"""
     c = Card("empty_" + mode)
@@ -74,6 +90,6 @@ def one(t):
 
 
 with ThreadPoolExecutor(4) as pool:
-    res = list(pool.map(one, [starts, starts_modern, empty, empty_modern]))
+    res = list(pool.map(one, [starts, starts_modern, update, empty, empty_modern]))
 print("\n".join(r for r, _ in res))
 sys.exit(any(b for _, b in res))
