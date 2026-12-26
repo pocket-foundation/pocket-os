@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_BEETLE_PCE_FAST
+	bool "libretro-beetle-pce-fast"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: PC Engine / PC Engine CD (Beetle PCE Fast).
+	  Installs /usr/lib/libretro/mednafen_pce_fast_libretro.so for the PocketOS
+	  in-process libretro host. Systems: pcengine, pcenginecd (CD needs syscard3.pce BIOS).
+
+	  https://github.com/libretro/beetle-pce-fast-libretro
+
+comment "libretro-beetle-pce-fast needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

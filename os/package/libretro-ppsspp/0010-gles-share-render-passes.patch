@@ -1,0 +1,154 @@
+GLES: draws that read their own framebuffer share a render pass
+
+The steps of a blur read a part of the picture that nothing was drawn to yet in
+this pass. Then the pass can go on: fewer passes, each of which costs a tile
+based GPU like PowerVR a load and a store of the whole picture.
+
+--- a/GPU/Common/FramebufferManagerCommon.cpp
++++ b/GPU/Common/FramebufferManagerCommon.cpp
+@@ -1621,9 +1621,18 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
+ 
+ 		if (draw_->GetDeviceCaps().renderTargetTextureSupported &&
+ 			!PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws && !PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
+-			// A new pass costs less than the copy, which needs two.
+-			draw_->SplitRenderPass();
+-			RebindFramebuffer("SelfTexture");
++			// A new pass costs less than the copy, which needs two. And the pass before can go on if it didn't draw
++			// where this reads: the steps of a blur often come in pairs.
++			int x, y, w, h;
++			const bool knownRead = SelfTextureReadRect(framebuffer, flags, &x, &y, &w, &h) &&
++				gstate_c.vertBounds.maxU <= gstate.getTextureWidth(0) && gstate_c.vertBounds.maxV <= gstate.getTextureHeight(0);
++			const DrawnBounds readRect{ x, y, x + w, y + h };
++			if (!selfPassKnown_ || !knownRead || readRect.Intersects(selfPassDrawn_)) {
++				draw_->SplitRenderPass();
++				RebindFramebuffer("SelfTexture");
++				selfPassDrawn_.Clear();
++				selfPassKnown_ = true;
++			}
+ 			draw_->BindFramebufferAsTexture(framebuffer->fbo, stage, Draw::Aspect::COLOR_BIT, layer);
+ 			gpuStats.perFrame.numCopiesForSelfTex++;
+ 			return true;
+@@ -4046,7 +4055,9 @@ void FramebufferManagerCommon::DownloadFramebufferForClut(u32 fb_address, u32 lo
+ 	}
+ }
+ 
+-void FramebufferManagerCommon::RebindFramebuffer(const char *tag) {
++void FramebufferManagerCommon::RebindFramebuffer(const char *tag, bool hasDrawn) {
++	if (hasDrawn)
++		selfPassKnown_ = false;
+ 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+ 	// Needed for D3D11 to run validation clean. I don't think it's actually an issue.
+ 	// textureCache_->ForgetLastTexture();
+--- a/GPU/Common/FramebufferManagerCommon.h
++++ b/GPU/Common/FramebufferManagerCommon.h
+@@ -372,7 +372,8 @@ public:
+ 	}
+ 	void SetDepthFrameBuffer(bool isClearingDepth);
+ 
+-	void RebindFramebuffer(const char *tag);
++	// hasDrawn: something may have drawn since the last draw of the game, to this framebuffer or another.
++	void RebindFramebuffer(const char *tag, bool hasDrawn = true);
+ 	std::vector<const VirtualFramebuffer *> GetFramebufferList() const;
+ 
+ 	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config, bool reallyDirty);
+@@ -584,6 +585,15 @@ public:
+ 	// The target hasn't changed, but texturing from it should see the latest drawing. With SelfTextureShareCopy,
+ 	// we know where that is, so the copy can still be used for the rest.
+ 	void NotifyTexFlush();
++	// Every draw has to be noted, with nullptr if it's not known where it goes. In pixels of the framebuffer.
++	void NoteDraw(const DrawnBounds *bounds) {
++		if (!bounds)
++			selfPassKnown_ = false;
++		else if (selfPassKnown_)
++			selfPassDrawn_.Add(*bounds);
++	}
++	bool WantsDrawBounds() const { return selfPassKnown_; }
++
+ 	bool HasSelfTextureCopy() const {
+ 		return currentFramebufferCopy_ != nullptr;
+ 	}
+@@ -730,6 +740,9 @@ protected:
+ 	std::vector<DecimatedFramebuffer> recentlyDecimated_;
+ 
+ 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
++	// Where the current render pass has drawn, if it's one that reads its own framebuffer and all of it is known.
++	DrawnBounds selfPassDrawn_;
++	bool selfPassKnown_ = false;
+ 	// There's been a TEXFLUSH since currentFramebufferCopy_ was taken. See NotifyTexFlush.
+ 	bool selfTextureCopyFlushed_ = false;
+ 	// A draw with a write mask only reads the bits the mask keeps, and doesn't change them. So while the same
+--- a/GPU/Common/TextureCacheCommon.cpp
++++ b/GPU/Common/TextureCacheCommon.cpp
+@@ -2823,7 +2823,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
+ 
+ 		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+ 	} else {
+-		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
++		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer", false);
+ 		framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, Draw::ALL_LAYERS);
+ 		BoundFramebufferTexture();
+ 
+--- a/GPU/GLES/DrawEngineGLES.cpp
++++ b/GPU/GLES/DrawEngineGLES.cpp
+@@ -229,6 +229,29 @@ void DrawEngineGLES::Invalidate(InvalidationCallbackFlags flags) {
+ 	}
+ }
+ 
++// Where a 2D draw goes in the framebuffer.
++static bool ThroughDrawBounds(const TransformedVertex *verts, int count, DrawnBounds *bounds) {
++	if (count <= 0)
++		return false;
++	float x1 = verts[0].x, y1 = verts[0].y, x2 = x1, y2 = y1;
++	for (int i = 1; i < count; i++) {
++		x1 = std::min(x1, verts[i].x);
++		y1 = std::min(y1, verts[i].y);
++		x2 = std::max(x2, verts[i].x);
++		y2 = std::max(y2, verts[i].y);
++	}
++	// Out of these also if not a number.
++	if (!(x1 >= -4096.0f && y1 >= -4096.0f && x2 <= 4096.0f && y2 <= 4096.0f))
++		return false;
++	x1 = std::max(x1, (float)gstate.getScissorX1());
++	y1 = std::max(y1, (float)gstate.getScissorY1());
++	x2 = std::min(x2, (float)gstate.getScissorX2() + 1.0f);
++	y2 = std::min(y2, (float)gstate.getScissorY2() + 1.0f);
++	*bounds = DrawnBounds{ (int)floorf(x1) + gstate_c.curRTOffsetX, (int)floorf(y1) + gstate_c.curRTOffsetY,
++		(int)ceilf(x2) + gstate_c.curRTOffsetX, (int)ceilf(y2) + gstate_c.curRTOffsetY };
++	return true;
++}
++
+ void DrawEngineGLES::Flush() {
+ 	if (!numDrawVerts_) {
+ 		return;
+@@ -384,6 +407,7 @@ void DrawEngineGLES::Flush() {
+ 				inputLayout, vertexBuffer, vertexBufferOffset,
+ 				glprim[prim], 0, vertexCount, cpuLitBuffer, cpuLitOffset);
+ 		}
++		framebufferManager_->NoteDraw(nullptr);
+ 		if (useDepthRaster_) {
+ 			DepthRasterSubmitHW(prim, vertexCount, cpuClip);
+ 		}
+@@ -468,7 +492,13 @@ void DrawEngineGLES::Flush() {
+ 				softwareInputLayout_, vertexBuffer, vertexBufferOffset, indexBuffer, indexBufferOffset,
+ 				glprim[prim], result.drawIndexCount, GL_UNSIGNED_SHORT, 1, result.drawVertexCount - 1);
+ 			gpuStats.perFrame.numVertsDrawn += result.drawIndexCount;
++			if (framebufferManager_->WantsDrawBounds()) {
++				DrawnBounds bounds;
++				const bool known = gstate.isModeThrough() && ThroughDrawBounds(result.drawBuffer, result.drawVertexCount, &bounds);
++				framebufferManager_->NoteDraw(known ? &bounds : nullptr);
++			}
+ 		} else if (action == SW_CLEAR) {
++			framebufferManager_->NoteDraw(nullptr);
+ 			u32 clearColor = result.color;
+ 			float clearDepth = result.depth;
+ 
+--- a/GPU/Vulkan/DrawEngineVulkan.cpp
++++ b/GPU/Vulkan/DrawEngineVulkan.cpp
+@@ -597,6 +597,7 @@ void DrawEngineVulkan::Flush() {
+ 	ResetAfterDrawInline();
+ 
+ 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
++	framebufferManager_->NoteDraw(nullptr);
+ 
+ 	gpuCommon_->NotifyFlush();
+ }

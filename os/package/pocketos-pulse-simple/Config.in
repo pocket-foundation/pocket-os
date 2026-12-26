@@ -1,0 +1,7 @@
+config BR2_PACKAGE_POCKETOS_PULSE_SIMPLE
+	bool "pocketos-pulse-simple"
+	depends on BR2_PACKAGE_ALSA_LIB
+	help
+	  libpulse-simple.so.0 implemented on ALSA, for PortMaster
+	  ports whose bundled libraries (fluidsynth, mikmod) link
+	  libpulse-simple. No sound server runs.

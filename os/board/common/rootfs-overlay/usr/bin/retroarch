@@ -1,0 +1,35 @@
+#!/bin/sh
+# PocketOS "retroarch" for PortMaster libretro ports (docs/portmaster-integration.md §12).
+# PocketOS has no RetroArch binary: libretro cores run inside pocketos-ui. Port scripts call
+#   $raloc/retroarch [--config FILE] [-f] -L <core.so> [content]
+# so this starts the UI in direct mode (games_direct.c): it plays that one core with the
+# normal in-game drawer, and quitting the game ends the process back to the port script.
+set -u
+CORE="" CONTENT=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -L|--libretro) CORE="${2:-}"; shift; [ $# -gt 0 ] && shift ;;
+        -L*) CORE="${1#-L}"; shift ;;
+        --libretro=*) CORE="${1#--libretro=}"; shift ;;
+        -c|--config|--appendconfig|-s|--save|-S|--savestate|--subsystem|-e|--entryslot|--log-file|--set-shader|-r|--record|--size)
+            shift; [ $# -gt 0 ] && shift ;;
+        -*) shift ;;
+        *) [ -z "$CONTENT" ] && CONTENT="$1"; shift ;;
+    esac
+done
+if [ -z "$CORE" ] || [ ! -r "$CORE" ]; then
+    echo "retroarch (PocketOS): no readable core given (-L): '${CORE}'" >&2
+    exit 1
+fi
+CORE="$(readlink -f "$CORE")"
+[ -n "$CONTENT" ] && CONTENT="$(readlink -f "$CONTENT" 2>/dev/null || echo "$CONTENT")"
+RUN=/tmp/pocket-ra
+mkdir -p "$RUN" && printf 'domain=games\n' > "$RUN/resume"
+# The port environment is for SDL-on-GPU ports; the UI draws to fb0 through SDL's dummy driver.
+unset SDL_VIDEODRIVER SDL_RENDER_DRIVER SDL_GAMECONTROLLERCONFIG SDL_GAMECONTROLLERCONFIG_FILE LD_PRELOAD
+export POCKET_RUN_DIR="$RUN" POCKET_RESUME=1
+POCKET_LIBRETRO_CORES="$(dirname "$CORE")"; POCKET_DIRECT_CORE="$(basename "$CORE")"
+export POCKET_LIBRETRO_CORES POCKET_DIRECT_CORE POCKET_DIRECT_CONTENT="$CONTENT"
+export POCKET_MUSIC_SOCK="${POCKET_MUSIC_SOCK:-/run/pocket-musicd.sock}" POCKET_FILES_ROOT=/mnt/SD1
+export POCKET_MUSIC_DIR=/mnt/SD1/musics POCKET_VIDEO_DIR=/mnt/SD1/videos POCKET_BOOKS_ROOT=/mnt/SD1/books HOME=/root
+exec /usr/bin/pocketos-ui

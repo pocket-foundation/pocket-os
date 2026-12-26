@@ -1,0 +1,47 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Start/stop pocket-webd (PocketOS LAN Web Companion).
+# The daemon always runs but serves nothing until the user enables the
+# companion from the handheld (control socket /tmp/pocket-webd.sock). The
+# enabled flag persists in /mnt/SD1/.pocketos/webd.state, so it survives a
+# reboot only when the user left it on.
+
+DAEMON=/usr/bin/pocket-webd
+PIDFILE=/var/run/pocket-webd.pid
+export POCKET_WEBD_SOCK=/tmp/pocket-webd.sock
+export POCKET_WEBD_PORT=8080
+export POCKET_WEBD_IFACE=wlan0
+export POCKET_MUSIC_SOCK=/run/pocket-musicd.sock
+export POCKET_FILES_ROOT=/mnt/SD1
+LOG=/var/log/pocket-webd.log
+
+case "$1" in
+  start)
+    [ -x "$DAEMON" ] || exit 0
+    printf "Starting pocket-webd: "
+    mkdir -p /var/log
+    # Keep the log bounded on tmpfs: start fresh each boot.
+    : > "$LOG"
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x /bin/sh -- -c "exec $DAEMON >> $LOG 2>&1"
+    echo "OK"
+    ;;
+  stop)
+    printf "Stopping pocket-webd: "
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    start-stop-daemon -K -p "$PIDFILE"
+    # Wait for exit (it drains for up to 3 s) so a restart's new socket survives.
+    i=0
+    while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+    rm -f "$PIDFILE" "$POCKET_WEBD_SOCK"
+    echo "OK"
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"
+    exit 1
+    ;;
+esac

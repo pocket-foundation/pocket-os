@@ -1,0 +1,13 @@
+total 60159 today 0 week 0 clock 0 day0 20261210 span 0 games 4 finished 3
+days
+most gba/Star Hopper.gba [Star Hopper] 51000 14 1772330400 1797818400 gone 0 done 1797904800 50000
+most nes/0042 - Lost_Game (EU) [b].nes [Lost Game] 7200 3 1794794400 1797472800 gone 1 done 1797472800 7200
+most gba/sub/Garden Quest.gba [Garden Quest] 1300 2 1797991200 1798243200 gone 0 done -1 -1
+most nes/No Clock.nes [No Clock] 600 1 0 0 gone 1 done -1 -1
+last gba/sub/Garden Quest.gba [Garden Quest] 1300 2 1797991200 1798243200 gone 0 done -1 -1
+last gba/Star Hopper.gba [Star Hopper] 51000 14 1772330400 1797818400 gone 0 done 1797904800 50000
+last nes/0042 - Lost_Game (EU) [b].nes [Lost Game] 7200 3 1794794400 1797472800 gone 1 done 1797472800 7200
+last nes/No Clock.nes [No Clock] 600 1 0 0 gone 1 done -1 -1
+done gba/Star Hopper.gba [Star Hopper] 51000 14 1772330400 1797818400 gone 0 done 1797904800 50000
+done nes/0042 - Lost_Game (EU) [b].nes [Lost Game] 7200 3 1794794400 1797472800 gone 1 done 1797472800 7200
+done nes/Never.nes [Never] 0 0 0 0 gone 0 done 0 0

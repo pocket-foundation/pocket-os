@@ -1,0 +1,119 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS USB debugging lifecycle helper (docs/ux/usb-debugging.md).
+#   pocket-usbdebug on|off|stop|status|diagnostics|cleanup
+# on/off change the saved flag; stop keeps it (service shutdown / reboot).
+set -u
+
+DATA="${POCKET_FILES_ROOT:-/mnt/SD1}"
+FLAG="${DATA}/.pocketos/usb-debug-enabled"
+RUN_DIR="${POCKET_NET_RUN:-/run/pocketos}"
+PIDFILE="${RUN_DIR}/usb-debug.pid"
+STATUS="${RUN_DIR}/usb-debug.status"
+LOG="/var/log/pocketos-usb.log"
+BIN="/usr/bin/pocket-usbnet"
+LOCK="${RUN_DIR}/usb-debug.lock"
+LOCK_DIR="${LOCK}.d"
+LOCKED=0
+
+alive() {
+    [ -f "$PIDFILE" ] || return 1
+    p=$(cat "$PIDFILE" 2>/dev/null) || return 1
+    [ -n "$p" ] && kill -0 "$p" 2>/dev/null
+}
+
+log_trim() {
+    [ -f "$LOG" ] || return 0
+    [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt 131072 ] || return 0
+    tail -c 49152 "$LOG" > "$LOG.tmp" 2>/dev/null && cat "$LOG.tmp" > "$LOG" 2>/dev/null
+    rm -f "$LOG.tmp"
+}
+
+unlock() {
+    if [ "$LOCKED" = 1 ]; then rmdir "$LOCK_DIR" 2>/dev/null; fi
+    LOCKED=0
+}
+trap unlock EXIT INT TERM
+
+lock() {
+    mkdir -p "$RUN_DIR"
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$LOCK"
+        flock 9
+        LOCKED=2
+        return
+    fi
+    i=0
+    while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -ge 100 ]; then rm -rf "$LOCK_DIR"; i=0; fi
+        sleep 0.1
+    done
+    LOCKED=1
+}
+
+stop_daemon() {
+    if alive; then
+        p=$(cat "$PIDFILE" 2>/dev/null)
+        [ -n "$p" ] && kill -TERM "$p" 2>/dev/null
+        i=0
+        while [ "$i" -lt 40 ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+        kill -9 "$p" 2>/dev/null
+    fi
+    "$BIN" cleanup >/dev/null 2>&1
+    rm -f "$PIDFILE" "$STATUS"
+}
+
+case "${1:-status}" in
+    on)
+        if [ ! -x "$BIN" ]; then echo "result=error"; exit 1; fi
+        lock
+        mkdir -p "${DATA}/.pocketos" "$RUN_DIR" 2>/dev/null
+        touch "$FLAG" || { echo "result=error"; exit 1; }
+        if alive; then echo "result=ok"; exit 0; fi
+        # Clean up any stale gadget/function instance/old USB sshd first.
+        "$BIN" cleanup >/dev/null 2>&1
+        rm -f "$PIDFILE" "$STATUS"
+        log_trim
+        if command -v setsid >/dev/null 2>&1; then
+            setsid "$BIN" daemon >>"$LOG" 2>&1 </dev/null 9>&- &
+        else
+            nohup "$BIN" daemon >>"$LOG" 2>&1 </dev/null 9>&- &
+        fi
+        i=0
+        while [ "$i" -lt 30 ] && [ ! -f "$STATUS" ]; do sleep 0.1; i=$((i + 1)); done
+        if alive; then echo "result=ok"; else echo "result=error"; fi
+        ;;
+    off)
+        lock
+        rm -f "$FLAG"
+        stop_daemon
+        echo "result=ok"
+        ;;
+    stop)
+        lock
+        stop_daemon
+        echo "result=ok"
+        ;;
+    status)
+        if [ -f "$STATUS" ]; then
+            cat "$STATUS"
+        elif [ -f "$FLAG" ]; then
+            echo "state=waiting"
+        else
+            echo "state=disabled"
+        fi
+        ;;
+    diagnostics)
+        "$BIN" diagnostics ;;
+    cleanup)
+        lock
+        "$BIN" cleanup
+        rm -f "$PIDFILE" "$STATUS"
+        echo "result=ok"
+        ;;
+    *)
+        echo "usage: pocket-usbdebug on|off|stop|status|diagnostics|cleanup" >&2
+        exit 1 ;;
+esac
+exit 0

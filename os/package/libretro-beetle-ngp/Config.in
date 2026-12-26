@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_BEETLE_NGP
+	bool "libretro-beetle-ngp"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: Neo Geo Pocket / Color (Beetle NeoPop).
+	  Installs /usr/lib/libretro/mednafen_ngp_libretro.so for the PocketOS
+	  in-process libretro host. Systems: ngp, ngpc.
+
+	  https://github.com/libretro/beetle-ngp-libretro
+
+comment "libretro-beetle-ngp needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

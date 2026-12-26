@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_HANDY
+	bool "libretro-handy"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: Atari Lynx (Handy).
+	  Installs /usr/lib/libretro/handy_libretro.so for the PocketOS
+	  in-process libretro host. Systems: atarilynx (needs lynxboot.img BIOS).
+
+	  https://github.com/libretro/libretro-handy
+
+comment "libretro-handy needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

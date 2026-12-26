@@ -1,0 +1,213 @@
+Lower the emulated CPU clock while a game can't keep up
+
+Games that ask for 333 MHz try for 60 pictures a second. When each picture costs
+the host more than a vblank they are always late, and frameskip can't help: the
+emulated CPU does the same work for a skipped picture. Such a game now gets 222,
+190 or 166 MHz, the first that makes it settle at 30 at full speed. It goes back
+up in light scenes, and for good where the game falls below 25. Core option
+"Lower CPU Clock When Too Slow" (ppsspp_auto_lower_cpu_clock), on by default.
+Not for games that compat.ini lists under RequireDefaultCPUClock.
+
+--- a/Core/Config.h
++++ b/Core/Config.h
+@@ -360,6 +360,7 @@ public:
+ 
+ 	int iFrameSkip;
+ 	bool bAutoFrameSkip;
++	bool bAutoLowerClock = false;  // 222 MHz or less while a game that asks for more can't keep up. libretro only, not saved. See scePower.cpp.
+ 	int iGeThread = 0;  // 0 = off, 1 = when a game is slow, 2 = on. libretro only, not saved. See GeThread.h.
+ 
+ 	int iWindowX;
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -620,6 +620,8 @@ static const double lateAllowanceRefill = 0.004;
+ // Leaving out pictures: goes on until nothing is missing any more. With "one vblank late" as the end too, the
+ // backlog stayed right below it, and a game that keeps up easily when it is on time lost ten pictures a second.
+ static bool catchingUp;
++// By a vblank or more at the last flip, before anything was written off.
++static bool behindVblank;
+ 
+ // All the throttling and frameskipping logic is here.
+ // This is called just before we drop out of the main loop, in order to allow the submit and present to happen.
+@@ -649,6 +651,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+ 	}
+ 	curFrameTime = time_now_d();
+ 	const double behind = curFrameTime - nextFrameTime;
++	behindVblank = behind > timePerVblank;
+ 
+ 	if (g_Config.bLogFrameDrops) {
+ 		DoFrameDropLogging(scaledTimestep);
+@@ -1044,6 +1047,11 @@ void __DisplayFlip(int cyclesLate) {
+ 		skipFrame = false;
+ 	}
+ 
++	if (throttle && fpsLimit == framerate)
++		__PowerNoteFlip(numVBlanksSinceFlip, fbDirty, skipFrame || behindVblank);
++	else
++		__PowerNoteFlipReset();
++
+ 	if (skipFrame) {
+ 		// Tell the emulated GPU to skip the next frame.
+ 		gstate_c.skipDrawReason |= SKIPDRAW_SKIPFRAME;
+--- a/Core/HLE/scePower.cpp
++++ b/Core/HLE/scePower.cpp
+@@ -15,6 +15,8 @@
+ // Official git repository and contact information can be found at
+ // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+ #include <algorithm>
++#include <ctime>
++#include <algorithm>
+ #include <map>
+ #include <vector>
+ 
+@@ -79,8 +81,94 @@ int PowerScaleFromDefaultClock(int us) {
+ 	return (int)((s64)us * 222000000 / (pllFreq > 0 ? pllFreq : 222000000));
+ }
+ 
++// Set (222, 190 or 166) while a game that asked for more than 222 MHz gets only that. Such a game tries for 60 pictures
++// a second. When each one costs the host more than a vblank it is always late, whatever is skipped: skipped pictures
++// cost the emulated CPU just as much. With a lower clock it settles at 30, at full speed.
++static int autoClockMhz;
++
+ int GetLockedCPUSpeedMhz() {
+-	return PSP_CoreParameter().compat.flags().RequireDefaultCPUClock ? 0 : g_Config.iLockedCPUSpeed;
++	if (PSP_CoreParameter().compat.flags().RequireDefaultCPUClock)
++		return 0;
++	if (g_Config.iLockedCPUSpeed > 0)
++		return g_Config.iLockedCPUSpeed;
++	return g_Config.bAutoLowerClock && RealcpuFreq > 222000000 ? autoClockMhz : 0;
++}
++
++namespace {
++
++constexpr int PART_VBLANKS = 30;     // the game is judged in parts of half a second
++int partVblanks, partFlips, partLate;
++double partCpuStart;
++int slowParts, lowParts, idleParts;  // in a row
++int partsSinceChange;
++int holdParts;                       // so long after going back up the clock stays there
++int goodMhz;                         // where it settled last: straight there the next time
++int floorMhz;                        // lower was too slow for this game. 333: leave it alone
++
++double ThreadCpuTime() {
++#if defined(CLOCK_THREAD_CPUTIME_ID)
++	timespec ts;
++	if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0)
++		return ts.tv_sec + ts.tv_nsec / 1e9;
++#endif
++	return 0.0;
++}
++
++void SetAutoClock(int mhz) {
++	autoClockMhz = mhz;
++	slowParts = lowParts = idleParts = partsSinceChange = 0;
++	INFO_LOG(Log::sceMisc, "Automatic CPU clock: %d MHz (0: as the game asked)", mhz);
++}
++
++}  // namespace
++
++void __PowerNoteFlipReset() {
++	partVblanks = partFlips = partLate = 0;
++	partCpuStart = ThreadCpuTime();
++}
++
++void __PowerNoteFlip(int vblanks, bool newPicture, bool late) {
++	if (!g_Config.bAutoLowerClock || g_Config.iLockedCPUSpeed > 0 || RealcpuFreq <= 222000000)
++		return;
++	partVblanks += vblanks;
++	partFlips += newPicture;
++	partLate += late;
++	if (partVblanks < PART_VBLANKS)
++		return;
++	const double perSecond = 60.0 * partFlips / partVblanks;
++	const double lateShare = partFlips ? (double)partLate / partFlips : 0.0;
++	const double busy = (ThreadCpuTime() - partCpuStart) / (partVblanks / 60.0);
++	__PowerNoteFlipReset();
++	partsSinceChange++;
++
++	// Down a step. A game made for 30 gets nothing from this: it would only become slower.
++	const int next = autoClockMhz == 0 ? (goodMhz ? goodMhz : 222) : autoClockMhz == 222 ? 190 : 166;
++	slowParts = perSecond > 33.0 && lateShare >= (autoClockMhz ? 0.1 : 0.2) ? slowParts + 1 : 0;
++	if (slowParts >= (autoClockMhz ? 2 : 3) && next != autoClockMhz && next >= floorMhz && partsSinceChange >= holdParts) {
++		SetAutoClock(next);
++		holdParts = 0;
++		return;
++	}
++	if (autoClockMhz == 0)
++		return;
++	// Up a step for good: below 30 a game that counts pictures plays in slow motion. (Later than that it is
++	// more likely a loading screen or a film.)
++	lowParts = perSecond < 25.0 ? lowParts + 1 : 0;
++	if (lowParts >= 3) {
++		const int up = autoClockMhz == 166 ? 190 : autoClockMhz == 190 ? 222 : 0;
++		if (up || partsSinceChange < 12)
++			floorMhz = up ? up : 333;
++		goodMhz = up;
++		SetAutoClock(up);
++		return;
++	}
++	// A light scene: twice the pictures would fit.
++	idleParts = perSecond < 50.0 && busy > 0.0 && busy < 0.42 ? idleParts + 1 : 0;
++	if (idleParts >= 6) {
++		goodMhz = autoClockMhz;
++		SetAutoClock(0);
++		holdParts = 4;
++	}
+ }
+ 
+ // The CPU mhz can only be a multiple of the PLL divided by 511.
+@@ -156,6 +244,9 @@ void __PowerInit() {
+ 	RealpllFreq = PowerPllMhzToHz(222);
+ 	RealbusFreq = PowerBusMhzToHz(111);
+ 	RealcpuFreq = PowerCpuMhzToHz(222, RealpllFreq);
++	autoClockMhz = 0;
++	slowParts = lowParts = idleParts = partsSinceChange = holdParts = goodMhz = floorMhz = 0;
++	__PowerNoteFlipReset();
+ 	PowerApplyClocks();
+ }
+ 
+--- a/Core/HLE/scePower.h
++++ b/Core/HLE/scePower.h
+@@ -36,6 +36,10 @@ int KernelVolatileMemUnlock(int type);
+ // Returns 0 for default.
+ int GetLockedCPUSpeedMhz();
+ 
++// For each flip: vblanks since the last one, whether it brought a new picture, whether the game is late.
++void __PowerNoteFlip(int vblanks, bool newPicture, bool late);
++void __PowerNoteFlipReset();
++
+ // Scales a duration measured at the default 222MHz to the current clock. The whole system runs
+ // from the one PLL - CPU, bus, the Media Engine and the GE - so hardware work speeds up with it.
+ int PowerScaleFromDefaultClock(int us);
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -677,6 +677,10 @@ static void check_variables(CoreParameter &coreParam)
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+       g_Config.iLockedCPUSpeed = atoi(var.value);
+ 
++   var.key = "ppsspp_auto_lower_cpu_clock";
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      g_Config.bAutoLowerClock = strcmp(var.value, "disabled") != 0;
++
+    var.key = "ppsspp_cache_iso";
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -220,6 +220,16 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "disabled"
+    },
++   {
++      "ppsspp_auto_lower_cpu_clock",
++      "Lower CPU Clock When Too Slow",
++      NULL,
++      "Some games ask for the PSP's fast 333 MHz and then try for 60 pictures a second. When this device can't keep up, they get 222 MHz or less: a steady 30 at full speed instead of 35 to 45 with sound gaps. Goes back by itself in light scenes.",
++      NULL,
++      "system",
++      BOOL_OPTIONS,
++      "enabled"
++   },
+    {
+       "ppsspp_memstick_inserted",
+       "Memory Stick Inserted",

@@ -1,0 +1,9 @@
+config BR2_PACKAGE_LIBRETRO_PICODRIVE
+	bool "libretro-picodrive"
+	help
+	  libretro core: Sega 32X (PicoDrive, AArch64 SH2 dynarec).
+	  Installs /usr/lib/libretro/picodrive_libretro.so for the
+	  PocketOS in-process libretro host. Systems: sega32x.
+	  NOTE: non-commercial licence (no sale, no commercial use).
+
+	  https://github.com/libretro/picodrive

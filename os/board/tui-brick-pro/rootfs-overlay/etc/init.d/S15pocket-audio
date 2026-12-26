@@ -1,0 +1,71 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Initialise the TrimUI Brick Pro codec and speaker amp (GPIO 230).
+#
+# 'digital volume' (0..63) is an ATTENUATOR: 0 = loudest, ~41 = quietest audible,
+# 63 = maximum attenuation. Never use "N%" with amixer on it (that is raw-linear
+# and inverted). PocketOS maps UI 1..100 % to round(41 * (100 - pct) / 99), and
+# UI 0 % to 'HpSpeaker Switch' off + amp low (frontend/src/core/sys_hw.c).
+# The UI re-applies the saved volume at start; this sets the boot level: the saved
+# master volume from the UI's early mirror (/var/lib/pocketos/boot.conf, written by
+# core/sys_hw.c), else 80 %. S02pocket-boot runs this early so boot.wav is audible;
+# the marker makes the second run (its own rc slot) a no-op, so the amp is never
+# toggled while the boot sound plays.
+BOOT_PCT=80
+MARK=/run/pocketos/audio-init
+MIRROR=/var/lib/pocketos/boot.conf
+
+case "$1" in
+  start)
+    # ALSA "default" reads its route from this file on every open (/etc/asound.conf):
+    # it must exist before the first player starts. Bluetooth audio rewrites it.
+    mkdir -p /run/pocketos
+    [ -f /run/pocketos/asound-route.conf ] ||
+        echo 'pocket_route.pcm "pocket_dmix"' > /run/pocketos/asound-route.conf
+    [ -f "$MARK" ] && exit 0
+    v=$(sed -n 's/^master_vol=\([0-9][0-9]*\)$/\1/p' "$MIRROR" 2>/dev/null | head -n 1)
+    [ -n "$v" ] && BOOT_PCT=$v
+    [ "$BOOT_PCT" -gt 100 ] && BOOT_PCT=100
+    if [ -w /sys/class/gpio/export ] && [ ! -d /sys/class/gpio/gpio230 ]; then
+        echo 230 > /sys/class/gpio/export 2>/dev/null || true
+    fi
+    if [ -d /sys/class/gpio/gpio230 ]; then
+        echo out > /sys/class/gpio/gpio230/direction 2>/dev/null || true
+        echo 0 > /sys/class/gpio/gpio230/value 2>/dev/null || true
+    fi
+    if command -v amixer >/dev/null 2>&1; then
+        if [ "$BOOT_PCT" -gt 0 ]; then
+            att=$(( (41 * (100 - BOOT_PCT) + 49) / 99 ))
+            amixer -q cset name='digital volume' "$att" 2>/dev/null || true
+            amixer -q cset name='HpSpeaker Switch' on 2>/dev/null || true
+        else
+            amixer -q cset name='HpSpeaker Switch' off 2>/dev/null || true
+            amixer -q cset name='digital volume' 63 2>/dev/null || true   # also silences headphones
+        fi
+        # Output stage at muOS's stored Brick Pro levels (its control/asound.state):
+        # the codec boots with these lower, which made 100 % sound quiet. On this
+        # driver 'Headphone Volume' (0..7) and 'LINEOUT volume' (0..31) behave like
+        # 'digital volume': 0 = loudest. 'DAC volume' 160/255 is about 0 dB.
+        # The speaker is fed from the headphone path ('HpSpeaker Switch').
+        amixer -q cset name='Headphone Volume' 0 2>/dev/null || true
+        amixer -q cset name='LINEOUT volume' 0 2>/dev/null || true
+        amixer -q cset name='DAC volume' 160,160 2>/dev/null || true
+        amixer -q cset name='Headphone Switch' on 2>/dev/null || true
+        amixer -q cset name='LINEOUT Switch' on 2>/dev/null || true
+    fi
+    # Amp on only after the mixer state is set (stays off when the saved volume is 0).
+    # pocket-audio-route reads the headphone jack: headphones in keeps the amp off and
+    # LINEOUT off; speaker turns the amp on unless muted ('HpSpeaker Switch' off).
+    ROUTE=/usr/libexec/pocketos/pocket-audio-route
+    if [ -x "$ROUTE" ]; then
+        "$ROUTE" auto
+    else
+        [ "$BOOT_PCT" -gt 0 ] && [ -w /sys/class/gpio/gpio230/value ] && echo 1 > /sys/class/gpio/gpio230/value 2>/dev/null
+    fi
+    mkdir -p /run/pocketos && : > "$MARK"
+    ;;
+  stop)
+    [ -w /sys/class/gpio/gpio230/value ] && echo 0 > /sys/class/gpio/gpio230/value 2>/dev/null
+    ;;
+esac
+exit 0

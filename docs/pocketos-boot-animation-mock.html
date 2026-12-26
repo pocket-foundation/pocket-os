@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PocketOS boot animation mock</title>
+<!--
+  PocketOS boot animation: motion mock. Spec: docs/ux/boot-animation.md
+  Everything on the stage is a flat rect / rounded rect / text run whose state is a pure
+  function of time (see state(vt) below), so it ports 1:1 to a C redraw loop on /dev/fb0.
+  No blur, no gradients, no alpha compositing except: text opacity and the one Home cross-fade.
+  Debug URL params: ?t=<ms> freezes at a time, &ready=<ms> requests the exit at that time,
+  &bare=1 shows only the 1024x768 stage (used to diff frame 0 against bootlogo.bmp).
+-->
+<style>
+@font-face{font-family:"InterBoot";src:url("../frontend/assets/fonts/Inter-Regular.ttf") format("truetype");font-weight:100 900;font-display:block}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#060607;color:#CDCDC9;font:500 15px/1.4 "InterBoot","Inter","Noto Sans","Helvetica Neue",Arial,sans-serif;
+  display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 16px;overflow:hidden}
+#stage{display:block;flex:none;width:min(calc(100vw - 32px),calc((100vh - 150px) * 4 / 3));height:auto;aspect-ratio:4/3;background:#18181A;border-radius:6px;outline:1px solid #343637}
+#stage text{font-family:"InterBoot","Inter","Noto Sans","Helvetica Neue",Arial,sans-serif;font-variation-settings:"opsz" 14;font-kerning:normal;text-rendering:geometricPrecision}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;max-width:1100px}
+button,select{font:inherit;color:#161718;background:#CDCDC9;border:0;border-radius:10px;height:36px;padding:0 16px;cursor:pointer}
+button.pri{background:#2F5EC0;color:#E6E6E2}
+button:disabled{opacity:.4;cursor:default}
+label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+input[type=range]{width:150px;accent-color:#E0B400}
+input[type=checkbox]{width:16px;height:16px;accent-color:#2F5EC0}
+#read{font-variant-numeric:tabular-nums;color:#8F8F8C;min-height:21px;text-align:center}
+#read b{color:#CDCDC9;font-weight:600}
+body.bare{padding:0;display:block;background:#18181A}
+body.bare .bar,body.bare #read{display:none}
+body.bare #stage{width:1024px;height:768px;border-radius:0;outline:0}
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 1024 768" xmlns="http://www.w3.org/2000/svg" aria-label="PocketOS boot animation stage, 1024 by 768">
+  <rect width="1024" height="768" fill="#18181A"/>
+  <text id="sub" x="432.25" y="592.125" font-size="22" font-weight="500" fill="#9A9A97">trimui brick pro</text>
+  <g id="steps"></g>
+  <g id="wm" font-size="76" font-weight="700">
+    <text x="330.133" y="547.625" fill="#D2D2CE">Pocket</text>
+    <text id="os" x="585.543" y="547.625" fill="#7C9DE6">OS</text>
+  </g>
+  <g id="home" opacity="0"></g>
+  <g id="brand" opacity="0" font-size="28" font-weight="700" letter-spacing="-.6"></g>
+  <rect id="tile"/><rect id="frame"/><rect id="elbow"/><rect id="yellow"/><rect id="green"/>
+  <g id="dirty" fill="none" stroke="#E0564C" stroke-width="2" stroke-dasharray="6 5"></g>
+</svg>
+
+<div id="read">&nbsp;</div>
+<div class="bar">
+  <button id="replay" class="pri">replay</button>
+  <button id="pause">pause</button>
+  <button id="ready">ui ready (exit)</button>
+  <label>speed <input id="speed" type="range" min="0.25" max="1" step="0.05" value="1"><span id="speedv">1.00x</span></label>
+  <label>auto ready <select id="auto"><option value="0">manual</option><option value="4000">4 s</option><option value="8000">8 s</option><option value="15000">15 s</option></select></label>
+  <label>home theme <select id="hth"><option value="frost">frost</option><option value="onyx">onyx</option><option value="smoke">smoke</option></select></label>
+  <label>loader <select id="loader"><option value="ink">ink</option><option value="accents">four accents</option></select></label>
+  <label><input id="snd" type="checkbox" checked> boot.wav</label>
+  <label><input id="dr" type="checkbox"> dirty rects</label>
+  <label><input id="snap" type="checkbox"> integer px</label>
+</div>
+<audio id="wav" src="../frontend/assets/sounds/boot.wav" preload="auto"></audio>
+
+<script>
+'use strict';
+/* ---------- theme tokens (frontend/src/core/theme.h). The boot sequence is always Onyx; Home is the user's theme ---------- */
+const THEMES={
+ frost:{bg:'#E8EAE9',band:'#FFFFFF',surface:'#FFFFFF',surface_2:'#C4CCC8',track:'#D3D7D5',text:'#1C201F',muted:'#4A504E',
+  accent:'#2F62D0',accent_fg:'#FFFFFF',accent_ink:'#2857BE',esc:'#4CAC45',play:'#F5C400',danger:'#D23227',
+  display_bg:'#161718',display_ink:'#F2F4F3',display_muted:'#A3A9A7',display_line:'#343637'},
+ onyx:{bg:'#18181A',band:'#2D2D2F',surface:'#2D2D2F',surface_2:'#414143',track:'#3E3E40',text:'#D2D2CE',muted:'#9A9A97',
+  accent:'#2F5EC0',accent_fg:'#E6E6E2',accent_ink:'#7C9DE6',esc:'#46A040',play:'#E0B400',danger:'#B8302A',
+  display_bg:'#060607',display_ink:'#CDCDC9',display_muted:'#8F8F8C',display_line:'#252527'},
+ smoke:{bg:'#353535',band:'#474747',surface:'#474747',surface_2:'#595959',track:'#575757',text:'#D4D4D0',muted:'#B8B8B5',
+  accent:'#2F5EC0',accent_fg:'#E6E6E2',accent_ink:'#8AA8EA',esc:'#46A040',play:'#E0B400',danger:'#B8302A',
+  display_bg:'#232323',display_ink:'#CFCFCB',display_muted:'#9C9C99',display_line:'#343434'}};
+const T=THEMES.onyx;      /* boot theme */
+let H=THEMES.frost;       /* hand-over target: the user's current theme */
+const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+/* colour "opacity" is a plain per-channel lerp against the flat canvas: no alpha blending needed */
+function mix(a,b,p){const A=hex(a),B=hex(b);p=Math.min(1,Math.max(0,p));
+  return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*p).toString(16).padStart(2,'0')).join('')}
+
+/* ---------- easing: explicit cubic-bezier + analytic spring ---------- */
+function bezier(x1,y1,x2,y2){
+  const cx=3*x1,bx=3*(x2-x1)-cx,ax=1-cx-bx, cy=3*y1,by=3*(y2-y1)-cy,ay=1-cy-by;
+  return x=>{ if(x<=0)return 0; if(x>=1)return 1; let t=x;
+    for(let i=0;i<8;i++){const f=((ax*t+bx)*t+cx)*t-x, d=(3*ax*t+2*bx)*t+cx; if(Math.abs(f)<1e-5||!d)break; t-=f/d}
+    return ((ay*t+by)*t+cy)*t}}
+const E_STD=bezier(.4,0,.2,1);   /* standard: fades, colour changes */
+const E_IN =bezier(.4,0,1,1);    /* press down (anticipation) */
+const E_OUT=bezier(0,0,.2,1);    /* decays */
+const E_FLY=bezier(.5,0,.1,1);   /* mark flight x + size */
+const E_FLY_Y=bezier(.3,0,.1,1); /* mark flight y (leads x: slight arc) */
+/* unit step response of a mass-1 spring (stiffness k, damping c), 0 -> 1, zero start velocity */
+function spring(ms,k,c){ if(ms<=0)return 0; const t=ms/1000,w0=Math.sqrt(k),z=c/(2*w0),wd=w0*Math.sqrt(1-z*z);
+  return 1-Math.exp(-z*w0*t)*(Math.cos(wd*t)+(z*w0/wd)*Math.sin(wd*t))}
+const seg=(t,a,b)=>t<=a?0:t>=b?1:(t-a)/(b-a);
+
+/* ---------- geometry: logo boxes on the 274 x 254 tile (frontend/src/core/logo.c) ---------- */
+const B={tile:{x0:0,y0:0,x1:274,y1:254,r:46},frame:{x0:84,y0:71,x1:204,y1:181,r:22},elbow:{x0:0,y0:162,x1:102,y1:254,r:20},
+  yellow:{x0:104,y0:90,x1:184,y1:163,r:14},green:{x0:0,y0:181,x1:84,y1:254,r:12}};
+const REST={x:426,y:262,size:172};       /* static splash (scripts/make-bootlogo.py) */
+const SLOT={x:32,y:18,size:36};          /* Home top-bar logo (shell/shell_chrome.c) */
+const STEP={x:465,y:578,w:16,gap:10,r:5};/* 4-step row, centred on the subtitle line (y 586) */
+/* dirty-rect regions (px, inclusive of AA + overshoot) */
+const R={sub:[430,572,164,28],os:[584,489,112,62],wm:[328,489,368,62],frame:[478,306,77,70],elbow:[426,363,65,59],
+  steps:[463,576,98,20],full:[0,0,1024,768]};
+
+/* ---------- timeline constants (ms) ---------- */
+const T_OFF0=200,T_OFF1=520, T_GREEN=900, T_OS=1450, T_NOTE=2200, T_STEPS=2320, T_LOOP=2800;
+const STEP_MS=400, BAR_MS=1600, X1_MS=360, X2_MS=520;
+const ACC=[T.accent,T.esc,T.play,T.danger];
+const GLOW=T.surface_2;  /* channel backlight target; amplitudes below keep it under the tile's tone */
+
+const $=id=>document.getElementById(id);
+const el={tile:$('tile'),frame:$('frame'),elbow:$('elbow'),yellow:$('yellow'),green:$('green'),sub:$('sub'),os:$('os'),wm:$('wm'),home:$('home'),brand:$('brand'),steps:$('steps'),dirty:$('dirty')};
+const NS='http://www.w3.org/2000/svg';
+const stepEls=[0,1,2,3].map(()=>el.steps.appendChild(document.createElementNS(NS,'rect')));
+
+/* time since the most recent trigger of a periodic event, never triggering at/after `limit` */
+function since(lt,offset,period,limit){const u=Math.min(lt,limit-1e-6)-offset; if(u<0)return -1; return lt-(offset+Math.floor(u/period)*period)}
+/* glow envelope: linear attack, eased decay */
+const env=(tau,att,dec)=>tau<0?0:tau<att?tau/att:1-E_OUT(seg(tau,att,att+dec));
+/* key travel: press down to `depth` over `down` ms, then spring back */
+const dip=(tau,depth,down,k,c)=>tau<0?1:tau<down?1-depth*E_IN(tau/down):1-depth+depth*spring(tau-down,k,c);
+
+/* ---------- the whole animation: state = f(virtual time, exit start) ---------- */
+function state(vt,xs,loader){
+  const s={phase:'',x:REST.x,y:REST.y,size:REST.size,cut:T.bg,tile:T.surface_2,home:0,brand:0,wm:1,done:false};
+  const off=E_STD(seg(vt,T_OFF0,T_OFF1));                 /* lamp test: accents go dark */
+  s.sub=1-off;
+  /* green key (esc): lights at T_GREEN with a 120 ms press before it */
+  s.green=vt<T_GREEN?mix(T.esc,T.track,off):mix(T.track,T.esc,seg(vt,T_GREEN,T_GREEN+90));
+  s.greenS=vt<T_GREEN?1-.12*E_IN(seg(vt,T_GREEN-120,T_GREEN)):.88+.12*spring(vt-T_GREEN,420,20);
+  let gE=.7*env(vt-T_GREEN,50,600);
+  /* "OS" lights blue */
+  s.os=vt<T_OS?mix(T.accent_ink,T.text,off):mix(T.text,T.accent_ink,E_STD(seg(vt,T_OS,T_OS+240)));
+  /* yellow key (play): lands on the glass note */
+  s.yellow=vt<T_NOTE?mix(T.play,T.track,off):mix(T.track,T.play,seg(vt,T_NOTE,T_NOTE+60));
+  s.yellowS=vt<T_NOTE?1-.16*E_IN(seg(vt,T_NOTE-140,T_NOTE)):.84+.16*spring(vt-T_NOTE,380,17);
+  let gF=env(vt-T_NOTE,50,800);
+  /* step row arrives */
+  s.steps=[0,1,2,3].map(i=>{const t0=T_STEPS+70*i;return{c:mix(T.bg,T.track,E_STD(seg(vt,t0,t0+200))),s:vt<t0?0:.4+.6*spring(vt-t0,500,26)}});
+  s.phase=vt<T_OFF0?'hold: identical to bootlogo.bmp':vt<T_GREEN-120?'lamp test: accents off':vt<T_OS?'green key on':vt<T_NOTE-140?'os on':vt<T_STEPS?'yellow key on: glass note':vt<T_LOOP?'steps in':'';
+  /* loop: a 4-step bar; green taps on step 1, yellow on step 3 */
+  const lt=vt-T_LOOP, lim=xs==null?Infinity:xs-T_LOOP;
+  if(lt>=0){
+    s.steps.forEach((st,i)=>{const tau=since(lt,i*STEP_MS,BAR_MS,lim), lv=tau<0?0:tau<60?tau/60:1-E_OUT(seg(tau,60,620));
+      st.c=mix(T.track,loader==='accents'?ACC[i]:T.text,lv)});
+    const tg=since(lt,0,BAR_MS,lim), ty=since(lt,2*STEP_MS,BAR_MS,lim);
+    s.greenS*=dip(tg,.07,70,380,20); s.yellowS*=dip(ty,.07,70,380,20);
+    gE=Math.max(gE,.4*env(tg-70,40,420)); gF=Math.max(gF,.4*env(ty-70,40,420));
+    const n=Math.floor(Math.min(lt,lim-1e-6)/STEP_MS);
+    s.phase=`loop: bar ${Math.floor(n/4)+1} step ${n%4+1}`+(xs!=null&&vt<xs?' (exit queued for the next step)':'');
+  }
+  /* exit */
+  if(xs!=null&&vt>=xs){
+    const e=vt-xs, f=e-X1_MS;
+    /* X1 (splash process): ready chord, then steps and wordmark leave */
+    const chord=seg(e,0,70), out=E_STD(seg(e,140,340));
+    s.steps.forEach((st,i)=>{const on=mix(st.c,loader==='accents'?ACC[i]:T.text,chord); st.c=mix(on,T.bg,out); st.s=1-.4*out});
+    s.greenS*=dip(e,.1,70,380,22); s.yellowS*=dip(e,.1,70,380,22);
+    gE=Math.max(gE,.5*env(e-70,40,300)); gF=Math.max(gF,.5*env(e-70,40,300));
+    s.wm=1-E_STD(seg(e,60,320));
+    s.phase='exit x1: ready chord, wordmark out';
+    /* X2 (pocketos-ui): the mark flies to its top-bar slot while Home cross-fades in */
+    if(f>=0){
+      const p=E_FLY(seg(f,0,X2_MS-40)), py=E_FLY_Y(seg(f,0,X2_MS-40));
+      s.x=REST.x+(SLOT.x-REST.x)*p; s.y=REST.y+(SLOT.y-REST.y)*py; s.size=REST.size+(SLOT.size-REST.size)*p;
+      s.home=E_OUT(seg(f,60,400)); s.brand=E_STD(seg(f,340,X2_MS)); s.cut=mix(T.bg,H.band,s.home);   /* mark re-tints to the user's theme with the fade */
+      s.tile=mix(T.surface_2,H.surface_2,s.home); s.yellow=mix(s.yellow,H.play,s.home); s.green=mix(s.green,H.esc,s.home);
+      s.phase='exit x2: mark flies to the top bar, home cross-fades in';
+      if(f>=X2_MS){s.done=true;s.phase='home'}
+    }
+  }
+  s.frame=mix(s.cut,GLOW,gF); s.elbow=mix(s.cut,GLOW,gE);
+  return s;
+}
+
+/* ---------- draw ---------- */
+let snap=false;
+function box(node,b,ox,oy,k,sc,fx,fy,fill){
+  let x0=ox+b.x0*k,y0=oy+b.y0*k,w=(b.x1-b.x0)*k,h=(b.y1-b.y0)*k;
+  const px=x0+w*fx,py=y0+h*fy; x0=px+(x0-px)*sc; y0=py+(y0-py)*sc; w*=sc; h*=sc; let r=b.r*k*sc;
+  if(snap){const x1=Math.round(x0+w),y1=Math.round(y0+h); x0=Math.round(x0); y0=Math.round(y0); w=x1-x0; h=y1-y0; r=Math.max(1,Math.round(r))}
+  node.setAttribute('x',x0);node.setAttribute('y',y0);node.setAttribute('width',Math.max(0,w));node.setAttribute('height',Math.max(0,h));node.setAttribute('rx',r);node.setAttribute('fill',fill);
+}
+let prevSig={};
+function draw(s,showDirty){
+  const k=s.size/274;
+  box(el.tile,B.tile,s.x,s.y,k,1,.5,.5,s.tile);
+  box(el.frame,B.frame,s.x,s.y,k,1,.5,.5,s.frame);
+  box(el.elbow,B.elbow,s.x,s.y,k,1,.5,.5,s.elbow);
+  box(el.yellow,B.yellow,s.x,s.y,k,s.yellowS,.5,.5,s.yellow);   /* scales about its centre */
+  box(el.green,B.green,s.x,s.y,k,s.greenS,0,1,s.green);         /* anchored to the tile's outer corner */
+  el.sub.setAttribute('opacity',s.sub); el.os.setAttribute('fill',s.os); el.wm.setAttribute('opacity',s.wm);
+  el.home.setAttribute('opacity',s.home); el.brand.setAttribute('opacity',s.brand);
+  stepEls.forEach((n,i)=>{const st=s.steps[i],w=STEP.w*st.s,x=STEP.x+i*(STEP.w+STEP.gap)+(STEP.w-w)/2,y=STEP.y+(STEP.w-w)/2;
+    n.setAttribute('x',snap?Math.round(x):x);n.setAttribute('y',snap?Math.round(y):y);n.setAttribute('width',snap?Math.round(w):w);n.setAttribute('height',snap?Math.round(w):w);
+    n.setAttribute('rx',STEP.r*st.s);n.setAttribute('fill',st.c)});
+  /* dirty regions = regions whose inputs changed since the previous frame */
+  const sig={sub:s.sub,os:s.os,wm:s.wm,frame:s.frame+s.yellow+s.yellowS.toFixed(4),elbow:s.elbow+s.green+s.greenS.toFixed(4),
+    steps:s.steps.map(t=>t.c+t.s.toFixed(3)).join(),full:[s.x.toFixed(2),s.home.toFixed(3),s.brand.toFixed(3)].join()};
+  let list=Object.keys(sig).filter(n=>prevSig[n]!==undefined&&prevSig[n]!==sig[n]);
+  if(list.includes('full'))list=['full']; else if(list.includes('wm'))list=list.filter(n=>n!=='os');
+  prevSig=sig;
+  const px=list.reduce((a,n)=>a+R[n][2]*R[n][3],0);
+  el.dirty.innerHTML=showDirty?list.map(n=>`<rect x="${R[n][0]+1}" y="${R[n][1]+1}" width="${R[n][2]-2}" height="${R[n][3]-2}"/>`).join(''):'';
+  return {list,px};
+}
+
+/* ---------- stand-in Home in the user's theme, rendered once: in C this is one pre-rendered texture ---------- */
+function buildHome(){ const T=H;
+  const APPS=['music','video','games','reader','photos','files','recent','search','settings'];
+  let h=`<rect width="1024" height="768" fill="${T.bg}"/><rect width="1024" height="70" fill="${T.band}"/>
+  <text x="992" y="43" text-anchor="end" font-size="20" font-weight="500" fill="${T.muted}">21:04 · 82%</text>
+  <rect x="32" y="86" width="456" height="340" rx="18" fill="${T.display_bg}"/>
+  <rect x="50" y="104" width="168" height="168" rx="8" fill="${T.display_line}"/>
+  <text x="238" y="120" font-size="16" font-weight="500" fill="${T.display_muted}">now playing</text>
+  <text x="238" y="222" font-size="44" font-weight="600" letter-spacing="-1" fill="${T.display_ink}">02:14</text>
+  <text x="240" y="252" font-size="16" font-weight="500" fill="${T.display_muted}">of 04:03 · 07 / 12</text>
+  <text x="50" y="312" font-size="24" font-weight="600" fill="${T.display_ink}">Night Drive to Kyoto</text>
+  <text x="50" y="342" font-size="18" fill="${T.display_muted}">Hoshi Arcade · Neon Tides</text>
+  <text x="32" y="462" font-size="16" font-weight="500" fill="${T.muted}">continue</text><text x="488" y="462" text-anchor="end" font-size="16" font-weight="500" fill="${T.muted}">game</text>
+  <rect x="32" y="482" width="456" height="84" rx="14" fill="${T.surface}"/>
+  <rect x="44" y="494" width="60" height="60" rx="8" fill="${T.surface_2}"/>
+  <text x="118" y="518" font-size="20" font-weight="600" fill="${T.text}">Metroid Zero Mission</text>
+  <text x="118" y="544" font-size="16" font-weight="500" fill="${T.muted}">gba · slot 2 · 3 h 12 m</text>
+  <text x="32" y="612" font-size="16" font-weight="500" fill="${T.muted}">sat 05 dec 2026</text><text x="992" y="612" text-anchor="end" font-size="16" font-weight="500" fill="${T.muted}">brick pro</text>
+  <text x="32" y="646" font-size="16" font-weight="500" fill="${T.muted}">sd1 41.2 gb free</text><text x="992" y="646" text-anchor="end" font-size="16" font-weight="500" fill="${T.muted}">1.3.0 · slot a</text>`;
+  APPS.forEach((n,k)=>{const x=512+(k%3)*164,y=86+(k/3|0)*164;
+    h+=`<rect x="${x}" y="${y}" width="152" height="152" rx="12" fill="${k>5?T.surface_2:T.surface}"/>
+    <text x="${x+12}" y="${y+24}" font-size="16" font-weight="500" fill="${k>5?T.text:T.muted}">0${k+1}</text>
+    <rect x="${x+48}" y="${y+40}" width="56" height="56" rx="14" fill="${k>5?T.surface:T.surface_2}"/>
+    <text x="${x+12}" y="${y+136}" font-size="20" font-weight="600" fill="${T.text}">${n}</text>`});
+  let hx=32; [['A','open',T.accent,T.accent_fg],['Y','recent',T.surface,T.text],['X','search',T.surface,T.text],['MENU','control center',T.surface_2,T.text]].forEach(([kc,l,bg,fg])=>{
+    const w=kc.length>1?70:36; h+=`<rect x="${hx}" y="719" width="${w}" height="36" rx="10" fill="${bg}"/><text x="${hx+w/2}" y="743" text-anchor="middle" font-size="16" font-weight="700" fill="${fg}">${kc}</text>
+    <text x="${hx+w+10}" y="743" font-size="18" font-weight="500" fill="${T.text}">${l}</text>`; hx+=w+10+l.length*9.6+26});
+  h+=`<text x="992" y="743" text-anchor="end" font-size="16" font-weight="500" fill="${T.muted}">stand-in home</text>`;
+  el.home.innerHTML=h;
+  /* the top-bar brand is left out of the Home texture and drawn as text: it fades in as the mark lands */
+  el.brand.innerHTML=`<text x="80" y="45" fill="${T.text}">Pocket</text><text x="169.5" y="45" fill="${T.accent_ink}">OS</text>`;
+}
+buildHome();
+
+/* ---------- transport ---------- */
+const q=new URLSearchParams(location.search);
+const ui={speed:$('speed'),speedv:$('speedv'),ready:$('ready'),pause:$('pause'),auto:$('auto'),loader:$('loader'),snd:$('snd'),dr:$('dr'),snapc:$('snap'),read:$('read'),wav:$('wav')};
+let vt=0, xs=null, last=null, paused=false, finished=false;
+function requestExit(at){ if(xs!=null)return; const t=Math.max(at,T_LOOP); xs=T_LOOP+Math.ceil((t-T_LOOP)/STEP_MS)*STEP_MS; ui.ready.disabled=true }
+function restart(){ vt=0; xs=null; last=null; finished=false; paused=false; prevSig={}; ui.pause.textContent='pause'; ui.ready.disabled=false;
+  const w=ui.wav; try{w.pause(); w.currentTime=0; if(ui.snd.checked){w.preservesPitch=false; w.playbackRate=+ui.speed.value; const p=w.play(); if(p)p.catch(()=>{})}}catch(e){} }
+function frame(now){
+  if(last==null)last=now;
+  const dt=Math.min(100,now-last); last=now;
+  if(!paused&&!finished)vt+=dt*(+ui.speed.value);
+  const auto=+ui.auto.value; if(auto&&xs==null&&vt>=auto)requestExit(vt);
+  snap=ui.snapc.checked;
+  const s=state(vt,xs,ui.loader.value), d=draw(s,ui.dr.checked);
+  if(s.done)finished=true;
+  ui.read.innerHTML=`<b>t ${String(Math.round(vt)).padStart(5,' ')} ms</b> · ${s.phase}`+(ui.dr.checked?` · redraw ${d.list.length?d.list.join(' + '):'nothing'} = ${d.px.toLocaleString()} px (${(d.px/7864.32).toFixed(1)}% of the screen)`:'');
+  requestAnimationFrame(frame);
+}
+$('replay').onclick=restart;
+ui.pause.onclick=()=>{paused=!paused; ui.pause.textContent=paused?'resume':'pause'; try{paused?ui.wav.pause():(ui.snd.checked&&vt<6800&&ui.wav.play().catch(()=>{}))}catch(e){}};
+ui.ready.onclick=()=>requestExit(vt);
+ui.speed.oninput=()=>{ui.speedv.textContent=(+ui.speed.value).toFixed(2)+'x'; ui.wav.playbackRate=+ui.speed.value};
+ui.snd.onchange=()=>{ if(!ui.snd.checked)ui.wav.pause() };
+addEventListener('keydown',e=>{ if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
+  if(e.key==='r')restart(); else if(e.key===' '){e.preventDefault();ui.pause.onclick()} else if(e.key==='Enter'){e.preventDefault();requestExit(vt)} });
+
+if(q.get('loader'))ui.loader.value=q.get('loader');
+const hth=$('hth'); hth.onchange=()=>{H=THEMES[hth.value];buildHome()}; if(q.get('home')){hth.value=q.get('home');hth.onchange()}
+if(q.get('bare'))document.body.classList.add('bare');
+function still(){ if(q.get('ready'))xs=null,requestExit(+q.get('ready')); draw(state(+q.get('t'),xs,ui.loader.value),false) }
+if(q.has('t')){ still(); if(document.fonts)document.fonts.ready.then(still) }
+else{ draw(state(0,null,'ink'),false); (document.fonts?document.fonts.ready:Promise.resolve()).then(()=>{restart();requestAnimationFrame(frame)}) }
+</script>
+</body>
+</html>

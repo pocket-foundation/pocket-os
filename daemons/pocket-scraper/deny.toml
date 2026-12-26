@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# cargo-deny policy: only licences compatible with AGPL-3.0-only (see LICENSE/NOTICE).
+# Run: cargo deny check licenses
+[graph]
+targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+# IJG: jpeg-encoder ("(MIT OR Apache-2.0) AND IJG", tables derived from libjpeg);
+# permissive and GPL-compatible, attribution is in NOTICE.
+# CDLA-Permissive-2.0: webpki-roots data (linked by ureq's "tls" feature; the system
+# CA store is used at run time via rustls-native-certs).
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "Unicode-3.0", "Unlicense", "AGPL-3.0-only", "IJG", "CDLA-Permissive-2.0"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

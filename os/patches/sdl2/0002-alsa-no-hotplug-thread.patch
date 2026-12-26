@@ -1,0 +1,25 @@
+From: PocketOS
+Subject: [PATCH] alsa: no hotplug thread
+
+SDL's ALSA backend starts "SDLHotplugALSA" in every process that inits audio:
+it wakes every 100 ms (a 5 s wait in SDL_Delay(100) steps) and enumerates the
+PCM hints every 5 s. Measured on the TrimUI Brick Pro: 1.5 % CPU and 10
+wakeups/s in pocketos-ui, all day. The handheld has one codec; Bluetooth audio
+is routed through the default PCM (docs/bluetooth-audio.md), so devices are
+only enumerated at SDL_Init. SDL documents the off switch in the same file
+("you will detect devices on startup, but will not get further hotplug events").
+
+Written for PocketOS (perf audit PF-5).
+
+diff --color -ruN a/src/audio/alsa/SDL_alsa_audio.c b/src/audio/alsa/SDL_alsa_audio.c
+--- a/src/audio/alsa/SDL_alsa_audio.c
++++ b/src/audio/alsa/SDL_alsa_audio.c
+@@ -28,7 +28,7 @@
+ 
+ /* without the thread, you will detect devices on startup, but will not get futher hotplug events. But that might be okay. */
+ #ifndef SDL_ALSA_HOTPLUG_THREAD
+-#define SDL_ALSA_HOTPLUG_THREAD 1
++#define SDL_ALSA_HOTPLUG_THREAD 0
+ #endif
+ 
+ /* Allow access to a raw mixing buffer */

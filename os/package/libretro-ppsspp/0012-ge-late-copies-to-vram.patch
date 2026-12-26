@@ -1,0 +1,713 @@
+Copies from RAM to VRAM wait until something reads them
+
+Some games copy each piece of vertices and textures into the same piece of VRAM
+right before drawing with it, megabytes a frame, which empties the CPU's caches
+for all threads. They are read from the source now, and copies that the next
+one overwrites are not made. Anything else that touches VRAM makes them first.
+
+--- a/GPU/CMakeLists.txt
++++ b/GPU/CMakeLists.txt
+@@ -179,6 +179,8 @@ set(GPU_SOURCES
+ 	GPU.h
+ 	GeThread.cpp
+ 	GeThread.h
++	LateCopies.cpp
++	LateCopies.h
+ 	GPUCommon.cpp
+ 	GPUCommon.h
+ 	GPUCommonHW.cpp
+--- a/GPU/Common/FramebufferManagerCommon.cpp
++++ b/GPU/Common/FramebufferManagerCommon.cpp
+@@ -34,6 +34,7 @@
+ #include "Core/CoreParameter.h"
+ #include "Core/Debugger/MemBlockInfo.h"
+ #include "GPU/Common/DrawEngineCommon.h"
++#include "GPU/LateCopies.h"
+ #include "GPU/Common/FramebufferManagerCommon.h"
+ #include "GPU/Common/PresentationCommon.h"
+ #include "GPU/Common/TextureCacheCommon.h"
+@@ -766,6 +767,7 @@ void FramebufferManagerCommon::SetDepthFrameBuffer(bool isClearingDepth) {
+ 			const u32 validBytes = Memory::ClampValidSizeAt(zAddr, strideBytes * currentRenderVfb_->height);
+ 			if (rowBytes != 0 && validBytes >= rowBytes) {
+ 				const int rows = std::min((int)currentRenderVfb_->height, (int)((validBytes - rowBytes) / strideBytes) + 1);
++				LateCopies::FinishAll();
+ 				const u16 *src = (const u16 *)Memory::GetPointerUnchecked(zAddr);
+ 				DrawPixels(currentRenderVfb_, 0, 0, (const u8 *)src, GE_FORMAT_DEPTH16, currentRenderVfb_->z_stride, currentRenderVfb_->width, rows, RASTER_DEPTH, "Depth Upload");
+ 			}
+@@ -1398,6 +1400,7 @@ void FramebufferManagerCommon::WriteRectFromMemory(u32 addr, int size, int strid
+ 	}
+ 
+ 	FlushBeforeCopy();
++	LateCopies::FinishAll();
+ 	DrawPixels(target, x, y, Memory::GetPointerUnchecked(addr), fmt, stride, w, h, RASTER_COLOR, "WriteRectFromMemory", true);
+ 	SetColorUpdated(target, gstate_c.skipDrawReason);
+ 	RebindFramebuffer("RebindFramebuffer - WriteRectFromMemory");
+@@ -1428,6 +1431,7 @@ void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
+ 					// TODO: This doesn't seem quite right anymore.
+ 					fmt = displayFormat_;
+ 				}
++				LateCopies::FinishAll();
+ 				DrawPixels(vfb, 0, 0, Memory::GetPointerUnchecked(addr), fmt, vfb->fb_stride, vfb->width, vfb->height, RASTER_COLOR, "UpdateFromMemory_DrawPixels");
+ 				SetColorUpdated(vfb, gstate_c.skipDrawReason);
+ 			} else {
+@@ -2037,6 +2041,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
+ 		if (IsValidDisplayRange(fbaddr, displayStride_, displayFormat_)) {
+ 			// The game is displaying something directly from RAM. In GTA, it's decoded video.
+ 			// If successful, this effectively calls presentation_->NotifyPresent();
++			LateCopies::FinishAll();
+ 			if (!DrawFramebufferToOutput(config, Memory::GetPointerUnchecked(fbaddr), displayStride_, displayFormat_)) {
+ 				// No framebuffer to display! Clear to black.
+ 				presentation_->SourceBlank();
+@@ -2620,6 +2625,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
+ 		// TODO: Hot Shots Golf makes a lot of these during the "meter", to copy back the image to the screen, it copies line by line.
+ 		// We could collect these in a buffer and flush on the next draw, or something like that, to avoid that. The line copies cause
+ 		// awkward visual artefacts.
++		LateCopies::FinishAll();
+ 		const u8 *srcBase = Memory::GetPointerUnchecked(src);
+ 		GEBufferFormat srcFormat = channel == RASTER_DEPTH ? GE_FORMAT_DEPTH16 : dstBuffer->fb_format;
+ 		// TODO: srcStride here looks suspicious! Actually the whole calculation does...
+@@ -2953,6 +2959,7 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
+ 		return;
+ 	}
+ 
++	LateCopies::FinishAll();
+ 	u8 *addr = Memory::GetPointerWriteUnchecked(gstate.getFrameBufAddress());
+ 	const int bpp = BufferFormatBytesPerPixel(gstate_c.framebufFormat);
+ 
+@@ -3238,6 +3245,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
+ 			WARN_LOG_ONCE(btud, Log::G3D, "Block transfer upload %08x -> %08x (%dx%d %d,%d bpp=%d %s)", srcBasePtr, dstBasePtr, width, height, dstX, dstY, bpp, RasterChannelToString(dstRect.channel));
+ 			FlushBeforeCopy();
+ 			const u32 srcStart = srcBasePtr + (srcX + srcY * srcStride) * bpp;
++			LateCopies::FinishAll();
+ 			const u8 *srcBase = Memory::GetPointerUnchecked(srcStart);
+ 			const int safeH = ClampCopyRows(srcStart, srcStride * bpp, dstRect.h, "BlockTransferUploadDepth");
+ 			if (safeH > 0)
+@@ -3299,6 +3307,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
+ 		if ((isPrevDisplayBuffer || isDisplayBuffer) && IsValidDisplayRange(dstBasePtr, dstStride, displayFormat_)) {
+ 			FlushBeforeCopy();
+ 			// HACK
++			LateCopies::FinishAll();
+ 			DrawFramebufferToOutput(displayLayoutConfigCopy_, Memory::GetPointerUnchecked(dstBasePtr), dstStride, displayFormat_);
+ 			return;
+ 		}
+@@ -3324,6 +3333,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
+ 			WARN_LOG_ONCE(btu, Log::G3D, "Block transfer upload %08x -> %08x (%dx%d %d,%d bpp=%d)", srcBasePtr, dstBasePtr, width, height, dstX, dstY, bpp);
+ 			FlushBeforeCopy();
+ 			const u32 srcStart = srcBasePtr + (srcX + srcY * srcStride) * bpp;
++			LateCopies::FinishAll();
+ 			const u8 *srcBase = Memory::GetPointerUnchecked(srcStart);
+ 
+ 			int dstBpp = BufferFormatBytesPerPixel(dstRect.vfb->fb_format);
+@@ -3574,6 +3584,7 @@ bool FramebufferManagerCommon::GetFramebuffer(u32 fb_address, int fb_stride, GEB
+ 		if (!Memory::IsValidAddress(fb_address))
+ 			return false;
+ 		// If there's no vfb and we're drawing there, must be memory?
++		LateCopies::FinishAll();
+ 		buffer = GPUDebugBuffer(Memory::GetPointerWriteUnchecked(fb_address), fb_stride, 512, format);
+ 		buffer.SetScaleFactor(1);
+ 		return true;
+@@ -3678,6 +3689,7 @@ bool FramebufferManagerCommon::GetDepthbuffer(u32 fb_address, int fb_stride, u32
+ 		if (!Memory::IsValidAddress(z_address))
+ 			return false;
+ 		// If there's no vfb and we're drawing there, must be memory?
++		LateCopies::FinishAll();
+ 		buffer = GPUDebugBuffer(Memory::GetPointerWriteUnchecked(z_address), z_stride, 512, GPU_DBG_FORMAT_16BIT);
+ 		buffer.SetScaleFactor(1);
+ 		return true;
+@@ -3809,6 +3821,7 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int
+ 			ERROR_LOG_REPORT(Log::G3D, "ReadbackFramebufferSync would write outside of memory, ignoring");
+ 			return;
+ 		}
++		LateCopies::FinishAll();
+ 		destPtr = Memory::GetPointerWriteUnchecked(fb_address + dstByteOffset);
+ 	}
+ 
+@@ -3897,6 +3910,7 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
+ 	}
+ 
+ 	// PSP stencil is the alpha byte, so that's all that changes.
++	LateCopies::FinishAll();
+ 	u8 *dest = Memory::GetPointerWriteUnchecked(vfb->fb_address + offset);
+ 	for (int row = 0; row < h; row++) {
+ 		const u8 *src = &stencil[row * scale * sw];
+@@ -3988,6 +4002,7 @@ bool FramebufferManagerCommon::ReadFromShadow(VirtualFramebuffer *vfb, int x, in
+ 	if (!Memory::IsValidRange(vfb->fb_address + offset, size)) {
+ 		return false;
+ 	}
++	LateCopies::FinishAll();
+ 	u8 *dest = Memory::GetPointerWriteUnchecked(vfb->fb_address + offset);
+ 	const u8 *src = iter->second.data() + offset;
+ 	for (int row = 0; row < h; row++) {
+@@ -4450,6 +4465,7 @@ static void ApplyKillzoneFramebufferSplit(FramebufferHeuristicParams *params, in
+ 		// Go deep, look at the vertices. Killzone-specific, of course.
+ 		margin = false;
+ 		if ((gstate.vertType & 0xFFFFFF) == 0x00800102) {  // through, u16, s16
++			LateCopies::FinishAll();
+ 			u16 *vdata = (u16 *)Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+ 			int v0PosU = vdata[0];
+ 			int v0PosX = vdata[2];
+--- a/GPU/Common/StencilCommon.cpp
++++ b/GPU/Common/StencilCommon.cpp
+@@ -18,6 +18,7 @@
+ #include "Common/GPU/Shader.h"
+ #include "Common/GPU/ShaderWriter.h"
+ #include "Core/ConfigValues.h"
++#include "GPU/LateCopies.h"
+ #include "GPU/Common/StencilCommon.h"
+ #include "GPU/Common/DrawEngineCommon.h"
+ #include "GPU/Common/FramebufferManagerCommon.h"
+@@ -408,6 +409,7 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
+ 	if (!Memory::IsValidRange(addr, bufferBytes)) {
+ 		return false;
+ 	}
++	LateCopies::FinishRead(addr, bufferBytes);
+ 	const u8 *src = Memory::GetPointerOrException(addr);
+ 	if (!src)
+ 		return false;
+--- a/GPU/Common/TextureCacheCommon.cpp
++++ b/GPU/Common/TextureCacheCommon.cpp
+@@ -36,6 +36,7 @@
+ #include "Core/Debugger/MemBlockInfo.h"
+ #include "Core/System.h"
+ #include "Core/HW/Display.h"
++#include "GPU/LateCopies.h"
+ #include "GPU/Common/DrawEngineCommon.h"
+ #include "GPU/Common/FramebufferManagerCommon.h"
+ #include "GPU/Common/TextureCacheCommon.h"
+@@ -430,6 +431,7 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
+ 	// 512 pixels tall.  Hashing only maxSeenV rows misses those updates (#21980).
+ 	const u16 hashMaxSeenV = h == 512 && swizzled && format == GE_TFMT_CLUT4 ? 512 : entry->maxSeenV;
+ 	if (replacer.Enabled()) {
++		LateCopies::FinishAll();
+ 		return replacer.ComputeHash(addr, bufw, w, h, swizzled, format, hashMaxSeenV);
+ 	}
+ 
+@@ -448,8 +450,6 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
+ 	} else {
+ 		sizeInRAM = (textureBitsPerPixel[format] * bufw * h) >> 3;
+ 	}
+-	const u32 *checkp = (const u32 *)Memory::GetPointerOrException(addr);
+-
+ 	// NOTE: I'm not sure we want to align-check the end, so can't use IsValidTextureAddress here.
+ 	// IsValidAddress on the end address alone isn't enough - the end can land in a different valid
+ 	// region than the start, e.g. a VRAM texture whose computed end reaches the base of RAM.
+@@ -458,7 +458,7 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
+ 
+ 		// XXH3 is faster than StableQuickTexHash on ARM64 and doesn't collide the way it did (#8249).
+ 		// Texture replacement keeps its own hash setting above, so this doesn't affect texture packs.
+-		return (u32)XXH3_64bits(checkp, sizeInRAM);
++		return (u32)XXH3_64bits(LateCopies::Read(addr, sizeInRAM), sizeInRAM);
+ 	} else {
+ 		return 0;
+ 	}
+@@ -1721,12 +1721,13 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
+ 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
+ 		}
+ 	} else {
++		const u8 *clutFrom = LateCopies::Read(clutAddr, bytes);
+ 		// Here we could check for clutRenderAddress_ != 0xFFFFFFFF and zero the CLUT or something,
+ 		// but choosing not to for now. Though the results of loading the CLUT from RAM here is
+ 		// almost certainly going to be bogus.
+ #ifdef _M_SSE
+ 		if (bytes == loadBytes) {
+-			const __m128i *source = (const __m128i *)Memory::GetPointerUnchecked(clutAddr);
++			const __m128i *source = (const __m128i *)clutFrom;
+ 			__m128i *dest = (__m128i *)clutBufRaw_;
+ 			int numBlocks = bytes / 32;
+ 			for (int i = 0; i < numBlocks; i++, source += 2, dest += 2) {
+@@ -1736,14 +1737,14 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
+ 				_mm_store_si128(dest + 1, data2);
+ 			}
+ 		} else {
+-			Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
++			memcpy(clutBufRaw_, clutFrom, bytes);
+ 			if (bytes < loadBytes) {
+ 				memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
+ 			}
+ 		}
+ #elif PPSSPP_ARCH(ARM_NEON)
+ 		if (bytes == loadBytes) {
+-			const uint32_t *source = (const uint32_t *)Memory::GetPointerUnchecked(clutAddr);
++			const uint32_t *source = (const uint32_t *)clutFrom;
+ 			uint32_t *dest = (uint32_t *)clutBufRaw_;
+ 			int numBlocks = bytes / 32;
+ 			for (int i = 0; i < numBlocks; i++, source += 8, dest += 8) {
+@@ -1753,13 +1754,13 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
+ 				vst1q_u32(dest + 4, data2);
+ 			}
+ 		} else {
+-			Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
++			memcpy(clutBufRaw_, clutFrom, bytes);
+ 			if (bytes < loadBytes) {
+ 				memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
+ 			}
+ 		}
+ #else
+-		Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
++		memcpy(clutBufRaw_, clutFrom, bytes);
+ 		if (bytes < loadBytes) {
+ 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
+ 		}
+@@ -2108,8 +2109,10 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
+ 	u32 ppgeOffset = 0;
+ 	const bool isPPGE = IsPPGEAtlasFakeAddress(texaddr, &ppgeOffset);
+ 
+-	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : Memory::GetPointerOrException(texaddr);
+ 	const uint32_t byteSize = (textureBitsPerPixel[format] * bufw * h) / 8;
++	// Swizzled ones are read to the end of the last block, and the last row can be wider than the stride.
++	const uint32_t readSize = (uint32_t)(((uint64_t)textureBitsPerPixel[format] * std::max(bufw, w) * ((h + 7) & ~7)) / 8);
++	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : LateCopies::Read(texaddr, readSize);
+ 	if (!isPPGE) {
+ 		WaitForDepthWrites(texaddr, byteSize);
+ 	}
+--- a/GPU/Common/VertexDecoderCommon.cpp
++++ b/GPU/Common/VertexDecoderCommon.cpp
+@@ -32,6 +32,7 @@
+ #include "Core/HDRemaster.h"
+ #include "Core/MIPS/JitCommon/JitCommon.h"
+ #include "Core/Util/AudioFormat.h"  // for clamp_u8
++#include "GPU/LateCopies.h"
+ #include "GPU/Common/ShaderCommon.h"
+ #include "GPU/Common/VertexReader.h"
+ #include "GPU/GPUState.h"
+@@ -218,7 +219,7 @@ bool IsValidIndexedDrawRange(u32 vertexAddr, u32 indexAddr, int count, u32 vertT
+ 		return true;
+ 	}
+ 	u16 lowerBound, upperBound;
+-	GetIndexBounds(Memory::GetPointerUnchecked(indexAddr), count, vertType, &lowerBound, &upperBound);
++	GetIndexBounds(LateCopies::Read(indexAddr, count << indexShift), count, vertType, &lowerBound, &upperBound);
+ 	return Memory::IsValidRange(vertexAddr, (upperBound + 1) * vertexSize);
+ }
+ 
+--- a/GPU/GPUCommon.cpp
++++ b/GPU/GPUCommon.cpp
+@@ -13,6 +13,7 @@
+ #include "Common/Serialize/SerializeList.h"
+ #include "Common/TimeUtil.h"
+ #include "GPU/GeDisasm.h"
++#include "GPU/LateCopies.h"
+ #include "GPU/GPU.h"
+ #include "GPU/GPUCommon.h"
+ #include "GPU/GPUState.h"
+@@ -983,6 +984,7 @@ DLResult GPUCommon::ProcessDLQueue() {
+ }
+ 
+ DLResult GPUCommon::RunDLQueue(u64 startTicks) {
++	LateCopies::Scope madeAtTheEnd;
+ 	if (!resumingFromDebugBreak_) {
+ 		startingTicks = startTicks;
+ 		cyclesExecuted = 0;
+@@ -1198,6 +1200,7 @@ void GPUCommon::Execute_Jump(u32 op, u32 diff) {
+ 		UpdateState(GPUSTATE_ERROR);
+ 		return;
+ 	}
++	LateCopies::FinishList(target);
+ 	UpdatePC(currentList->pc, target - 4);
+ 	currentList->pc = target - 4; // pc will be increased after we return, counteract that
+ }
+@@ -1208,6 +1211,7 @@ void GPUCommon::Execute_BJump(u32 op, u32 diff) {
+ 		const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
+ 		gpuStats.perFrame.numBBOXJumps++;
+ 		if (Memory::IsValidAddress(target)) {
++			LateCopies::FinishList(target);
+ 			UpdatePC(currentList->pc, target - 4);
+ 			currentList->pc = target - 4; // pc will be increased after we return, counteract that
+ 		} else {
+@@ -1231,6 +1235,7 @@ void GPUCommon::Execute_Call(u32 op, u32 diff) {
+ }
+ 
+ void GPUCommon::DoExecuteCall(u32 target) {
++	LateCopies::FinishList(target);
+ 	// Local variable for better codegen
+ 	DisplayList *currentList = this->currentList;
+ 
+@@ -1280,6 +1285,7 @@ void GPUCommon::Execute_Ret(u32 op, u32 diff) {
+ 		gstate_c.offsetAddr = stackEntry.offsetAddr;
+ 		// We always clear the top (uncached/etc.) bits
+ 		const u32 target = stackEntry.pc & 0x0FFFFFFF;
++		LateCopies::FinishList(target);
+ 		UpdatePC(currentList->pc, target - 4);
+ 		currentList->pc = target - 4;
+ #ifdef _DEBUG
+@@ -1292,6 +1298,7 @@ void GPUCommon::Execute_Ret(u32 op, u32 diff) {
+ }
+ 
+ void GPUCommon::Execute_End(u32 op, u32 diff) {
++	LateCopies::FinishAll();
+ 	if (flushOnParams_) {
+ 		drawEngineCommon_->SubmitQueuedDepth();
+ 		Flush();
+@@ -1531,6 +1538,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
+ 		currentList->bboxResult = true;
+ 		return;
+ 	}
++	LateCopies::FinishForDraw(gstate_c.vertexAddr, gstate_c.indexAddr);
+ 	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);  // we checked the range above.
+ 
+ 	const void *inds = nullptr;
+@@ -2485,14 +2493,22 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
+ 			u32 dstLineStartAddr = dstBasePtr + (dstY * dstStride + dstX) * bpp;
+ 			u32 bytesToCopy = width * height * bpp;
+ 
+-			const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
+-			u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
+-			memcpy(dstp, srcp, bytesToCopy);
++			if (bytesToCopy >= 256 && Memory::IsVRAMAddress(dstLineStartAddr) && !Memory::IsVRAMAddress(srcLineStartAddr) &&
++				useFastRunLoop_ && framebufferManager_ && !Memory::IsVRAMAddress(currentList->pc)) {
++				LateCopies::Add(dstLineStartAddr, srcLineStartAddr, bytesToCopy);
++			} else {
++				const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
++				u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
++				LateCopies::FinishRead(srcLineStartAddr, bytesToCopy);
++				LateCopies::FinishWrite(dstLineStartAddr, bytesToCopy);
++				memcpy(dstp, srcp, bytesToCopy);
++			}
+ 
+ 			if (MemBlockInfoDetailed(bytesToCopy)) {
+ 				NotifyMemInfoCopy(dst, src, bytesToCopy, "GPUBlockTransfer/");
+ 			}
+ 		} else if ((srcDstOverlap || srcWraps || dstWraps) && (srcValid || srcWraps) && (dstValid || dstWraps)) {
++			LateCopies::FinishAll();
+ 			// This path means we have either src/dst overlap, OR one or both of src and dst wrap.
+ 			// This should be uncommon so it's the slowest path.
+ 			u32 bytesToCopy = width * bpp;
+@@ -2601,6 +2617,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
+ 				}
+ 			}
+ 		} else if (srcValid && dstValid) {
++			LateCopies::FinishRead(src, srcSize);
++			LateCopies::FinishWrite(dst, dstSize);
+ 			u32 bytesToCopy = width * bpp;
+ 			bool notifyDetail = MemBlockInfoDetailed(bytesToCopy);
+ 			bool notifyAll = !notifyDetail && MemBlockInfoDetailed(srcSize, dstSize);
+@@ -2657,6 +2675,7 @@ void GPUCommon::NotifyVideoCopy(u32 dest, u32 src, int size) {
+ }
+ 
+ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) {
++	LateCopies::FinishAll();
+ 	PROFILE_THIS_SCOPE("gpu_memcpy");
+ 	if (size == 0) {
+ 		_dbg_assert_msg_(false, "Zero-sized PerformMemoryCopy: %08x -> %08x, size %d (flag: %d)", src, dest, size, (int)flags);
+--- a/GPU/GPUCommonHW.cpp
++++ b/GPU/GPUCommonHW.cpp
+@@ -10,6 +10,7 @@
+ #include "Core/Util/PPGeDraw.h"
+ 
+ #include "GPU/GPUCommonHW.h"
++#include "GPU/LateCopies.h"
+ #include "GPU/Common/SplineCommon.h"
+ #include "GPU/Common/DrawEngineCommon.h"
+ #include "GPU/Common/TextureCacheCommon.h"
+@@ -876,6 +877,24 @@ static DrawnBounds ScissorBounds() {
+ 	return DrawnBounds{ gstate.getScissorX1(), gstate.getScissorY1(), gstate.getScissorX2() + 1, gstate.getScissorY2() + 1 };
+ }
+ 
++// Where a draw's vertices and indices are, and up to which address the vertices go on in one piece.
++static u32 FindDrawData(u32 count, GEVertexType vertexType, int vertexSize, const void **verts, const void **inds) {
++	*inds = nullptr;
++	u32 numVerts = count;
++	if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
++		const int indexShift = ((vertexType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
++		*inds = LateCopies::Read(gstate_c.indexAddr, count << indexShift);
++		if (LateCopies::Waiting(gstate_c.vertexAddr)) {
++			u16 lowest, highest;
++			GetIndexBounds(*inds, count, vertexType, &lowest, &highest);
++			numVerts = highest + 1;
++		}
++	}
++	u32 room;
++	*verts = LateCopies::Read(gstate_c.vertexAddr, numVerts * vertexSize, &room);
++	return room > 0x7FFFFFFF ? 0xFFFFFFFF : gstate_c.vertexAddr + room;
++}
++
+ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
+ 	// This drives all drawing. All other state we just buffer up, then we apply it only
+ 	// when it's time to draw. As most PSP games set state redundantly ALL THE TIME, this is a huge optimization.
+@@ -961,21 +980,17 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
+ 	framebufferManager_->RebuildStencilIfPending(vfb);
+ 	framebufferManager_->CheckMaskCopy(vfb);
+ 
+-	const void *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+-	const void *inds = nullptr;
+-
+ 	const bool isTriangle = IsTrianglePrim(prim);
+ 
+ 	bool canExtend = isTriangle;
+ 	GEVertexType vertexType = (GEVertexType)gstate.vertType;
+ 	if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
+-		u32 indexAddr = gstate_c.indexAddr;
++		const u32 indexAddr = gstate_c.indexAddr;
+ 		const int indexShift = ((vertexType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
+ 		if (!Memory::IsValidRange(indexAddr, count << indexShift)) {
+ 			ERROR_LOG(Log::G3D, "Bad index address %08x (%d)!", indexAddr, count);
+ 			return;
+ 		}
+-		inds = Memory::GetPointerUnchecked(indexAddr);
+ 		canExtend = false;
+ 	}
+ 
+@@ -985,6 +1000,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
+ 	uint32_t vertTypeID = GetVertTypeID(vertexType, gstate.getUVGenMode());
+ 	VertexDecoder *decoder = drawEngineCommon_->GetVertexDecoder(vertTypeID);
+ 
++	const void *verts, *inds;
++	u32 vertsEnd = FindDrawData(count, vertexType, decoder->VertexSize(), &verts, &inds);
++
+ 	// Nothing is mapped past the end of RAM or VRAM, so a draw running off the end would fault on the first read.
+ 	if (!IsValidDrawRange(gstate_c.vertexAddr, gstate_c.indexAddr, count, vertexType, decoder->VertexSize())) {
+ 		ERROR_LOG(Log::G3D, "Bad vertex range %08x (%d verts of %d bytes)!", gstate_c.vertexAddr, count, decoder->VertexSize());
+@@ -1139,7 +1157,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
+ 				// are consecutive in memory. We also ignore culling here which is not ideal: the merged draws take
+ 				// the first one's flags, so one crossing a Z plane after one that doesn't isn't clipped on the CPU.
+ 				_dbg_assert_((vertexType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE);
+-				const int maxVerts = Memory::MaxSizeAtAddress(gstate_c.vertexAddr) / decoder->VertexSize();
++				const int maxVerts = std::min(Memory::MaxSizeAtAddress(gstate_c.vertexAddr), vertsEnd - gstate_c.vertexAddr) / decoder->VertexSize();
+ 				int commandsExecuted = drawEngineCommon_->ExtendNonIndexedPrim(src, stall, decoder, vertTypeID, clockwise, &bytesRead, isTriangle, flags, maxVerts);
+ 				if (!commandsExecuted) {
+ 					goto bail;
+@@ -1150,15 +1168,12 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
+ 				break;
+ 			}
+ 
+-			verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+-			inds = nullptr;
+ 			if (!IsValidDrawRange(gstate_c.vertexAddr, gstate_c.indexAddr, count, vertexType, decoder->VertexSize())) {
+ 				// Bad index or vertex range, leave it to Execute_Prim.
+ 				goto bail;
+ 			}
+-			if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
+-				inds = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+-			} else {
++			vertsEnd = FindDrawData(count, vertexType, decoder->VertexSize(), &verts, &inds);
++			if ((vertexType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE) {
+ 				// We can extend again after submitting a normal draw.
+ 				canExtend = isTriangle;
+ 			}
+@@ -1282,6 +1297,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
+ 		{
+ 			// A bone matrix probably. If not we bail.
+ 			const u32 target = gstate_c.getRelativeAddress(data & 0x00FFFFFC);
++			LateCopies::FinishList(target);
+ 			if (currentList->HardwareCallDepth() < 2 && Memory::IsValidRange(target, 13 * 4) &&
+ 				(Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA &&
+ 				(Memory::ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
+@@ -1364,6 +1380,7 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
+ 		return;
+ 	}
+ 
++	LateCopies::FinishForDraw(gstate_c.vertexAddr, gstate_c.indexAddr);
+ 	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+ 	const void *indices = NULL;
+ 	const u32 vertType = gstate.vertType;
+@@ -1445,6 +1462,7 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
+ 		return;
+ 	}
+ 
++	LateCopies::FinishForDraw(gstate_c.vertexAddr, gstate_c.indexAddr);
+ 	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+ 	const void *indices = NULL;
+ 	const u32 vertType = gstate.vertType;
+--- /dev/null
++++ b/GPU/LateCopies.cpp
+@@ -0,0 +1,133 @@
++#include <algorithm>
++#include <cstring>
++
++#include "Core/MemMap.h"
++#include "GPU/LateCopies.h"
++#include "GPU/ge_constants.h"
++
++namespace LateCopies {
++
++int g_count;
++
++struct Copy {
++	u32 dst, src, size;  // dst is an offset in VRAM.
++};
++static constexpr int MAX_COPIES = 32;
++static Copy copies[MAX_COPIES];
++
++// All mirrors of VRAM show the same bytes.
++static u32 Offset(u32 addr) {
++	return addr & 0x001FFFFF;
++}
++
++static void Make(int i) {
++	const Copy c = copies[i];
++	memcpy(Memory::GetPointerWriteUnchecked(0x04000000 | c.dst), Memory::GetPointerUnchecked(c.src), c.size);
++}
++
++static void Remove(int i) {
++	g_count--;
++	memmove(&copies[i], &copies[i + 1], (g_count - i) * sizeof(Copy));
++}
++
++static void Append(const Copy &c) {
++	if (g_count == MAX_COPIES) {
++		Make(0);
++		Remove(0);
++	}
++	copies[g_count++] = c;
++}
++
++void Add(u32 dst, u32 src, u32 size) {
++	const u32 at = Offset(dst), end = at + size;
++	// What it overwrites need not be copied any more. They don't overlap each other, so the order doesn't matter.
++	for (int i = 0; i < g_count; ) {
++		Copy &c = copies[i];
++		const u32 cEnd = c.dst + c.size;
++		if (at >= cEnd || c.dst >= end) {
++			i++;
++		} else if (at <= c.dst && end >= cEnd) {
++			Remove(i);
++		} else if (at <= c.dst) {
++			c = {end, c.src + (end - c.dst), cEnd - end};
++			i++;
++		} else {
++			const Copy tail = {end, c.src + (end - c.dst), cEnd - end};
++			c.size = at - c.dst;
++			if (end < cEnd) {
++				Append(tail);
++				break;  // Nothing else can overlap.
++			}
++			i++;
++		}
++	}
++	Append({at, src, size});
++}
++
++const u8 *Read(u32 addr, u32 size, u32 *room) {
++	u32 next = 0xFFFFFFFF;
++	if (Waiting(addr)) {
++		const u32 at = Offset(addr);
++		for (int i = 0; i < g_count; i++) {
++			const Copy &c = copies[i];
++			if (at >= c.dst && at + size <= c.dst + c.size) {
++				if (room)
++					*room = c.dst + c.size - at;
++				return Memory::GetPointerUnchecked(c.src + (at - c.dst));
++			}
++		}
++		FinishSlow(addr, size);
++		for (int i = 0; i < g_count; i++) {
++			if (copies[i].dst >= at)
++				next = std::min(next, copies[i].dst - at);
++		}
++	}
++	if (room)
++		*room = next;
++	return Memory::GetPointerOrException(addr);
++}
++
++void FinishSlow(u32 addr, u32 size) {
++	const u32 at = Offset(addr);
++	for (int i = 0; i < g_count; ) {
++		const Copy &c = copies[i];
++		if (at < c.dst + c.size && c.dst < at + size) {
++			Make(i);
++			Remove(i);
++		} else {
++			i++;
++		}
++	}
++}
++
++void FinishListSlow(u32 addr) {
++	const u32 *vram = (const u32 *)Memory::GetPointerUnchecked(0x04000000);
++	u32 at = Offset(addr) & ~3;
++	while (at < 0x00200000) {
++		u32 next = 0x00200000;
++		for (int i = 0; i < g_count; ) {
++			const Copy &c = copies[i];
++			if (at >= c.dst && at < c.dst + c.size) {
++				Make(i);
++				Remove(i);
++			} else {
++				if (c.dst > at)
++					next = std::min(next, c.dst);
++				i++;
++			}
++		}
++		for (; at < next; at += 4) {
++			const u32 cmd = vram[at / 4] >> 24;
++			if (cmd == GE_CMD_RET || cmd == GE_CMD_JUMP || cmd == GE_CMD_END)
++				return;
++		}
++	}
++}
++
++void FinishAllSlow() {
++	for (int i = 0; i < g_count; i++)
++		Make(i);
++	g_count = 0;
++}
++
++}  // namespace LateCopies
+--- /dev/null
++++ b/GPU/LateCopies.h
+@@ -0,0 +1,65 @@
++// Copies from RAM to VRAM that a display list asked for and that nothing has read yet.
++//
++// Some games keep their vertices and textures in RAM and copy each into the same piece of VRAM right before drawing
++// with it, megabytes per frame. That empties the CPU's caches, for every thread. So the copy waits: vertices,
++// indices, textures and palettes are read from where they come from, and what the next copy overwrites is never
++// made. Whatever else reads or writes VRAM makes the copies first, and none is left when a list ends, stalls or
++// raises an interrupt, so the game can't tell.
++//
++// Used by whoever runs the lists, one thread at a time.
++
++#pragma once
++
++#include "Common/CommonTypes.h"
++#include "Core/MemMap.h"
++
++namespace LateCopies {
++
++extern int g_count;
++
++void Add(u32 dst, u32 src, u32 size);
++// Where to read size bytes from addr. room: how many there are in one piece.
++const u8 *Read(u32 addr, u32 size, u32 *room = nullptr);
++void FinishAllSlow();
++void FinishSlow(u32 addr, u32 size);
++void FinishListSlow(u32 addr);
++
++// Whether it matters for that address at all.
++inline bool Waiting(u32 addr) {
++	return g_count && Memory::IsVRAMAddress(addr);
++}
++inline void FinishAll() {
++	if (g_count)
++		FinishAllSlow();
++}
++// Before size bytes at addr are read directly.
++inline void FinishRead(u32 addr, u32 size) {
++	if (Waiting(addr))
++		FinishSlow(addr, size);
++}
++// Before a display list goes on at addr: up to its end or its next jump.
++inline void FinishList(u32 addr) {
++	if (Waiting(addr))
++		FinishListSlow(addr);
++}
++// Before they are written. RAM is where the waiting ones come from, and not worth sorting out.
++inline void FinishWrite(u32 addr, u32 size) {
++	if (g_count) {
++		if (Memory::IsVRAMAddress(addr))
++			FinishSlow(addr, size);
++		else
++			FinishAllSlow();
++	}
++}
++
++inline void FinishForDraw(u32 vertices, u32 indices) {
++	FinishRead(vertices, 0x100000);
++	FinishRead(indices, 0x20000);
++}
++
++// Makes all of them when it goes out of scope.
++struct Scope {
++	~Scope() { FinishAll(); }
++};
++
++}  // namespace LateCopies

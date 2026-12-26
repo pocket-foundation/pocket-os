@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKETOS_FONT_CJK
+	bool "pocketos-font-cjk"
+	help
+	  CJK fallback face for the UI and the reader: Noto Sans CJK SC
+	  Regular (one OTF, ~16 MB; Simplified and Traditional Chinese,
+	  Japanese kana and kanji, Korean Hangul), SIL Open Font License
+	  1.1, unmodified, with its LICENSE. Not on the rootfs (too
+	  small): seeded into the ROMS (SD data) partition image at
+	  /.pocketos/fonts/ (on the device /mnt/SD1/.pocketos/fonts/).
+	  pocketos-ui opens it lazily on the first glyph Inter / Literata
+	  lack (core/font_fallback.c).
+	  https://github.com/notofonts/noto-cjk (tag Sans2.004)

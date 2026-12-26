@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="sky">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PocketOS V3 "Pop" — out-of-the-box sprite UI mock</title>
+<style>
+/* PocketOS V3 "Pop" — visual-direction mock. Self-contained: no network fonts, no images, inline SVG sprites.
+   URL params for screenshots: ?s=<screen-id>&t=<sky|peach|night>[&z=0.5][&d=1 white shell]
+   Every CSS trick below stands in for a PRE-RENDERED texture on device (see "SDL2 mapping" in the panel):
+   borders + thick bottom border = 9-slice skin; radial-gradient dots = rivets baked into the skin corners;
+   repeating-conic-gradient = 4x4 dither tile; SVG <use> = atlas sprite; SVG stroked text = cached heading texture. */
+[data-theme="sky"]{            /* 1. Sky (light, default) — tuned for the white shell */
+  --bg:#D6EAFF; --bg2:#C8E2FF; --bar:#B7D9FF; --surface:#FFFFFF; --surface_2:#E9F1FB; --soft:#FFF1B3;
+  --outline:#5A77AB; --rivet:#B9C8E2; --text:#16213D; --muted:#46557A; --ring:#16213D;
+  --accent:#FFCE2E; --accent_line:#8A5A00; --accent_fg:#16213D; --accent_ink:#1553CC;
+  --ok:#0C7548; --danger:#C2203A; --sk:#16213D; --pline:#16213D; --hfill:#FFFFFF; --hstroke:#16213D; --dim:#2B4A85;
+  --f-music:#B8126F; --f-video:#C0330F; --f-games:#1553CC; --f-reader:#0C7548; --f-photos:#6534CF; --f-files:#855600; --f-sys:#0B6E78;
+}
+[data-theme="peach"]{          /* 2. Peach (warm light) */
+  --bg:#FFE4D0; --bg2:#FFD9BF; --bar:#FFCDAA; --surface:#FFFDF9; --surface_2:#FAEDE1; --soft:#CDF5E8;
+  --outline:#A56A55; --rivet:#E5C9BB; --text:#38192A; --muted:#6B4753; --ring:#38192A;
+  --accent:#3ED8B4; --accent_line:#0A6B5A; --accent_fg:#0D2B27; --accent_ink:#0A6B5A;
+  --ok:#0C7548; --danger:#BF1F3A; --sk:#38192A; --pline:#38192A; --hfill:#FFFFFF; --hstroke:#38192A; --dim:#7A4A3A;
+  --f-music:#B8126F; --f-video:#BC3410; --f-games:#1B52C4; --f-reader:#0B7046; --f-photos:#6534CF; --f-files:#825400; --f-sys:#0A6B5A;
+}
+[data-theme="night"]{          /* 3. Night (dark) */
+  --bg:#151938; --bg2:#1B2046; --bar:#0E112B; --surface:#262D5E; --surface_2:#1B2049; --soft:#343D86;
+  --outline:#8B97DB; --rivet:#4A548F; --text:#F5F7FF; --muted:#BAC2EA; --ring:#FFFFFF;
+  --accent:#FFCE2E; --accent_line:#8A5A00; --accent_fg:#16213D; --accent_ink:#FFCE2E;
+  --ok:#5EDB9A; --danger:#FF8090; --sk:#080A1C; --pline:#8B97DB; --hfill:#FFFFFF; --hstroke:#4B55C8; --dim:#05061A;
+  --f-music:#FF8CC6; --f-video:#FF9A7A; --f-games:#8DBEFF; --f-reader:#6BE0A4; --f-photos:#C2ABFF; --f-files:#FFCB5C; --f-sys:#6EDDE6;
+}
+:root{--ui:"Nunito","Baloo 2","Fredoka","Arial Rounded MT Bold","Noto Sans","Open Sans","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+html{background:#F3F6FB}
+body{margin:0;padding:0 0 80px;font-family:var(--ui);color:#16213D;background:#F3F6FB}
+
+/* ---------- documentation chrome (outside the device frames) ---------- */
+.doc{max-width:1120px;margin:0 auto;padding:36px 32px 8px}
+.doc h1{font-size:44px;font-weight:900;margin:0 0 6px;letter-spacing:-.5px}
+.doc h1 em{font-style:normal;background:#FFCE2E;border:3px solid #16213D;border-bottom-width:7px;border-radius:14px;padding:0 14px;margin-left:6px}
+.doc .lede{font-size:19px;line-height:1.5;color:#3A486B;max-width:900px;margin:10px 0 18px}
+.doc h2{font-size:24px;font-weight:900;margin:34px 0 10px}
+.doc h3{font-size:17px;font-weight:800;margin:18px 0 6px}
+.doc p,.doc li{font-size:16px;line-height:1.55;color:#2A3657}
+.doc ul{margin:6px 0;padding-left:22px}
+.doc code{font:600 14px ui-monospace,Menlo,Consolas,monospace;background:#E3EAF6;border-radius:5px;padding:1px 5px}
+.doc table{border-collapse:collapse;font-size:14px;margin:8px 0 4px;width:100%}
+.doc th,.doc td{border:1px solid #C7D2E6;padding:5px 8px;text-align:left;vertical-align:top}
+.doc th{background:#E3EAF6;font-weight:800}
+.doc td.sw{white-space:nowrap;font:600 13px ui-monospace,Menlo,monospace}
+.doc td.sw i{display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid #0003;vertical-align:-3px;margin-right:6px}
+.doc .bad{background:#FFD6DC;font-weight:800}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:6px 36px}
+.bar{position:sticky;top:0;z-index:50;background:#16213D;color:#fff;padding:10px 32px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.bar b{margin:0 2px 0 12px;font-size:12px;letter-spacing:1px;color:#9FB2DC}
+.bar button,.bar a{font:700 14px var(--ui);color:#fff;background:#2A3A66;border:0;border-radius:9px;padding:7px 12px;cursor:pointer;text-decoration:none}
+.bar button.on{background:#FFCE2E;color:#16213D}
+.shot{margin:44px auto 0;width:1024px}
+.shot h3{font-size:22px;font-weight:900;margin:0 0 4px}
+.shot .cap{font-size:15px;line-height:1.5;color:#46557A;margin-bottom:14px;max-width:1024px}
+.frame{width:1024px;height:768px;outline:2px solid #16213D;outline-offset:6px;border-radius:2px}
+.ctl{display:none}
+body.device .dev{position:relative;width:1180px;height:1560px;background:#FBFBF9;border:3px solid #CFCFCA;border-bottom-width:10px;border-radius:76px;padding:66px 0 0 73px}
+body.device .frame{outline:0;box-sizing:content-box;border:5px solid #1B1B1D;border-radius:10px;overflow:hidden}
+body.device .ctl{display:block;position:absolute;left:0;top:870px;width:1180px;height:680px}
+.ctl i{position:absolute;display:block;background:#E9E9E5;border:3px solid #C6C6C0;border-bottom-width:7px;font:800 34px/1 var(--ui);font-style:normal;color:#8D8D87;text-align:center}
+body.bare{padding:0;background:#000}
+body.bare.device{background:#8E97A8}
+body.bare.device .shot{margin:24px}
+body.bare .doc,body.bare .bar,body.bare .shot h3,body.bare .shot .cap{display:none}
+body.bare .shot{margin:0;display:none}
+body.bare .shot.pick{display:block}
+body.bare .frame{outline:0}
+
+/* ============================ device UI ============================ */
+.scr{position:relative;width:1024px;height:768px;overflow:hidden;color:var(--text);font-family:var(--ui);
+  /* wallpaper = ONE opaque pre-rendered 1024x768 texture per theme (solid + big dots) */
+  background:radial-gradient(circle at 48px 48px,var(--bg2) 0 26px,#0000 27px) 0 0/192px 192px,
+             radial-gradient(circle at 144px 144px,var(--bg2) 0 14px,#0000 15px) 0 0/192px 192px,var(--bg)}
+.a{position:absolute;box-sizing:border-box}
+.t{position:absolute;white-space:nowrap;font-weight:800;line-height:1.2}
+.t16{font-size:16px;font-weight:700}.t18{font-size:18px;font-weight:700}.t20{font-size:20px}.t21{font-size:21px}
+.t22{font-size:22px}.t24{font-size:24px;font-weight:900}.t26{font-size:26px;font-weight:900}.t28{font-size:28px;font-weight:900}
+.mu{color:var(--muted)} .el{overflow:hidden;text-overflow:ellipsis} .ctr{text-align:center} .rt{text-align:right}
+.num{font-variant-numeric:tabular-nums}
+.wrap{white-space:normal;line-height:1.4;font-weight:700}
+.f-music{color:var(--f-music)}.f-video{color:var(--f-video)}.f-games{color:var(--f-games)}.f-reader{color:var(--f-reader)}
+.f-photos{color:var(--f-photos)}.f-files{color:var(--f-files)}.f-sys{color:var(--f-sys)}.f-danger{color:var(--danger)}.onfg{color:var(--accent_fg)}.f-ink{color:var(--text)}
+
+/* 9-slice "keycap" skin: 3 px outline, 8 px solid bottom lip, four corner rivets (all baked into one texture) */
+.k{background-color:var(--surface);border:solid var(--outline);border-width:3px 3px 8px;border-radius:17px;
+  background-image:radial-gradient(circle at 9px 9px,var(--rivet) 0 2.6px,#0000 3.3px),radial-gradient(circle at calc(100% - 9px) 9px,var(--rivet) 0 2.6px,#0000 3.3px),
+    radial-gradient(circle at 9px calc(100% - 9px),var(--rivet) 0 2.6px,#0000 3.3px),radial-gradient(circle at calc(100% - 9px) calc(100% - 9px),var(--rivet) 0 2.6px,#0000 3.3px)}
+.k.pri,.k.on{background-color:var(--accent);border-color:var(--accent_line);color:var(--accent_fg);--rivet:var(--accent_line)}
+.k.well{background-color:var(--surface_2)}
+.k.nor{background-image:none}
+.k.fc{background-color:var(--soft);border-color:var(--ring)}              /* focused row / card: soft fill + 3 px ring */
+.k.fb{outline:3px solid var(--ring);outline-offset:2px}                    /* focused button: 3 px halo just outside */
+.pill{border-radius:26px;border-width:3px 3px 6px;background-image:none}
+.panel{background:var(--bg);border:solid var(--pline);border-width:3px 3px 9px;border-radius:26px}
+.dither{left:0;top:0;width:1024px;height:706px;background:repeating-conic-gradient(var(--dim) 0 25%,#0000 0 50%) 0 0/4px 4px}
+.rule{background:var(--surface_2);height:2px}
+.sp{position:absolute;overflow:visible;pointer-events:none}
+.sp.pop{animation:bob 1s steps(2,jump-none) infinite alternate}
+@keyframes bob{from{transform:translateY(-3px)}to{transform:translateY(-9px)}}
+.art{position:absolute;border:3px solid var(--sk);border-radius:9px;background:var(--surface_2)}
+.hd text{font-family:var(--ui);font-weight:900;letter-spacing:.6px}
+.hd .h1{fill:var(--hstroke);stroke:var(--hstroke);stroke-linejoin:round;stroke-linecap:round}
+.hd .h2{fill:var(--hfill);stroke:var(--hfill);stroke-width:1.2px;stroke-linejoin:round}
+.gl{position:absolute;fill:currentColor;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+
+.top{left:0;top:0;width:1024px;height:70px;background:var(--bar);border-bottom:3px solid var(--outline)}
+.stat{position:absolute;right:28px;top:0;height:67px;display:flex;align-items:center;gap:12px;font-size:20px;font-weight:800}
+.stat svg{position:static;width:26px;height:26px}
+.stat .s18{font-size:18px;font-weight:700;margin-left:-6px}
+.hint{left:0;top:706px;width:1024px;height:62px;background:var(--bar);border-top:3px solid var(--outline);display:flex;align-items:center;gap:22px;padding:0 28px;font-size:18px;font-weight:800}
+.hint span{display:inline-flex;align-items:center;gap:8px}
+.hint .meta{margin-left:auto;font-size:16px;font-weight:700;color:var(--muted)}
+.kc{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;border-radius:18px;padding:0 0 1px;background:var(--surface);
+  border:solid var(--text);border-width:2px 2px 5px;font-size:17px;font-weight:900;color:var(--text)}
+.kc.w{padding:0 10px 1px;border-radius:12px;font-size:16px}
+.kc svg{position:static;width:18px;height:18px}
+
+.trk{border-radius:8px;background:var(--surface_2);border:3px solid var(--outline)}
+.fill{border-radius:8px 0 0 8px;background:var(--accent_ink)}
+.knob{border-radius:50%;background:var(--surface);border:solid var(--ring);border-width:3px 3px 5px}
+.tog{border-radius:19px;border:3px solid var(--outline);background:var(--surface_2)}
+.tog.on{background:var(--accent);border-color:var(--accent_line)}
+.tog i{position:absolute;top:2px;left:2px;width:28px;height:28px;border-radius:50%;background:var(--surface);border:3px solid var(--outline)}
+.tog.on i{left:30px;border-color:var(--accent_line);background:#fff}
+.chip{position:absolute;height:24px;line-height:20px;padding:0 9px;border-radius:12px;border:2px solid var(--outline);background:var(--surface);font-size:16px;font-weight:800;color:var(--muted)}
+.lbar{background:var(--accent_ink);border-radius:3px}
+.sel{background-color:var(--soft)}
+.spec-cap{position:absolute;font-size:16px;font-weight:700;color:var(--muted);text-align:center;white-space:nowrap}
+</style>
+</head>
+<body>
+
+<div class="doc">
+  <h1>PocketOS V3 <em>Pop</em></h1>
+  <p class="lede"><b>Sticker-toy UI.</b> Every screen is a tray of chunky white keycap buttons, and every button owns a fat, original, ink-outlined sprite that refuses to stay inside it. It looks expensive to draw and is the cheapest thing PocketOS could render: flat fills, one sprite atlas, and almost nothing moving. Modern toy, not retro: no cassettes, CRTs, LCD segments or pixel fonts.</p>
+
+  <div class="cols">
+  <div>
+    <h2>Principles</h2>
+    <ul>
+      <li><b>Out of the box, literally.</b> Sprites are 1.25–1.45× the height of their container and overflow its top and left edge (a 116 px sprite on an 84 px Home button, 84 px on a 60–64 px button, a 240 px mascot on a modal). Layout reserves a 24–32 px "pop lane" above every row so nothing collides.</li>
+      <li><b>One skin, everywhere.</b> Buttons, cards, tiles and rail items are one 9-slice keycap: theme surface, 3 px outline, 8 px solid bottom lip, four corner rivets. No shadow, no gradient.</li>
+      <li><b>Colour says what it does.</b> Labels are bold in a function colour (Music magenta, Video tomato, Games blue, Reader green, Photos violet, Files amber, System teal). Yellow/mint <code>accent</code> fill means primary or on. Focus never borrows either.</li>
+      <li><b>Focus = ink ring + lift.</b> Rows and cards: <code>soft</code> fill + 3 px <code>focus_ring</code> border. Buttons: 3 px <code>focus_ring</code> halo 2 px outside the outline. The sprite is drawn last, over the ring, and is the only thing that animates (a 2-frame bob).</li>
+      <li><b>Static by default.</b> Nothing loops except the focused sprite's bob and a playhead. Idle frames redraw zero pixels.</li>
+      <li><b>Premium, not childish.</b> One ink colour for every outline, a tight 12-colour sprite palette, generous spacing, faces only on the mascot (Pip, a sprout-topped cube), never on functional icons.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Signature motifs</h2>
+    <ul>
+      <li><b>Pop-out sprites</b> on Home buttons, primary actions, the Settings rail, Control Center tiles, empty states and modals. The top-bar app sprite hangs 20 px below the bar.</li>
+      <li><b>Outlined display headings</b>: white fill, 30% ink stroke with round joins, 3 px solid extrude below. They straddle the top edge of the card or panel they name. Rendered once to a texture.</li>
+      <li><b>Rivets</b>: four 5 px dots in the keycap corners, baked into the 9-slice corners (free at draw time).</li>
+      <li><b>Dot wallpaper</b>: one opaque 1024×768 texture per theme; it is also the source for dirty-rect restores.</li>
+      <li><b>Dither dim</b>: modals and Control Center sit on a 50% checker tile, never a translucent layer.</li>
+      <li><b>Sticker art</b>: covers and album art get the same 3 px ink outline as sprites and pop above their card.</li>
+    </ul>
+    <h2>Type</h2>
+    <ul>
+      <li>One rounded heavy family for everything. Ship <b>Nunito</b> (OFL) ExtraBold 800 + Black 900; this mock falls back to the system sans, so letterforms here are less round than on device.</li>
+      <li>Display heading (outlined texture): 30 px screen title, 24–28 px card / panel / modal heads.</li>
+      <li>Primary 20–22 px 800 · secondary 18 px 700 · metadata 16 px 700 (hard floor; nothing smaller, checked by the self-test below).</li>
+      <li>Rows 60–64 px, buttons 56–84 px, <code>TOPBAR_H=70</code>, <code>HINTBAR_H=62</code>.</li>
+    </ul>
+  </div>
+  </div>
+
+  <h2>Palette and contrast (computed in this page, WCAG 2.x)</h2>
+  <p>Three themes: <b>Sky</b> (light default), <b>Peach</b> (warm light) and <b>Night</b> (dark). Text pairs must reach 4.5:1 and UI / focus pairs 3:1; failing cells would be flagged red. The focus halo is not paired against <code>accent</code> on purpose: it is drawn 2 px outside the control's outline, so it is always seen against the canvas or panel (<code>ring</code> on <code>bg</code>), which is what keeps focus visible on a yellow primary button in Night.</p>
+  <div id="tokens"></div>
+  <div id="contrast"></div>
+
+  <h2>Tuned for the white Brick Pro shell</h2>
+  <ul>
+    <li><b>Sky</b> uses a tinted canvas (<code>#D6EAFF</code>), not off-white. Against white plastic an off-white screen reads as a dirty panel; a clear pale blue reads as a lit window, and pure-white keycaps on it echo the shell's own buttons.</li>
+    <li>The top and hint bars are one step deeper (<code>#B7D9FF</code>) so the screen has its own frame inside the black bezel and the white keycaps never touch the bezel edge.</li>
+    <li>Outlines are a mid blue-grey (<code>#5A77AB</code>, 4.5:1 on white), close in weight to the grey legends on the shell's D-pad and ABXY. Ink is navy <code>#16213D</code>, not black, so the UI stays softer than the bezel.</li>
+    <li>Hint-bar keycaps are white with an ink lip: they look like the physical buttons beside the screen.</li>
+  </ul>
+
+  <h2>SDL2 mapping (flat primitives + atlas only)</h2>
+  <table>
+    <tr><th>Element</th><th>In this mock</th><th>On device</th></tr>
+    <tr><td>Keycap button / card / tile / rail item</td><td>CSS border + thick bottom border + dot gradients</td><td><code>draw_9slice(atlas, SKIN_KEY | SKIN_KEY_FOCUS | SKIN_KEY_PRIMARY, dst)</code>: 9 <code>SDL_RenderCopy</code> calls from a 48×48 atlas cell (corners carry radius, lip and rivets). Centre cell is a solid colour, so it can be an <code>SDL_RenderFillRect</code>.</td></tr>
+    <tr><td>Focus halo / ring</td><td><code>outline</code> / border colour</td><td>A second 9-slice (<code>SKIN_HALO</code>, hollow centre: 8 copies) drawn before the sprite.</td></tr>
+    <tr><td>Sprites and glyphs</td><td>inline SVG <code>&lt;use&gt;</code></td><td><code>SDL_RenderCopy</code> of an atlas region at 1:1 (never scaled at run time). Drawn last so they overlap the ring.</td></tr>
+    <tr><td>Outlined headings</td><td>SVG text, two strokes</td><td>Static strings baked into the atlas at build time; dynamic ones (track title) rendered once with FreeType <code>FT_Stroker</code> into the text cache.</td></tr>
+    <tr><td>Body text</td><td>HTML text</td><td>Existing glyph path, but each string cached as a texture keyed by (string, size, colour); <code>font_draw_ellipsis()</code> clips before caching.</td></tr>
+    <tr><td>Wallpaper</td><td>two dot gradients</td><td>One opaque 1024×768 surface per theme; restoring a dirty rect is a <code>memcpy</code> of that rect.</td></tr>
+    <tr><td>Modal / Control Center dim</td><td><code>repeating-conic-gradient</code> checker</td><td>Opaque-or-skip 4×4 tile (colour-keyed, <code>SDL_BLENDMODE_NONE</code>) stamped once when the overlay opens. No alpha blending.</td></tr>
+    <tr><td>Scrub bar, slider, toggle</td><td>divs</td><td>Track = small 3-slice; fill = <code>SDL_RenderFillRect</code>; knob = atlas sprite.</td></tr>
+    <tr><td>Album art / covers</td><td>generated SVG</td><td>Decoded once to a thumbnail at display size, outline composited in, kept in an LRU.</td></tr>
+  </table>
+
+  <h2>Render budget</h2>
+  <p>Today <code>frontend/src/main.c</code> redraws the full scene every 16 ms and <code>fbdev_blit()</code> copies all 1024×768×4 = 3.1 MB to <code>/dev/fb0</code> per frame (about 190 MB/s of memcpy on an A133P, before any drawing). Pop is designed so that this can stop.</p>
+  <div class="cols">
+  <div>
+    <h3>Rules</h3>
+    <ul>
+      <li>Everything decorative is a pre-rendered atlas sprite: icons, mascots, 9-slice skins, static headings, keycaps. No per-frame procedural art (no spectra, particles, dot grids; no <code>draw_rrect</code> scanline loops for chrome).</li>
+      <li>No full-screen alpha. Overlays are an opaque panel on a 50% dither tile. Sprites use 1-bit coverage edges where possible (colour-key blit), 8-bit alpha only on their outer 1 px.</li>
+      <li>At most 3 overlapping layers at any pixel: wallpaper → skin → sprite/text.</li>
+      <li>Static by default. Allowed motion: focused-sprite bob (2 frames, 4 fps), playhead (1 Hz), clock (1/min), toggle knob (3 frames). Screen changes are cuts, not slides.</li>
+      <li>Dirty rects only: each widget reports its rect when state changes; the loop restores wallpaper for those rects, redraws intersecting widgets, and copies only those rects to <code>/dev/fb0</code>. When nothing is dirty the loop sleeps on input.</li>
+      <li>Text is shaped once and cached; a focus move never re-rasterises glyphs.</li>
+    </ul>
+    <h3>Sprite atlas estimate (per theme, only the active theme is loaded)</h3>
+    <table>
+      <tr><th>Group</th><th>Count × size</th><th>Pixels</th></tr>
+      <tr><td>Home app sprites</td><td>9 × 116²</td><td>121 k</td></tr>
+      <tr><td>Action / rail-selected / CC sprites</td><td>30 × 84²</td><td>212 k</td></tr>
+      <tr><td>Rail resting / row sprites</td><td>14 × 68²</td><td>65 k</td></tr>
+      <tr><td>Mascot + modal art</td><td>2 × 240², 3 × 150²</td><td>183 k</td></tr>
+      <tr><td>Bob frame (focus variants are an offset, not a new sprite)</td><td>0</td><td>0</td></tr>
+      <tr><td>9-slice skins, halos, pills, tracks, knobs, keycaps</td><td>≈ 24 × 48²</td><td>55 k</td></tr>
+      <tr><td>Glyphs (transport, status) in 3 inks</td><td>16 × 3 × 32²</td><td>49 k</td></tr>
+      <tr><td>Static outlined headings</td><td>≈ 20 strings</td><td>110 k</td></tr>
+      <tr><td><b>Total</b></td><td></td><td><b>≈ 0.80 M px</b></td></tr>
+    </table>
+    <p>That fits one <b>1024×1024 atlas: 4.0 MB as ARGB8888</b> (2.0 MB as ARGB4444; the flat palette survives 4-bit channels). Add the wallpaper (3.0 MB XRGB, or 0 if replaced by a solid fill + one 192×192 tile) and a 1024×512 LRU text cache (2.0 MB). Total ≈ 9 MB of the device's RAM, about 0.3 MB zstd on disk per theme.</p>
+  </div>
+  <div>
+    <h3>Per-screen animated / dirty regions</h3>
+    <table>
+      <tr><th>Screen</th><th>Idle</th><th>On focus move</th><th>Worst steady state</th></tr>
+      <tr><td>Home</td><td>focused sprite bob 132×160 (2.7%) at 4 fps; clock 1/min</td><td>two tiles ≈ 340×130 each (11%)</td><td>bob + Now Playing bar 250×8 at 1 Hz</td></tr>
+      <tr><td>Now Playing</td><td>scrub strip 572×30 (2.2%) at 1 Hz; time text 2 × 60×22</td><td>two buttons ≈ 110×100 (2.8%)</td><td>3% of screen at 1 Hz</td></tr>
+      <tr><td>Music Library</td><td>none (0 px)</td><td>two rows 912×76 (17.6%); scrolling redraws the 912×486 list (56%) once per step, no smooth scroll</td><td>held D-pad: 56% at key-repeat rate (≤ 12 Hz)</td></tr>
+      <tr><td>Video Controls</td><td>preview 656×369 (31%) at video fps, written by libmpv SW render; scrub 656×30 at 1 Hz</td><td>two buttons (3%)</td><td>31% at 24–30 fps; chrome is never redrawn for a video frame</td></tr>
+      <tr><td>Games</td><td>focused cover bob 180×190 (4.3%) at 4 fps</td><td>two cards 240×270 (16%)</td><td>4.3% at 4 fps</td></tr>
+      <tr><td>Settings</td><td>none</td><td>two rows 668×64 (11%); category change redraws the right pane 668×460 (39%) once</td><td>slider drag: one row at key-repeat</td></tr>
+      <tr><td>Control Center</td><td>none; dither + panel stamped once on open (full frame, once)</td><td>two tiles or sliders (≤ 12%)</td><td>slider row 752×64 (6%) at key-repeat</td></tr>
+      <tr><td>Empty state</td><td>mascot bob 240×250 (7.6%) at 2 fps</td><td>two buttons (4%)</td><td>7.6% at 2 fps</td></tr>
+      <tr><td>Confirm modal</td><td>none</td><td>two buttons (4%)</td><td>0</td></tr>
+    </table>
+    <p>Reference: a full-frame redraw is 786 k px. Every steady state above is under a third of that, and all but Video are under 8%.</p>
+  </div>
+  </div>
+  <p class="selfcheck"></p>
+</div>
+
+<div class="bar">
+  <b>THEME</b>
+  <button data-t="sky">Sky</button><button data-t="peach">Peach</button><button data-t="night">Night</button>
+  <b>SIZE</b>
+  <button data-z="1">1024 px</button><button data-z="0.4">40%</button><button data-z="0.3">Physical ≈ 3.95"</button>
+  <b>DEVICE</b><button id="devbtn">White Brick Pro shell</button>
+  <b>SCREENS</b><span id="jump" style="display:contents"></span>
+</div>
+<svg width="0" height="0" style="position:absolute"><defs id="defs"></defs></svg>
+<div id="screens"></div>
+
+<script>
+/* ============================ sprite atlas (original art) ============================
+   96x96 grid, one ink outline (5 px, round joins), flat fills, no gradients, no alpha.            */
+const C={yel:'#FFCE2E',yelD:'#F0A400',red:'#FF5A4E',redD:'#D8372C',blue:'#3D8BFF',blueD:'#1F63D9',sky:'#BFE6FF',mint:'#3ED8B4',mintD:'#1BA68A',
+  pink:'#FF78B4',pinkD:'#E04C90',vio:'#9B7BFF',vioD:'#7350E0',org:'#FF9A3D',orgD:'#E0701A',wht:'#FFFFFF',gry:'#DCE4F2',gryD:'#A9B7D2',grn:'#5FD068',grnD:'#2EA64A',crm:'#FFF3C4'};
+const K='var(--sk)';
+const G=(inner,rot=0)=>`<g stroke="${K}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"${rot?` transform="rotate(${rot} 48 48)"`:''}>${inner}</g>`;
+const ln=(d,c,w=7,o=10)=>`<path d="${d}" fill="none" stroke="${K}" stroke-width="${w+o}"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+const pl=(d,c,w=6)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+const p=(d,f,x='')=>`<path d="${d}" fill="${f}" ${x}/>`;
+const r=(x,y,w,h,rx,f,x2='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${f}" ${x2}/>`;
+const c=(cx,cy,rr,f,x='')=>`<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${f}" ${x}/>`;
+const e=(cx,cy,rx,ry,f,x='')=>`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${f}" ${x}/>`;
+const NS='stroke="none"', S3='stroke-width="3.5"';
+const spark=(x,y,s=1)=>p(`M${x} ${y-11*s} L${x+3*s} ${y-3*s} L${x+11*s} ${y} L${x+3*s} ${y+3*s} L${x} ${y+11*s} L${x-3*s} ${y+3*s} L${x-11*s} ${y} L${x-3*s} ${y-3*s}Z`,C.yel,S3);
+function gear(cx,cy,ro,ri,n){let d='';for(let i=0;i<n;i++){const a=i/n*2*Math.PI,s=Math.PI/n;
+  [[ri,a-s*.5],[ro,a-s*.28],[ro,a+s*.28],[ri,a+s*.5]].forEach(([q,t],j)=>{d+=(i+j?'L':'M')+(cx+q*Math.cos(t)).toFixed(1)+' '+(cy+q*Math.sin(t)).toFixed(1)});}return d+'Z';}
+function star(cx,cy,ro,ri){let d='';for(let i=0;i<10;i++){const q=i%2?ri:ro,t=-Math.PI/2+i*Math.PI/5;d+=(i?'L':'M')+(cx+q*Math.cos(t)).toFixed(1)+' '+(cy+q*Math.sin(t)).toFixed(1)}return d+'Z';}
+const PIP=e(36,87,10,5,C.yelD)+e(60,87,10,5,C.yelD)+c(11,56,7,C.yel)+c(85,56,7,C.yel)+r(16,28,64,58,24,C.yel)+
+    pl('M48 28 V19',K,5)+p('M48 19 C40 5 26 8 25 9 C26 21 40 23 48 19Z',C.grn)+p('M48 19 C56 7 70 10 71 11 C69 23 56 23 48 19Z',C.grnD)+
+  e(37,52,4.5,6.5,K,NS)+e(59,52,4.5,6.5,K,NS)+c(38.6,49.5,1.7,'#fff',NS)+c(60.6,49.5,1.7,'#fff',NS)+
+  c(27,63,5,'#FF9DB5',NS)+c(69,63,5,'#FF9DB5',NS)+`<path d="M42 62 q6 7 12 0" fill="none" stroke-width="4"/>`;
+const SPK='M12 38 H28 L50 20 V76 L28 58 H12Z';
+const SPR={
+ music:G(ln('M20 58 V44 a28 28 0 0 1 56 0 V58',C.pink,8)+r(8,50,25,37,11,C.pink)+r(63,50,25,37,11,C.pink)+r(8,50,10,37,5,C.pinkD,NS)+r(78,50,10,37,5,C.pinkD,NS)+
+   `<rect x="8" y="50" width="25" height="37" rx="11" fill="none"/><rect x="63" y="50" width="25" height="37" rx="11" fill="none"/>`+spark(84,16,.9),-8),
+ video:G(c(30,38,12,C.crm)+c(66,38,12,C.crm)+c(48,29,13,C.yel)+c(39,43,10,C.yel)+c(58,43,10,C.crm)+p('M19 44 H77 L68 89 H28Z',C.wht)+
+   p('M31 44 H44 L42 89 H35Z',C.red,NS)+p('M52 44 H65 L61 89 H54Z',C.red,NS)+p('M19 44 H77 L68 89 H28Z','none'),6),
+ games:G(p('M24 28 H72 a18 18 0 0 1 18 18 V66 a11 11 0 0 1 -21 4 L65 60 H31 L27 70 a11 11 0 0 1 -21 -4 V46 a18 18 0 0 1 18 -18Z',C.blue)+
+   p('M27 36 h8 v6 h6 v8 h-6 v6 h-8 v-6 h-6 v-8 h6Z',C.wht,S3)+c(61,40,5.5,C.yel,S3)+c(73,49,5.5,C.red,S3)+pl('M30 22 H42',K,5),-9),
+ reader:G(r(16,12,60,76,10,C.grnD)+r(24,73,52,10,3,C.wht,S3)+r(16,12,60,62,10,C.grn)+pl('M30 14 V73',K,5)+p('M54 12 V40 L61 33 L68 40 V12',C.red)+r(38,50,30,9,4.5,C.wht,NS),-7),
+ photos:G(r(9,15,78,66,13,C.vio)+r(19,25,58,46,6,C.sky,S3)+c(62,39,7,C.yel,S3)+p('M19 71 L37 46 L50 62 L59 53 L77 71Z',C.grn,S3),7),
+ files:G(p('M10 28 a8 8 0 0 1 8 -8 H36 l9 10 H78 a8 8 0 0 1 8 8 V74 a8 8 0 0 1 -8 8 H18 a8 8 0 0 1 -8 -8Z',C.yelD)+
+   `<g transform="rotate(-7 46 44)">${r(24,26,42,34,5,C.wht)}${pl('M32 36 H56',C.gryD,4)}</g>`+r(10,42,76,40,9,C.yel),-5),
+ search:G(ln('M60 60 L80 80',C.org,9)+c(40,40,25,C.sky)+`<circle cx="40" cy="40" r="25" fill="none" stroke="${K}" stroke-width="15"/><circle cx="40" cy="40" r="25" fill="none" stroke="${C.mint}" stroke-width="6"/>`+pl('M27 38 a14 14 0 0 1 11 -11','#fff',5)),
+ recent:G(r(40,6,16,14,4,C.vioD)+c(48,54,34,C.vio)+c(48,54,23,C.wht,S3)+`<path d="M48 40 V54 L58 60" fill="none"/>`,6),
+ settings:G(p(gear(48,48,40,29,8),C.gryD)+c(48,48,12,C.wht)),
+ net:G(ln('M14 42 a48 48 0 0 1 68 0',C.blue,7)+ln('M27 56 a30 30 0 0 1 42 0',C.blue,7)+c(48,74,8,C.blue)),
+ display:G(ln('M48 8 V14 M48 82 V88 M8 48 H14 M82 48 H88 M20 20 L24 24 M72 72 L76 76 M76 20 L72 24 M24 72 L20 76',C.yel,6)+c(48,48,21,C.yel)+pl('M38 42 a12 12 0 0 1 8 -6','#fff',4)),
+ audio:G(ln('M62 36 a16 16 0 0 1 0 24',C.pink,6)+ln('M72 26 a30 30 0 0 1 0 44',C.pink,6)+p(SPK,C.pink)),
+ power:G(r(78,40,10,18,4,C.gryD)+r(8,29,70,40,11,C.wht)+r(16,37,36,24,5,C.grn,NS)),
+ controls:G(p('M36 12 H60 V36 H84 V60 H60 V84 H36 V60 H12 V36 H36Z',C.gry)+c(48,48,9,C.red,S3)),
+ privacy:G(p('M48 9 L80 21 V46 C80 66 66 80 48 88 C30 80 16 66 16 46 V21Z',C.mint)+ln('M34 48 L44 58 L62 38','#fff',6,7)),
+ storage:G(p('M26 10 H58 L76 28 V80 a6 6 0 0 1 -6 6 H26 a6 6 0 0 1 -6 -6 V16 a6 6 0 0 1 6 -6Z',C.blue)+r(29,17,6,14,2,C.yel,S3)+r(40,17,6,14,2,C.yel,S3)+r(51,21,6,10,2,C.yel,S3)+r(29,50,38,24,5,C.wht,S3),6),
+ updates:G(c(48,48,37,C.grn)+ln('M48 66 V32 M34 45 L48 31 L62 45','#fff',7,7)),
+ bt:G(r(19,7,58,82,29,C.blue)+ln('M36 35 L59 59 L48 71 V25 L59 37 L36 61','#fff',5,6)),
+ mute:G(p(SPK,C.gry)+ln('M64 38 L84 58 M84 38 L64 58',C.red,6,8)),
+ dnd:G(p('M56 10 A38 38 0 1 0 86 60 A30 30 0 0 1 56 10Z',C.yel)+spark(74,24,.8),-6),
+ shot:G(r(32,17,30,18,6,C.gryD)+r(8,28,80,53,13,C.wht)+c(48,55,17,C.blue)+c(48,55,8,C.sky,S3)+c(74,40,4,C.red,S3)),
+ lock:G(ln('M30 46 V34 a18 18 0 0 1 36 0 V46',C.gry,7)+r(16,42,64,46,13,C.yel)+c(48,62,6,K,NS)+pl('M48 62 V74',K,6)),
+ plane:G(p('M8 44 L88 10 L64 86 L46 58Z',C.wht)+p('M46 58 L45 82 L57 72Z',C.gry)+pl('M46 58 L88 10',K,5)),
+ queue:G(r(10,14,76,20,10,C.pink)+r(10,39,76,20,10,C.yel)+r(10,64,76,20,10,C.mint)),
+ lyrics:G(p('M12 22 a10 10 0 0 1 10 -10 H74 a10 10 0 0 1 10 10 V56 a10 10 0 0 1 -10 10 H46 L29 83 V66 H22 a10 10 0 0 1 -10 -10Z',C.wht)+pl('M27 31 H69 M27 47 H55',C.vio,7),-4),
+ subs:G(r(8,21,80,54,13,C.vio)+pl('M22 42 H44 M54 42 H74 M22 57 H36 M46 57 H74','#fff',7)),
+ speed:G(p('M56 7 L20 54 H44 L37 89 L77 40 H52Z',C.yel),4),
+ full:G(r(8,17,80,62,13,C.blue)+pl('M24 46 V33 H37 M72 50 V63 H59 M59 33 H72 V46 M37 63 H24 V50','#fff',6)),
+ note:G(ln('M38 72 V25 L77 17 V64',C.pink,6)+c(27,72,12,C.pink)+c(66,64,12,C.pink),-4),
+ star:G(p(star(48,50,40,18),C.yel)),
+ heart:G(p('M48 84 C20 64 9 48 9 35 a19 19 0 0 1 39 -6 a19 19 0 0 1 39 6 C87 48 76 64 48 84Z',C.red)+pl('M24 30 a8 8 0 0 1 8 -6','#fff',5)),
+ trash:G(r(37,8,22,16,5,C.gryD)+p('M22 31 H74 L69 82 a7 7 0 0 1 -7 6 H34 a7 7 0 0 1 -7 -6Z',C.red)+pl('M39 44 L40 76 M57 44 L56 76 M48 44 V76','#fff',5)+r(13,19,70,14,7,C.redD),5),
+ refresh:G(ln('M72 50 a24 24 0 1 1 -9 -19',C.mint,8)+p('M58 12 L80 16 L72 38Z',C.mint)),
+ moon:G(p('M56 10 A38 38 0 1 0 86 60 A30 30 0 0 1 56 10Z',C.vio)+pl('M62 22 H78 L62 40 H78',K,5),-6),
+ off:G(c(48,50,36,C.red)+ln('M48 24 V48','#fff',7,7)+`<path d="M34 36 a20 20 0 1 0 28 0" fill="none" stroke="${K}" stroke-width="14"/><path d="M34 36 a20 20 0 1 0 28 0" fill="none" stroke="#fff" stroke-width="7"/>`),
+ pip:G(PIP),
+ pipbox:G(`<g transform="translate(17 -4) scale(.65)">${PIP}</g>`+p('M12 52 L2 38 H32 L38 52Z',C.orgD)+p('M84 52 L94 38 H64 L58 52Z',C.orgD)+r(12,52,72,38,7,C.org)+r(42,52,12,15,2,C.crm,S3)+spark(84,18,.8)+spark(10,22,.55)),
+};
+document.getElementById('defs').innerHTML=Object.entries(SPR).map(([k,v])=>`<g id="s-${k}">${v}</g>`).join('');
+/* monochrome 24-grid glyphs (currentColor) */
+const GL={play:'M7 4 L20 12 L7 20Z',pause:'M6 4 H10 V20 H6Z M14 4 H18 V20 H14Z',prev:'M5 4 V20 M20 4 L9 12 L20 20Z',next:'M19 4 V20 M4 4 L15 12 L4 20Z',
+ rew:'M12 5 L3 12 L12 19Z M22 5 L13 12 L22 19Z',ffw:'M12 5 L21 12 L12 19Z M2 5 L11 12 L2 19Z',chev:'M9 4 L17 12 L9 20',check:'M4 12 L10 18 L20 6',
+ l:'M15 4 L7 12 L15 20Z',rr:'M9 4 L17 12 L9 20Z',u:'M4 15 L12 7 L20 15Z',d:'M4 9 L12 17 L20 9Z'};
+const GLS={shuffle:'M3 7 H7 L15 17 H21 M18 14 L21 17 L18 20 M3 17 H7 L9 14.5 M13 9.5 L15 7 H21 M18 4 L21 7 L18 10',repeat:'M5 13 V9 a2 2 0 0 1 2 -2 H19 M16 4 L19 7 L16 10 M19 11 V15 a2 2 0 0 1 -2 2 H5 M8 14 L5 17 L8 20',
+ wifi:'M3 9 a13 13 0 0 1 18 0 M6.5 13 a8 8 0 0 1 11 0 M12 18 h.01',chev:'M9 5 L16 12 L9 19'};
+const gl=(n,x,y,s,st='')=>GLS[n]?`<svg class="gl a" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;fill:none;stroke-width:2.6;${st}" viewBox="0 0 24 24"><path d="${GLS[n]}"/></svg>`
+  :`<svg class="gl a" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;${st}" viewBox="0 0 24 24"><path d="${GL[n]}"/></svg>`;
+const BAT=`<svg viewBox="0 0 30 24" style="width:32px" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><rect x="2" y="5" width="23" height="14" rx="4"/><path d="M28 10 v4" stroke-linecap="round"/><rect x="5.5" y="8.5" width="13" height="7" rx="1.5" fill="currentColor" stroke="none"/></svg>`;
+
+/* ============================ helpers ============================ */
+const FONT=getComputedStyle(document.documentElement).getPropertyValue('--ui');
+const cv=document.createElement('canvas').getContext('2d');
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const hw=(t,s)=>{cv.font=`900 ${s}px ${FONT}`;return Math.ceil(cv.measureText(t).width+t.length*.6)};
+/* outlined display heading; o.c = centre on x */
+function hd(t,s,x,y,o={}){const sw=Math.round(s*.3),lip=Math.max(2,Math.round(s*.1)),w=hw(t,s)+sw*2,h=Math.round(s*1.3)+sw+lip,by=Math.round(s*.98)+sw/2;
+  const lx=o.c?Math.round(x-w/2):x-sw, tx=`x="${sw}" y="${by}"`, T=esc(t);
+  return `<svg class="a hd" style="left:${lx}px;top:${y-sw/2}px" width="${w}" height="${h}" font-size="${s}"><text ${tx} dy="${lip}" class="h1" stroke-width="${sw}">${T}</text><text ${tx} class="h1" stroke-width="${sw}">${T}</text><text ${tx} class="h2">${T}</text></svg>`;}
+const B=(x,y,w,h,cls,inner='',st='')=>`<div class="a ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${st}">${inner}</div>`;
+const T=(x,y,txt,cls,w=0,st='')=>`<div class="t ${cls}${w?' el':''}" style="left:${x}px;top:${y}px;${w?`width:${w}px;`:''}${st}">${txt}</div>`;
+const sp=(n,x,y,s,cls='')=>`<svg class="sp ${cls}" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px" viewBox="0 0 96 96"><use href="#s-${n}"/></svg>`;
+/* flat generated cover / album art (stand-in for decoded thumbnails) */
+const AP=[['#FF78B4','#FFCE2E','#7350E0'],['#3D8BFF','#FFFFFF','#FF5A4E'],['#3ED8B4','#16213D','#FFCE2E'],['#9B7BFF','#FF9A3D','#FFF3C4'],['#FF9A3D','#D8372C','#FFF3C4'],['#16213D','#3ED8B4','#FF78B4'],['#FFCE2E','#1F63D9','#FFFFFF'],['#5FD068','#FFF3C4','#1F63D9'],['#D8372C','#FFCE2E','#16213D'],['#BFE6FF','#FF78B4','#7350E0']];
+function art(i,x,y,w,h,st=''){const [a,b,d]=AP[i%AP.length],H=Math.round(100*h/w);let s=`<rect width="100" height="${H}" fill="${a}"/>`;
+  s+=[`<circle cx="50" cy="${H*.62}" r="30" fill="${b}"/><rect y="${H*.72}" width="100" height="${H*.3}" fill="${d}"/>`,
+      `<path d="M0 ${H} L60 0 H100 V${H*.35} L45 ${H}Z" fill="${b}"/><circle cx="26" cy="${H*.27}" r="13" fill="${d}"/>`,
+      `<path d="M-5 ${H} L30 ${H*.42} L52 ${H*.7} L70 ${H*.5} L105 ${H}Z" fill="${b}"/><circle cx="72" cy="${H*.24}" r="11" fill="${d}"/>`,
+      `<circle cx="50" cy="${H*.5}" r="36" fill="${b}"/><circle cx="50" cy="${H*.5}" r="22" fill="${d}"/><circle cx="50" cy="${H*.5}" r="8" fill="${a}"/>`,
+      `<rect x="14" y="${H*.2}" width="72" height="${H*.16}" rx="6" fill="${b}"/><rect x="14" y="${H*.44}" width="50" height="${H*.16}" rx="6" fill="${d}"/><rect x="14" y="${H*.68}" width="62" height="${H*.16}" rx="6" fill="${b}"/>`][i%5];
+  return `<svg class="art" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${st}" viewBox="0 0 100 ${H}" preserveAspectRatio="none">${s}</svg>`;}
+
+const topb=(title,spr,crumb='')=>B(0,0,1024,70,'top')+sp(spr,20,-4,94)+hd(title,30,126,15)+(crumb?T(126+hw(title,30)+22,25,crumb,'t18 mu',520-hw(title,30)):'')+
+  `<div class="stat"><svg class="gl" viewBox="0 0 24 24" style="fill:none;stroke-width:2.8"><path d="${GLS.wifi}"/></svg>${BAT}<span class="s18 num">86%</span><span class="num">9:41</span></div>`;
+const KG={LR:`<svg class="gl" viewBox="0 0 24 24"><path d="M10 5 L2 12 L10 19Z M14 5 L22 12 L14 19Z"/></svg>`,UD:`<svg class="gl" viewBox="0 0 24 24"><path d="M5 10 L12 2 L19 10Z M5 14 L12 22 L19 14Z"/></svg>`};
+const hint=(items,meta='')=>`<div class="a hint">${items.map(([k,l])=>`<span><i class="kc${k.length>1?' w':''}" style="font-style:normal">${KG[k]||k}</i>${l}</span>`).join('')}<span class="meta">${meta}</span></div>`;
+/* wide keycap button with a pop-out sprite on the left. cls: pri | fb | fc */
+const btn=(x,y,w,h,spr,ss,label,fc,cls='',sub='')=>{const lx=Math.round(ss*.91)+10;
+  return B(x,y,w,h,'k '+cls)+T(x+lx,y+(sub?Math.round(h/2-29):Math.round((h-5)/2-13)),label,(h>=80?'t24 ':h>=60?'t22 ':'t20 ')+(/pri/.test(cls)?'onfg':fc),w-lx-14)+
+   (sub?T(x+lx,y+Math.round(h/2+1),sub,'t16 mu',w-lx-14):'')+sp(spr,x-Math.round(ss*.09),y+Math.round((h-5-ss)/2)-Math.round(ss*.06),ss,/f[bc]/.test(cls)?'pop':'');};
+
+/* ============================ screens ============================ */
+const S={};
+const homeBody=(foc=true)=>topb('Home','pip','Friday 5 December')+
+  /* Continue card: the cover sticker pops above the card; heading straddles the top edge */
+  B(32,128,558,146,'k '+(foc?'fc':''))+art(2,58,100,116,152,'transform:rotate(-5deg)'+(foc?' translateY(-6px)':''))+sp('games',136,198,64)+
+  hd('Continue',24,400,100,{c:1})+
+  T(204,152,'GAME · GBA','t16 f-games')+T(204,174,'Nova Drift','t26',360)+T(204,210,'World 3-2 · saved 12 min ago','t18 mu',360)+
+  B(204,242,260,10,'trk',B(-3,-3,170,10,'fill'),'border-width:3px;height:14px')+T(478,236,'64%','t18 mu num')+
+  /* Now Playing card */
+  B(610,128,382,146,'k')+sp('music',592,92,112)+hd('Now playing',24,838,100,{c:1})+
+  T(712,154,'Paper Planes','t22',262)+T(712,184,'Low Tide Club','t18 mu',262)+
+  B(712,222,262,14,'trk',B(-3,-3,104,14,'fill'))+T(712,242,'1:27','t16 mu num')+T(934,242,'3:48','t16 mu num')+T(790,242,'Paused','t16 f-music')+
+  /* app grid 3x2 */
+  [['music','Music','1,284 songs'],['video','Video','46 videos'],['games','Games','212 games'],['reader','Reader','38 books'],['photos','Photos','920 photos'],['files','Files','SD 1 · 41 GB free']]
+   .map(([s,l,m],i)=>btn(32+(i%3)*326,326+Math.floor(i/3)*118,308,84,s,116,l,'f-'+s,'',m)).join('')+
+  /* utility row */
+  [['recent','Recent'],['search','Search'],['settings','Settings']].map(([s,l],i)=>btn(32+i*326,584,308,64,s,84,l,'f-sys')).join('');
+S.home=()=>homeBody()+hint([['A','Resume'],['Y','Recent'],['X','Search'],['MENU','Control Center']],'');
+
+S.music=()=>topb('Now Playing','music','Music · Queue 4 of 12')+
+  B(40,134,340,340,'k')+art(0,57,148,306,301)+sp('note',300,378,128)+
+  B(40,512,340,64,'k')+art(3,54,522,40,40,'border-width:2px')+T(108,519,'Up next','t16 mu')+T(108,538,'Glass Garden — Mira Vale','t18',256)+
+  T(424,140,'FROM · SOFT LAUNCH (2025)','t16 f-music')+hd('Paper Planes',30,424,168)+T(424,218,'Low Tide Club','t22')+
+  B(424,284,568,16,'trk',B(-3,-3,222,16,'fill'))+B(628,276,32,34,'knob')+T(424,314,'1:27','t18 mu num')+T(948,314,'3:48','t18 mu num')+
+  B(458,378,72,68,'k nor')+gl('shuffle',478,394,32,'color:var(--accent_ink)')+B(482,450,24,5,'lbar')+
+  B(546,378,72,68,'k nor')+gl('prev',566,394,32)+
+  B(640,368,136,88,'k pri fb')+gl('pause',686,388,44,'color:var(--accent_fg)')+
+  B(798,378,72,68,'k nor')+gl('next',818,394,32)+
+  B(886,378,72,68,'k nor')+gl('repeat',906,394,32,'color:var(--muted)')+
+  btn(424,512,178,64,'queue',84,'Queue','f-music')+btn(619,512,178,64,'lyrics',84,'Lyrics','f-photos')+btn(814,512,178,64,'moon',84,'Sleep','f-sys')+
+  T(424,622,'FLAC · 44.1 kHz · 16-bit · Speaker','t16 mu')+
+  hint([['A','Pause'],['LR','Seek'],['L1','Prev'],['R1','Next'],['Y','Queue'],['B','Back']],'');
+
+const SONGS=[['Lanterns','Hollow Coast','3:02',4],['Late Bus Home','Mira Vale','4:11',1],['Lemonade Sky','Low Tide Club','3:27',0],['Little Giants','The Paper Kites Club','2:58',6],['Low Battery Love Song (Extended Night Mix)','Okay Kaya & the Long Titles','5:40',5],['Lucky Number','Juno Park','3:15',7],['Lullaby for Robots','Mira Vale','4:02',3],['Lunar New Year','Hollow Coast','3:44',9]];
+S.library=()=>topb('Music','music','Songs · 1,284')+
+  ['Songs','Albums','Artists','Playlists'].map((l,i)=>B(128+i*130,84,120,48,'k pill '+(i?'':'on'))+T(128+i*130,95,l,'t20 ctr '+(i?'mu':'onfg'),120,'text-align:center')).join('')+
+  T(700,97,'Sort: Title','t18 mu rt',236)+
+  B(32,148,912,494,'k')+SONGS.map(([t,a2,d,ai],i)=>{const y=151+i*60,f=i===2;
+    return (i?B(46,y-1,884,2,'rule'):'')+(f?B(32,y-3,912,66,'k nor fc','','border-width:3px;border-radius:14px'):'')+
+      (f?'':art(ai,48,y+8,44,44,'border-width:2px;border-radius:7px'))+T(108,y+6,t,'t21',640)+T(108,y+32,a2,'t16 mu',640)+T(840,y+19,d,'t18 mu num rt',84)+(f?sp('note',14,y-12,84,'pop'):'');}).join('')+
+  /* A-Z letter-jump rail (R2/L2 jumps a letter) */
+  B(956,84,36,612,'k nor well','','border-width:3px;border-radius:18px')+
+  '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l,i)=>(l==='L'?B(959,90+i*22,30,22,'a','','background:var(--accent);border:2px solid var(--accent_line);border-radius:8px'):'')+
+    T(956,90+i*22,l,'t16 ctr '+(l==='L'?'':'mu'),36,'text-align:center;line-height:22px;font-weight:800'+(l==='L'?';color:var(--accent_fg)':''))).join('')+
+  T(32,660,'Row 131 of 1,284','t16 mu')+
+  hint([['A','Play'],['Y','Options'],['L2','A–Z'],['R2','A–Z'],['L1','Tab'],['R1','Tab'],['B','Back']],'');
+
+const SCENE=`<svg class="a" style="left:0;top:0;width:100%;height:100%" viewBox="0 0 160 90" preserveAspectRatio="none"><rect width="160" height="90" fill="#7CC8FF"/><rect y="52" width="160" height="38" fill="#2F7FE0"/><circle cx="118" cy="26" r="13" fill="#FFE27A"/>
+  <path d="M0 58 Q20 50 40 58 T80 58 T120 58 T160 58 V90 H0Z" fill="#1F63D9"/><path d="M0 70 Q20 62 40 70 T80 70 T120 70 T160 70 V90 H0Z" fill="#17479E"/>
+  <path d="M58 56 L74 22 L74 56Z" fill="#fff"/><path d="M77 56 L77 30 L94 56Z" fill="#FF78B4"/><path d="M52 58 H100 L92 68 H60Z" fill="#16213D"/><ellipse cx="30" cy="20" rx="14" ry="5" fill="#fff"/><ellipse cx="40" cy="24" rx="12" ry="4" fill="#fff"/></svg>`;
+S.video=()=>topb('Video','video','Tide Diaries · S01 E03')+
+  B(32,96,662,375,'a','<div class="a" style="inset:0;border-radius:9px;overflow:hidden">'+SCENE+'</div>','border:3px solid var(--sk);border-radius:12px;background:#000')+
+  T(46,436,'16:9 · 656 × 369','t16','','color:#fff;background:#16213D;padding:1px 8px;border-radius:8px')+
+  B(32,492,662,16,'trk',B(-3,-3,300,16,'fill'))+B(314,484,32,34,'knob')+T(32,520,'18:42','t18 mu num')+T(642,520,'41:07','t18 mu num')+
+  [['prev',0],['rew',1],['pause',2],['ffw',3],['next',4]].map(([g,i])=>i===2?B(310,562,106,80,'k nor')+gl(g,343,580,40):B([126,214,0,438,526][i],568,72,68,'k nor')+gl(g,[126,214,0,438,526][i]+20,584,32)).join('')+
+  T(728,98,'Tide Diaries','t24',264)+T(728,130,'S01 · E03 — The Long Swim','t18 mu',264)+T(728,156,'1080p · EN subtitles · Stereo','t16 mu',264)+
+  btn(728,212,264,72,'full',96,'Fullscreen','','pri fb')+
+  btn(728,318,264,60,'subs',90,'Subtitles','f-photos','','English')+btn(728,410,264,60,'audio',90,'Audio','f-music','','Stereo · EN')+btn(728,502,264,60,'speed',90,'Speed','f-files','','1.0×')+
+  B(728,594,264,64,'k nor well')+art(7,740,604,64,36,'border-width:2px;border-radius:6px')+T(816,601,'Up next','t16 mu')+T(816,620,'E04 — Night Ferry','t18',166)+
+  hint([['A','Fullscreen'],['X','Fullscreen'],['LR','Seek'],['L1','Prev'],['R1','Next'],['B','Back']],'');
+
+const GAMES=[['Nova Drift','GBA','2 h 14 m',2,1],['Moss & Ember','SNES','9 h 40 m',7,0],['Pixel Harbor','PS1','31 m',1,0],['Skyline Rally 64','N64','4 h 05 m',4,1],['Tiny Titans Tactics','GBA','12 h 22 m',3,0],['Lumen Quest','SNES','new',5,0],['Robo Garden','GBC','1 h 03 m',6,0],['Deep Blue Dive: Director’s Cut','PS1','6 h 51 m',9,0]];
+const gamesBody=(fi=1)=>topb('Games','games','All systems · 212')+
+  ['All','Favorites','GBA','SNES','PS1','Arcade'].map((l,i)=>{const w=[84,140,92,100,88,118][i],x=[128,222,372,474,584,682][i];return B(x,84,w,48,'k pill '+(i?'':'on'))+T(x,95,l,'t20 '+(i?'mu':'onfg'),w,'text-align:center')}).join('')+
+  T(810,97,'Sort: Recent','t18 mu',182,'text-align:right')+
+  GAMES.map(([t,sys,tm,ai,fav],i)=>{const x=32+(i%4)*246,y=178+Math.floor(i/4)*262,f=i===fi,port=i%3!==1,aw=port?118:150,ah=port?154:150;
+    return B(x,y,222,236,'k '+(f?'fc':''))+art(ai,x+(222-aw)/2,y-16+(port?0:4),aw,ah,f?'transform:translateY(-12px) rotate(-4deg) scale(1.1)':(i%2?'transform:rotate(1.5deg)':'transform:rotate(-1.5deg)'))+
+      T(x+14,y+152,t,'t20',194,'text-align:center')+`<div class="a" style="left:${x}px;top:${y+185}px;width:222px;display:flex;justify-content:center;align-items:center;gap:8px"><span class="chip" style="position:static">${sys}</span><span class="mu" style="font-size:16px;font-weight:700">${tm}</span></div>`+
+      (fav?sp('star',x+166,y-26,62,f?'pop':''):'')+(f&&!fav?sp('heart',x+166,y-30,60,'pop'):'');}).join('');
+S.games=()=>gamesBody()+hint([['A','Play'],['Y','Options'],['X','Favorite'],['L1','System'],['R1','System'],['B','Back']],'');
+
+const CATS=[['net','Network'],['display','Display'],['audio','Audio'],['power','Power & Sleep'],['controls','Controls'],['games','Gaming'],['privacy','Privacy & History'],['storage','Storage'],['updates','Updates & System']];
+S.settings=()=>topb('Settings','settings','Display')+
+  CATS.map(([s,l],i)=>{const y=96+i*66,on=i===1;return B(40,y,284,60,'k nor '+(on?'sel':''),'','border-radius:15px')+(on?B(43,y+12,5,31,'lbar'):'')+
+    T(112,y+14,l,'t20 '+(on?'':'mu'),204)+(on?'':sp(s,22,y-4,60));}).join('')+sp(CATS[1][0],8,96+66-13,80)+
+  hd('Display',24,356,92)+
+  B(348,134,644,456,'k')+
+  [['Theme','seg'],['Brightness','sl'],['Auto-dim on battery','on'],['Sleep after','5 minutes'],['Text size','Standard'],['Reduce motion','off'],['Clock','24-hour']].map(([l,v],i)=>{const y=137+i*64,f=i===0;
+    return (i?B(362,y-1,616,2,'rule'):'')+(f?B(348,y-3,644,70,'k nor fc','','border-width:3px;border-radius:14px'):'')+T(372,y+19,l,'t21',280)+
+     (v==='seg'?['sky','peach','night'].map((t,j)=>`<div class="a k pill ${''}" data-t="${t}" data-seg style="left:${636+j*114}px;top:${y+10}px;width:106px;height:44px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800">${t[0].toUpperCase()+t.slice(1)}</div>`).join('')
+     :v==='sl'?B(660,y+24,250,16,'trk',B(-3,-3,170,16,'fill'))+B(814,y+15,32,34,'knob')+T(922,y+20,'70%','t18 num',50,'text-align:right')
+     :v==='on'||v==='off'?B(908,y+13,66,38,'tog '+(v==='on'?'on':''),'<i></i>')+T(826,y+20,v==='on'?'On':'Off','t18 mu',70,'text-align:right')
+     :T(660,y+20,v,'t18 mu',280,'text-align:right')+gl('chev',948,y+20,24,'color:var(--muted);fill:none;stroke-width:3'));}).join('')+
+  T(356,606,'Themes swap the sprite atlas and wallpaper once; nothing is recoloured per frame.','t16 mu wrap',630)+
+  hint([['A','Change'],['LR','Adjust'],['L1','Category'],['R1','Category'],['B','Back']],'');
+
+S.cc=()=>homeBody(false)+B(0,0,1024,706,'dither')+
+  B(112,58,800,620,'panel')+hd('Control Center',26,512,38,{c:1})+
+  [['net','Wi-Fi','Harbor-5G',1],['bt','Bluetooth','Off',0],['mute','Mute','Off',0],['dnd','Do Not Disturb','On',1],['shot','Screenshot','Save PNG',0],['lock','Lock','Lock now',0],['plane','Flight mode','Off',0],['settings','Settings','Open',0]]
+   .map(([s,l,m,on],i)=>{const x=136+(i%4)*191,y=128+Math.floor(i/4)*132;return B(x,y,179,90,'k '+(on?'on':''))+T(x,y+36,l,'t18 '+(on?'onfg':''),173,'font-weight:800;text-align:center')+T(x,y+59,m,'t16 '+(on?'onfg':'mu'),173,'text-align:center')+sp(s,x+50,y-40,78);}).join('')+
+  [['audio','Volume',60,1],['display','Brightness',70,0]].map(([s,l,v,f],i)=>{const y=384+i*80;return B(136,y,752,62,'k '+(f?'fc':''))+T(214,y+15,l,'t20',150)+
+    B(372,y+20,420,16,'trk',B(-3,-3,Math.round(4.2*v),16,'fill'))+B(372+Math.round(4.2*v)-18,y+11,32,34,'knob')+T(806,y+16,v+'%','t20 num',66,'text-align:right')+sp(s,124,y-17,84,f?'pop':'');}).join('')+
+  B(136,541,752,2,'a','','background:var(--outline)')+
+  [['moon','Sleep','f-sys'],['refresh','Restart','f-sys'],['off','Power off','f-danger']].map(([s,l,fc],i)=>btn(136+i*258,574,236,64,s,84,l,fc)).join('')+
+  hint([['LR','Volume'],['UD','Move'],['A','Toggle'],['MENU','Close'],['B','Close']],'');
+
+S.empty=()=>topb('Reader','reader','Library')+
+  B(182,262,660,330,'k')+sp('pipbox',382,78,260,'pop')+
+  hd('Your shelf is empty',30,512,346,{c:1})+
+  T(232,398,'Copy EPUB or PDF books into the <b>Books</b> folder on your SD card, or send them from a browser with Web Companion.','t20 mu wrap ctr',560)+
+  btn(242,498,272,64,'files',88,'Open Files','','pri fb')+btn(552,498,230,64,'refresh',84,'Rescan','f-sys')+
+  hint([['A','Open Files'],['LR','Move'],['B','Back']],'');
+
+S.modal=()=>gamesBody(-1)+B(0,0,1024,706,'dither')+
+  B(202,226,620,352,'panel')+sp('trash',432,110,160)+
+  hd('Delete this save?',28,512,286,{c:1})+
+  T(252,338,'<b style="color:var(--text)">Nova Drift · Slot 2</b> · 14 h 02 m played<br>This save will be gone for good.','t20 mu wrap ctr',520)+
+  btn(250,452,276,68,'privacy',92,'Keep save','f-reader','fb')+btn(566,452,208,68,'trash',80,'Delete','f-danger')+
+  hint([['A','Keep save'],['LR','Move'],['B','Cancel']],'');
+
+S.sprites=()=>{let o=hd('Sprite sheet',30,512,14,{c:1})+T(0,64,'Every sprite at the size it ships at, on this theme. One ink, 12 flat colours, no gradients, no alpha inside the outline.','t16 mu',1024,'text-align:center');
+  const row=(names,size,y,cap)=>{const gap=Math.min(22,(960-names.length*size)/(names.length-1||1)),w=names.length*size+(names.length-1)*gap,x0=32+(960-w)/2;
+    return T(32,y-24,cap,'t16 f-sys')+names.map((n,i)=>sp(n,Math.round(x0+i*(size+gap)),y,size)).join('');};
+  o+=row(['music','video','games','reader','photos','files','recent','search','settings'],96,112,'116 px on Home buttons (shown at 96) · 84 px on actions');
+  o+=row(['net','display','audio','power','controls','privacy','storage','updates','bt','mute','dnd'],76,246,'84 px selected rail / Control Center · 68 px resting rail');
+  o+=row(['shot','lock','plane','queue','lyrics','subs','speed','full','note','star','heart','refresh'],68,360,'68–84 px actions and row markers');
+  o+=T(32,448,'Mascot (Pip) and modal art · 160–260 px','t16 f-sys')+sp('pip',40,470,150)+sp('pipbox',200,462,160)+sp('trash',372,470,140)+sp('moon',520,488,84)+sp('off',614,488,84);
+  /* skins */
+  o+=T(720,448,'9-slice skins','t16 f-sys')+B(724,478,128,56,'k')+T(724,493,'Rest','t18',128,'text-align:center')+B(868,478,128,56,'k fb')+T(868,493,'Focus','t18',128,'text-align:center')+
+     B(724,552,128,56,'k pri')+T(724,567,'Primary','t18 onfg',128,'text-align:center')+B(868,552,128,56,'k fc')+T(868,567,'Row focus','t18',128,'text-align:center');
+  o+=T(32,640,'Glyphs 32 px','t16 f-sys')+['play','pause','prev','next','rew','ffw','shuffle','repeat'].map((g,i)=>gl(g,150+i*48,634,32)).join('')+
+     B(560,636,66,38,'tog on','<i></i>')+B(640,636,66,38,'tog','<i></i>')+B(724,646,150,16,'trk',B(-3,-3,90,16,'fill'))+B(800,637,32,34,'knob')+
+     `<i class="kc a" style="left:900px;top:636px;font-style:normal">A</i><i class="kc w a" style="left:944px;top:636px;font-style:normal">L1</i>`;
+  return o+hint([['A','Confirm'],['B','Back'],['X','Secondary'],['Y','Options'],['MENU','Control Center']],'specimen');};
+
+const LIST=[
+ ['home','Home','Continue (focused: soft fill + ink ring, cover sticker lifted) and Now Playing sit above a 3×2 app grid and a Recent / Search / Settings row. Every button has a 116 or 84 px sprite breaking out of an 84 or 64 px keycap; 30+ px pop lanes between rows keep sprites off their neighbours.'],
+ ['music','Music · Now Playing','Default focus is the accent Pause keycap: yellow fill = primary, ink halo = focus, so the two never merge. Shuffle is on (accent-ink glyph + bar), Repeat is off (muted). Only the scrub strip is redrawn, once a second.'],
+ ['library','Music · Library','Eight 60 px rows in one 9-slice card, plus a 27-letter jump rail (22 px pitch, 16 px letters). The focused row gets the ring and an 84 px note sprite that overhangs the card edge. No smooth scrolling: the list steps.'],
+ ['video','Video · Controls','True 16:9 preview (656×369) written directly by libmpv. Fullscreen is a real focusable button and the default focus; X also toggles it. Transport sits under the picture, options stack on the right.'],
+ ['games','Games','4×2 cover wall. Art is contain-fitted (portrait or square), outlined like a sticker, and pops 16 px above its card; the focused cover lifts, tilts and scales by a pre-rendered second thumbnail.'],
+ ['settings','Settings','All nine categories fit the rail without scrolling (60 px items, 66 px pitch). The selected category shows a soft fill, an accent-ink bar and a bigger sprite pushed out past the rail edge. Theme pills are live: click one.'],
+ ['cc','Control Center','Opaque panel on a 50% dither tile, no translucent layer. Eight tiles (accent = on), two sliders (Volume focused), and a power row where nothing is accent-filled and Sleep is not the default.'],
+ ['empty','Empty state','Pip peeks out of an empty box, standing 180 px above the card. Primary action focused; body copy at 20 px.'],
+ ['modal','Confirm modal','Destructive confirm over the dithered Games wall. Default focus is the safe option; Delete is a plain keycap with a danger-colour label, never accent-filled.'],
+ ['sprites','Sprite sheet','The atlas contents for the current theme, plus the 9-slice skins and glyphs.'],
+];
+const q=new URLSearchParams(location.search), root=document.documentElement;
+const kb=(x,y,l)=>`<i style="left:${x}px;top:${y}px;width:96px;height:96px;border-radius:48px;line-height:84px">${l}</i>`;
+const CTL=`<div class="ctl"><i style="left:160px;top:90px;width:98px;height:290px;border-radius:18px"></i><i style="left:64px;top:186px;width:290px;height:98px;border-radius:18px"></i><i style="left:163px;top:189px;width:92px;height:92px;border:0;border-radius:0"></i>
+ ${kb(876,64,'X')}${kb(978,166,'A')}${kb(774,166,'Y')}${kb(876,268,'B')}
+ <i style="left:292px;top:452px;width:136px;height:136px;border-radius:68px"></i><i style="left:752px;top:452px;width:136px;height:136px;border-radius:68px"></i>
+ <i style="left:496px;top:420px;width:80px;height:32px;border-radius:16px"></i><i style="left:604px;top:420px;width:80px;height:32px;border-radius:16px"></i><i style="left:558px;top:500px;width:64px;height:64px;border-radius:32px"></i></div>`;
+const host=document.getElementById('screens'), jump=document.getElementById('jump');
+LIST.forEach(([id,name,cap])=>{
+  host.insertAdjacentHTML('beforeend',`<section class="shot" id="${id}"><h3>${name}</h3><div class="cap">${cap}</div><div class="dev"><div class="frame"><div class="scr" data-s="${id}">${S[id]()}</div></div>${CTL}</div></section>`);
+  jump.insertAdjacentHTML('beforeend',`<a href="#${id}">${name.split(' · ').pop()}</a>`);
+});
+
+/* ============================ tokens + contrast (computed) ============================ */
+const THEMES=['sky','peach','night'];
+const TOK=[['bg','Canvas'],['bg2','Wallpaper dot'],['bar','Top / hint bar'],['surface','Keycap face, cards'],['surface_2','Wells, tracks, rules'],['soft','Focused row / card fill'],['outline','3 px outline + lip (border_strong)'],['rivet','Rivets (decorative)'],
+ ['text','Primary ink'],['muted','Secondary ink'],['ring','focus_ring'],['accent','Primary / on fill'],['accent_line','Outline + lip on accent'],['accent_fg','Ink on accent'],['accent_ink','Accent as text / progress'],['ok','Success'],['danger','Destructive ink'],
+ ['sk','Sprite ink'],['hfill','Heading fill'],['hstroke','Heading stroke'],['dim','Dither ink'],['f-music','Music label'],['f-video','Video label'],['f-games','Games label'],['f-reader','Reader label'],['f-photos','Photos label'],['f-files','Files label'],['f-sys','System label']];
+const PAIRS=[['text','bg',4.5],['text','bar',4.5],['text','surface',4.5],['text','surface_2',4.5],['text','soft',4.5],['muted','bg',4.5],['muted','bar',4.5],['muted','surface',4.5],['muted','surface_2',4.5],['muted','soft',4.5],
+ ['accent_fg','accent',4.5],['accent_ink','surface',4.5],['accent_ink','surface_2',3],['accent_ink','soft',4.5],['ok','surface',4.5],['danger','surface',4.5],['danger','bg',4.5],
+ ['f-music','surface',4.5],['f-video','surface',4.5],['f-games','surface',4.5],['f-reader','surface',4.5],['f-photos','surface',4.5],['f-files','surface',4.5],['f-sys','surface',4.5],['f-games','soft',4.5],['f-music','soft',4.5],['f-sys','soft',4.5],['f-reader','bg',4.5],['f-sys','bg',4.5],
+ ['hfill','hstroke',3],['ring','bg',3],['ring','surface',3],['ring','soft',3],['outline','soft',3],['ring','bar',3],['outline','bg',3],['outline','surface',3],['outline','surface_2',3],['outline','bar',3],['accent_line','accent',3],['soft','surface',1],['surface','bg',1]];
+const vals={};THEMES.forEach(t=>{root.dataset.theme=t;const cs=getComputedStyle(root);vals[t]={};TOK.forEach(([k])=>vals[t][k]=cs.getPropertyValue('--'+k).trim().toUpperCase())});
+const lum=h=>{const v=[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+const cr=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+document.getElementById('tokens').innerHTML='<table><tr><th>Token</th><th>Role</th><th>Sky</th><th>Peach</th><th>Night</th></tr>'+TOK.map(([k,role])=>`<tr><td><code>${k.replace('-','_')}</code></td><td>${role}</td>${THEMES.map(t=>`<td class="sw"><i style="background:${vals[t][k]}"></i>${vals[t][k]}</td>`).join('')}</tr>`).join('')+'</table>';
+document.getElementById('contrast').innerHTML='<h3>Contrast pairs</h3><table><tr><th>Foreground on background</th><th>Min</th><th>Sky</th><th>Peach</th><th>Night</th></tr>'+PAIRS.map(([a,b,m])=>`<tr><td><code>${a.replace('-','_')}</code> on <code>${b}</code></td><td>${m===1?'info':m+':1'}</td>${THEMES.map(t=>{const v=cr(vals[t][a],vals[t][b]);return `<td class="${v<m?'bad':''}">${v.toFixed(2)}</td>`}).join('')}</tr>`).join('')+'</table>';
+
+function setTheme(t){root.dataset.theme=t;document.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  document.querySelectorAll('.scr .hint .meta').forEach(m=>{if(m.textContent!=='specimen')m.textContent=t[0].toUpperCase()+t.slice(1)});}
+let Z=1;function setZoom(z){Z=z;const dv=document.body.classList.contains('device');document.querySelectorAll('.shot').forEach(s=>{s.style.width=(dv?1186:1024)*z+'px';s.querySelector('.dev').style.zoom=z});
+  document.querySelectorAll('[data-z]').forEach(b=>b.classList.toggle('on',+b.dataset.z===+z));}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t)setTheme(t.dataset.t);const z=e.target.closest('[data-z]');if(z)setZoom(+z.dataset.z);const dv=e.target.closest('#devbtn');if(dv){document.body.classList.toggle('device');dv.classList.toggle('on');setZoom(Z)}});
+if(q.get('s')){document.body.classList.add('bare');const el=document.getElementById(q.get('s'));if(el)el.classList.add('pick')}
+if(q.get('d')){if(q.get('s'))root.style.background='#8E97A8';document.body.classList.add('device');document.getElementById('devbtn').classList.add('on')}
+if(q.get('still'))document.head.insertAdjacentHTML('beforeend','<style>.sp.pop{animation:none;transform:translateY(-8px)}</style>');
+setTheme(q.get('t')||'sky'); setZoom(+(q.get('z')||1));
+
+/* readability self-check: smallest rendered text inside any device frame, and contrast failures */
+let mn=99,where='';document.querySelectorAll('.scr').forEach(sc=>{const w=document.createTreeWalker(sc,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){if(!n.textContent.trim())continue;
+  const f=parseFloat(getComputedStyle(n.parentElement).fontSize);if(f<mn){mn=f;where=sc.dataset.s+': '+n.textContent.trim().slice(0,24)}}});
+const fails=[];PAIRS.forEach(([a,b,m])=>THEMES.forEach(t=>{if(cr(vals[t][a],vals[t][b])<m)fails.push(`${t} ${a}/${b}`)}));
+document.querySelector('.selfcheck').innerHTML=`<b>Self-check:</b> smallest text in the ten device frames is <b>${mn} px</b>${mn<16?' (FAIL: “'+where+'”)':' (floor 16 px holds)'}; contrast pairs failing: <b>${fails.length?fails.join(', '):'none'}</b>.`;
+document.title+=` [min ${mn}px; fails ${fails.length}]`;
+</script>
+</body>
+</html>

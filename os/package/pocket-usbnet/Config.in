@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKET_USBNET
+	bool "pocket-usbnet"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  PocketOS USB debugging backend (Rust): configfs CDC ECM
+	  Ethernet gadget, static 192.168.7.2/24 with DHCP for the
+	  computer at 192.168.7.1, and Dropbear bound to the USB
+	  address so SSH works over the USB-C cable without Wi-Fi.
+	  Also installs the matching A133 4.9.191 u_ether and
+	  usb_f_ecm kernel modules.

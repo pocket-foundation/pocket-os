@@ -1,0 +1,65 @@
+#!/bin/sh
+# XR829 Bluetooth HCI attach (brick-pro-vendor package).
+# Facts from MustardOS 2606.0 (script/init/S75bluetooth.sh, tui* branch):
+#   rfkill unblock all; /etc/bluetooth/xr_bt.conf holds the BT MAC as space-
+#   separated hex bytes, derived from the wlan0 MAC with the locally-
+#   administered bit set; then "rtk_hciattach -n -s 115200 ttyS1 xradio",
+#   which uploads /lib/firmware/fw_xr829_bt.bin and creates hci0.
+# Usage: pocket-bt-attach {start|stop|status}
+PIDFILE=/run/pocketos/hciattach.pid
+CONF=/etc/bluetooth/xr_bt.conf
+LOG=/var/log/pocketos-bt.log
+
+log() { echo "[pocket-bt] $*" >> "$LOG"; logger -t pocket-bt "$*" 2>/dev/null || true; }
+
+hci_up() { [ -d /sys/class/bluetooth/hci0 ]; }
+
+start() {
+    mkdir -p /run/pocketos /var/log
+    hci_up && return 0
+    command -v rtk_hciattach >/dev/null 2>&1 || { log "rtk_hciattach missing"; return 1; }
+    for r in /sys/class/rfkill/rfkill*; do
+        [ -w "$r/state" ] && echo 1 > "$r/state" 2>/dev/null
+    done
+    sleep 1
+    if [ ! -s "$CONF" ]; then
+        mac=$(cat /sys/class/net/wlan0/address 2>/dev/null)
+        if [ -n "$mac" ]; then
+            first=$(printf '%02x' $(( 0x${mac%%:*} | 0x02 )))
+            rest=$(printf '%s' "${mac#*:}" | tr ':' ' ')
+            mkdir -p "${CONF%/*}"
+            printf '%s %s\n' "$first" "$rest" > "$CONF"
+            log "created $CONF from wlan0 MAC"
+        else
+            log "no wlan0 MAC; rtk_hciattach will use its default address"
+        fi
+    fi
+    rtk_hciattach -n -s 115200 ttyS1 xradio >> "$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    i=0
+    while ! hci_up && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    if ! hci_up; then
+        log "hci0 did not appear within 10 s"
+        return 1
+    fi
+    if ! pidof bluetoothd >/dev/null 2>&1; then
+        for d in /usr/libexec/bluetooth/bluetoothd /usr/sbin/bluetoothd; do
+            [ -x "$d" ] && { "$d" >> "$LOG" 2>&1 & break; }
+        done
+    fi
+    log "hci0 up"
+}
+
+stop() {
+    [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
+    rm -f "$PIDFILE"
+    killall rtk_hciattach 2>/dev/null
+    return 0
+}
+
+case "${1:-status}" in
+  start)  start ;;
+  stop)   stop ;;
+  status) hci_up && echo up || echo down ;;
+  *) echo "Usage: $0 {start|stop|status}" >&2; exit 1 ;;
+esac

@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="alloy">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PocketOS V3 — Pocket Deck (retro hi-fi direction)</title>
+<style>
+/* =====================================================================
+   PocketOS V3 "POCKET DECK" — 9 screens x 3 themes, 1024x768.
+   Rule for this file: every pixel inside .scr is a flat fill, a 1-3 px
+   border, a line, a circle or a sprite. No blur, no shadows, no soft
+   gradients. The only gradients are hard-stop stripes (tick rulers,
+   hazard band, scrim lines) which are draw_rect() loops in SDL2.
+   URL params for screenshots: ?s=<screen-id>&t=<theme>[&z=0.4][&d=1 white device shell]
+   ===================================================================== */
+
+[data-theme="alloy"]{            /* 1. Alloy (light, default) — silver deck, signal orange */
+  --bg:#EAE6DA; --surface:#FAF8F1; --surface_2:#D6D1C3; --focus:#FFE3C2;
+  --border:#BDB7A8; --border_strong:#6A6458; --text:#1B1A18; --muted:#4F4C45;
+  --accent:#E85212; --accent_ink:#A8380A; --accent_fg:#1B1A18; --focus_ring:#1B1A18;
+  --ok:#1C6B43; --danger:#B0261E; --danger_fg:#FFFFFF; --key_edge:#1B1A18;
+  --readout_bg:#1B1A18; --readout_ink:#FFA63D; --readout_text:#FAF8F1; --readout_muted:#B5AFA2;
+  --readout_dim:#2C2A26; --readout_edge:#1B1A18; --vu_hot:#FF5A3C;
+  --stripe_a:#E85212; --stripe_b:#C4281C; --stripe_c:#E0A21A;
+  --cs_shell:#FAF8F1; --cs_label:#EAE6DA; --cs_edge:#1B1A18; --cs_hub:#FAF8F1; --tape:#6B4A32;
+}
+[data-theme="graphite"]{         /* 2. Graphite (dark) — black deck, amber VFD */
+  --bg:#1C1B19; --surface:#282724; --surface_2:#121110; --focus:#40331C;
+  --border:#3D3B36; --border_strong:#857F73; --text:#F0ECE2; --muted:#ABA598;
+  --accent:#FFAE2B; --accent_ink:#FFAE2B; --accent_fg:#1C1B19; --focus_ring:#F0ECE2;
+  --ok:#5FCB8C; --danger:#FF6E5E; --danger_fg:#1C1B19; --key_edge:#0A0A09;
+  --readout_bg:#0C0C0B; --readout_ink:#FFAE2B; --readout_text:#F0ECE2; --readout_muted:#ABA598;
+  --readout_dim:#211E18; --readout_edge:#857F73; --vu_hot:#FF5A3C;
+  --stripe_a:#FFAE2B; --stripe_b:#E8622A; --stripe_c:#B8321F;
+  --cs_shell:#282724; --cs_label:#3D3B36; --cs_edge:#857F73; --cs_hub:#D8D3C6; --tape:#6B4A32;
+}
+[data-theme="midnight"]{         /* 3. Midnight (dark) — blue-black tuner, teal fluorescent */
+  --bg:#111820; --surface:#1B2430; --surface_2:#0A0F15; --focus:#173B3F;
+  --border:#2E3A4A; --border_strong:#738599; --text:#E8EEF3; --muted:#9DAAB8;
+  --accent:#3FE0C0; --accent_ink:#3FE0C0; --accent_fg:#0A0F15; --focus_ring:#E8EEF3;
+  --ok:#6BD68F; --danger:#FF7A66; --danger_fg:#0A0F15; --key_edge:#05080B;
+  --readout_bg:#070A0E; --readout_ink:#3FE0C0; --readout_text:#E8EEF3; --readout_muted:#9DAAB8;
+  --readout_dim:#101C20; --readout_edge:#738599; --vu_hot:#FF7A66;
+  --stripe_a:#3FE0C0; --stripe_b:#F2C14E; --stripe_c:#FF7A66;
+  --cs_shell:#1B2430; --cs_label:#2E3A4A; --cs_edge:#738599; --cs_hub:#D5DCE3; --tape:#6B4A32;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{--ui:"Inter","Helvetica Neue","Segoe UI","Noto Sans","DejaVu Sans",Arial,sans-serif;
+     --mono:"JetBrains Mono","IBM Plex Mono","DejaVu Sans Mono","Noto Sans Mono",monospace}
+body{background:#0E0E0D;color:#D9D5CB;font:16px/1.5 var(--ui);padding:0 0 80px}
+
+/* ---------- documentation chrome (outside the device frames) ---------- */
+.doc{max-width:1088px;margin:0 auto;padding:32px}
+.doc h1{font-size:34px;font-weight:800;letter-spacing:.5px;color:#F4F1E8}
+.doc h1 small{font:700 16px var(--mono);letter-spacing:2px;color:#E85212;display:block;margin-bottom:6px}
+.doc h2{font-size:20px;color:#F4F1E8;margin:28px 0 10px;font-weight:800}
+.doc p,.doc li{color:#C9C4B8;font-size:16px}
+.doc ul,.doc ol{padding-left:22px}
+.doc li{margin:4px 0}
+.doc code{font:14px var(--mono);background:#1E1D1A;border:1px solid #3D3B36;border-radius:4px;padding:1px 5px;color:#FFC98A}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+th,td{border:1px solid #3D3B36;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#1E1D1A;color:#F4F1E8}
+td.n{text-align:right;font-family:var(--mono)}
+td.bad{color:#FF6E5E;font-weight:700}
+.sw{display:inline-block;width:14px;height:14px;border:1px solid #777;vertical-align:-2px;margin-right:6px}
+.bar{position:sticky;top:0;z-index:50;background:#0E0E0D;border-bottom:2px solid #3D3B36;padding:10px 32px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bar b{font:700 14px var(--mono);letter-spacing:2px;color:#8F897B;margin:0 6px 0 10px}
+.bar button,.bar a{font:700 14px var(--ui);color:#F4F1E8;background:#282724;border:2px solid #857F73;border-bottom-width:5px;border-radius:7px;padding:5px 12px;cursor:pointer;text-decoration:none}
+.bar button.on{background:#E85212;color:#1B1A18;border-color:#000}
+.shot{margin:44px auto 0;width:1024px}
+.shot h3{font:800 20px var(--ui);color:#F4F1E8;margin-bottom:4px}
+.shot .cap{font-size:15px;color:#A8A296;margin-bottom:12px;max-width:1024px}
+.shot .cap b{color:#FFC98A;font-weight:600}
+.frame{width:1024px;height:768px;outline:2px solid #3D3B36;outline-offset:6px}
+.ctl{display:none}
+body.device .dev{position:relative;width:1180px;height:1540px;background:#F4F3EF;border:3px solid #C9C7C0;border-radius:70px;padding:67px 0 0 70px}
+body.device .frame{outline:0;box-sizing:content-box;border:5px solid #1A1A1A;border-radius:8px;overflow:hidden}
+body.device .ctl{display:block;position:absolute;left:0;top:860px;width:1180px;height:680px}
+.ctl i{position:absolute;background:#DDDCD7;border:3px solid #BEBCB5;display:block;font:800 34px/1 var(--ui);font-style:normal;color:#8E8C86;text-align:center}
+body.bare{padding:0;background:#000}
+body.bare.device{background:#77756F}
+body.bare.device .shot{margin:24px}
+body.bare .doc,body.bare .bar,body.bare .shot h3,body.bare .shot .cap{display:none}
+body.bare .shot{margin:0;display:none}
+body.bare .shot.pick{display:block}
+body.bare .frame{outline:0}
+
+/* ======================= DEVICE SCREEN (1024x768) ======================= */
+.scr{position:relative;width:1024px;height:768px;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--ui);font-size:20px;line-height:1.2}
+.scr *{position:relative}
+.abs{position:absolute!important}
+.el{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* font_draw_ellipsis() */
+.mono{font-family:var(--mono)}
+.tn{font-variant-numeric:tabular-nums}
+svg{display:block}
+
+/* silk-screened legend: 16 px mono caps + rule */
+.lg{font:700 16px/1 var(--mono);letter-spacing:2px;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:10px;white-space:nowrap}
+.lg.rule::after{content:"";flex:1;height:2px;background:var(--border)}
+.led{width:10px;height:10px;border-radius:5px;background:var(--surface_2);border:2px solid var(--border_strong);flex:none;display:inline-block}
+.led.lit{background:var(--accent);border-color:var(--key_edge)}
+.led.ok{background:var(--ok);border-color:var(--key_edge)}
+
+/* top bar 70 px */
+.top{position:absolute!important;left:0;top:0;width:1024px;height:70px;border-bottom:2px solid var(--border);display:flex;align-items:center;padding:0 32px;gap:14px}
+.stripes{display:flex;gap:3px;height:30px;flex:none}
+.stripes i{width:6px;background:var(--stripe_a)} .stripes i:nth-child(2){background:var(--stripe_b)} .stripes i:nth-child(3){background:var(--stripe_c)}
+.brand{font-weight:800;font-size:28px;letter-spacing:3px}
+.crumb{font-weight:800;font-size:28px;max-width:500px}
+.crumb span{color:var(--muted);font:700 18px var(--mono);letter-spacing:2px;text-transform:uppercase;margin-right:10px}
+.top .sp{flex:1}
+.badge{font:700 16px/1 var(--mono);letter-spacing:1px;border:2px solid var(--border_strong);border-radius:5px;padding:6px 8px;color:var(--text)}
+.stat{display:flex;align-items:center;gap:7px;font:700 16px/1 var(--mono);letter-spacing:1px;color:var(--muted)}
+.clock{background:var(--readout_bg);border:2px solid var(--readout_edge);border-radius:6px;padding:5px 9px}
+.batt{display:flex;gap:2px;border:2px solid var(--border_strong);border-radius:4px;padding:2px}
+.batt i{width:6px;height:14px;background:var(--text)} .batt i.o{background:var(--surface_2)}
+.pct{font:700 18px/1 var(--ui);color:var(--text)}
+
+/* hint bar 62 px — the only place keycap hints live */
+.hint{position:absolute!important;left:0;top:706px;width:1024px;height:62px;background:var(--surface_2);border-top:2px solid var(--border);display:flex;align-items:center;padding:0 32px;gap:20px}
+.hk{display:flex;align-items:center;gap:8px;font:600 18px/1 var(--ui);color:var(--muted)}
+.kc{min-width:34px;height:34px;padding:0 9px;border-radius:8px;background:var(--surface);border:2px solid var(--border_strong);border-bottom-width:5px;font:800 16px/27px var(--ui);color:var(--text);text-align:center}
+.kc.a{background:var(--accent);color:var(--accent_fg);border-color:var(--key_edge)}
+.hint .meta{margin-left:auto;font:700 16px/1 var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+
+/* chunky key: face + 2 px edge + 6 px bottom lip (draw_keycap) */
+.key{background:var(--surface);border:2px solid var(--border_strong);border-bottom-width:6px;border-radius:9px;color:var(--text);display:flex;align-items:center;justify-content:center;gap:10px;font-weight:700}
+.key.on{background:var(--accent);color:var(--accent_fg);border-color:var(--key_edge)}
+.key.danger{background:var(--danger);color:var(--danger_fg);border-color:var(--key_edge)}
+.key .kl{font:700 16px/1 var(--mono);letter-spacing:1px}
+
+/* FOCUS GRAMMAR -------------------------------------------------------
+   buttons/keys : 3 px focus_ring halo, 2 px outside the key edge
+   rows/cards   : focus fill + 3 px inset focus_ring
+   accent fill  : on-state / primary only — never focus                */
+.f.focus{outline:3px solid var(--focus_ring);outline-offset:2px;z-index:3}
+.row.focus,.tile.focus,.card.focus{background:var(--focus);outline-offset:-3px}
+
+/* readout window (always-dark display glass) */
+.ro{background:var(--readout_bg);border:2px solid var(--readout_edge);border-radius:9px;color:var(--readout_text)}
+.ro .lg{color:var(--readout_ink)} .ro .dimtx{color:var(--readout_muted)}
+.dm .l,.sg .l{fill:var(--readout_ink)} .dm .g,.sg .g{fill:var(--readout_dim)}
+.sg.ink .l{fill:var(--text)} .sg.ink .g{fill:var(--border)}
+.vu{display:flex;gap:3px;align-items:center}
+.vu b{font:700 16px/1 var(--mono);color:var(--readout_muted);width:18px}
+.vu i{width:9px;height:16px;background:var(--readout_dim)}
+.vu i.l{background:var(--readout_ink)} .vu i.h{background:var(--vu_hot)}
+
+/* tape-scale scrub */
+.scrub{height:34px}
+.scrub .tk{position:absolute;left:0;right:0;top:0;height:10px;background:repeating-linear-gradient(90deg,var(--border_strong) 0 2px,transparent 2px 16px)}
+.scrub .tr{position:absolute;left:0;right:0;top:14px;height:12px;background:var(--surface_2);border:2px solid var(--border_strong);border-radius:3px}
+.scrub .fi{position:absolute;left:0;top:14px;height:12px;background:var(--accent_ink);border-radius:3px 0 0 3px}
+.scrub .hd{position:absolute;top:4px;width:10px;height:30px;margin-left:-5px;background:var(--surface);border:2px solid var(--key_edge);border-radius:3px}
+.ro .scrub .tk{background:repeating-linear-gradient(90deg,var(--readout_muted) 0 2px,transparent 2px 16px)}
+.ro .scrub .tr{background:var(--readout_dim);border-color:var(--readout_muted)}
+.ro .scrub .fi{background:var(--readout_ink)}
+.ro .scrub .hd{background:var(--readout_text);border-color:var(--readout_bg)}
+
+/* fader + slide switch */
+.fader{height:40px}
+.fader .tk{position:absolute;left:0;right:0;top:0;height:8px;background:repeating-linear-gradient(90deg,var(--border_strong) 0 2px,transparent 2px 20px)}
+.fader .tr{position:absolute;left:0;right:0;top:19px;height:10px;background:var(--surface_2);border:2px solid var(--border_strong);border-radius:3px}
+.fader .fi{position:absolute;left:0;top:19px;height:10px;background:var(--accent_ink);border-radius:3px 0 0 3px}
+.fader .kn{position:absolute;top:8px;width:22px;height:32px;margin-left:-11px;background:var(--surface);border:2px solid var(--key_edge);border-bottom-width:5px;border-radius:5px}
+.fader .kn::after{content:"";position:absolute;left:7px;top:4px;width:4px;height:17px;background:var(--text)}
+.swi{width:84px;height:36px;border:2px solid var(--border_strong);border-radius:7px;background:var(--surface_2);font:700 16px/32px var(--mono);color:var(--muted);text-align:right;padding:0 9px;flex:none}
+.swi::after{content:"";position:absolute;left:3px;top:3px;width:30px;height:26px;background:var(--surface);border:2px solid var(--border_strong);border-bottom-width:5px;border-radius:5px}
+.swi.on{background:var(--accent);color:var(--accent_fg);border-color:var(--key_edge);text-align:left}
+.swi.on::after{left:auto;right:3px;border-color:var(--key_edge)}
+
+/* flat list rows (no per-row cards) */
+.row{display:flex;align-items:center;gap:14px;height:60px;padding:0 16px;border-bottom:2px solid var(--border);border-radius:8px}
+.row .t{font-weight:700;font-size:21px} .row .s{font-size:16px;color:var(--muted);margin-top:3px}
+.row .g{flex:1;min-width:0}
+.row .d{font:700 18px/1 var(--mono);color:var(--muted)}
+.row .ix{font:700 16px/1 var(--mono);color:var(--muted);width:44px;flex:none}
+.tag{font:700 16px/1 var(--mono);border:2px solid var(--border_strong);border-radius:4px;padding:3px 6px;color:var(--muted);flex:none}
+.eqb{display:flex;gap:3px;align-items:flex-end;height:20px;width:44px;flex:none}
+.eqb i{width:6px;background:var(--accent_ink)}
+
+/* segmented selector (band switch) */
+.seg{display:flex;border:2px solid var(--border_strong);border-radius:9px;background:var(--surface_2);height:50px;overflow:hidden}
+.seg div{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font:700 18px/1 var(--ui);color:var(--muted);border-right:2px solid var(--border_strong);white-space:nowrap}
+.seg div:last-child{border-right:0}
+.seg div.on{background:var(--accent);color:var(--accent_fg)}
+.seg div small{font:700 16px/1 var(--mono)}
+
+.tile{align-items:stretch;justify-content:flex-start;padding:14px;gap:14px}
+.tile .well{width:72px;border-radius:7px;background:var(--surface_2);border:2px solid var(--border);display:flex;align-items:center;justify-content:center;flex:none}
+.tile.focus .well{background:var(--surface)}
+.tile .nm{font-size:24px;font-weight:800}
+.tile .mt{font-size:16px;color:var(--muted);margin-top:6px;font-weight:500}
+.tile .no{position:absolute!important;right:12px;top:12px;font:700 16px/1 var(--mono);color:var(--muted);display:flex;gap:7px;align-items:center}
+.card{background:var(--surface);border:2px solid var(--border_strong);border-radius:9px}
+.scrim{position:absolute!important;left:0;top:0;width:1024px;height:706px;background:color-mix(in srgb,var(--surface_2) 86%,transparent)} /* one alpha SDL_RenderFillRect, no blur */
+.hazard{height:14px;background:repeating-linear-gradient(135deg,var(--danger) 0 12px,var(--key_edge) 12px 24px)}
+.grille{background:repeating-linear-gradient(0deg,var(--border_strong) 0 2px,transparent 2px 8px)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.reel{animation:spin 3s steps(24) infinite;transform-box:fill-box;transform-origin:center}
+body.bare .reel{animation:none}
+</style>
+</head>
+<body>
+
+<div class="doc" id="direction">
+  <h1><small>POCKETOS V3 · VISUAL DIRECTION PROPOSAL · MOCK ONLY</small>Pocket Deck</h1>
+  <p style="max-width:860px;margin-top:8px">A handheld that behaves like a modern OS and feels like a 1980s portable hi-fi deck. The panel is flat anodised colour, every status lives in a dark <i>readout window</i>, controls are chunky keys with a visible lip, and one racing stripe carries the warmth. It is an original language: no real brand marks, wordmarks or faceplates are reproduced.</p>
+
+  <div class="cols">
+    <div>
+      <h2>Principles</h2>
+      <ol>
+        <li><b>Panel, glass, keys.</b> Three materials only: the panel (<code>bg</code>/<code>surface</code>), the display glass (<code>readout_*</code>, dark in every theme) and keys (face + 2 px edge + 6 px lip).</li>
+        <li><b>Instruments are information.</b> Reels show track progress by tape-pack size, the counter is the timecode, the tuner dial is the A–Z letter jump. Nothing retro is decoration only.</li>
+        <li><b>Focus is ink, accent is signal.</b> Focus is always <code>focus_ring</code> (rows: fill + inset ring; keys: halo 2 px off the edge). Accent fill means on / primary / playing, and nothing else.</li>
+        <li><b>Dense, flat lists.</b> 60 px hairline rows with 21 px titles, 8 per screen, no card per row.</li>
+        <li><b>Hints stay on the base plate.</b> Keycap hints appear only in the 62 px hint bar.</li>
+      </ol>
+      <h2>Type</h2>
+      <ul>
+        <li><b>UI:</b> Inter (already shipped) 800/700/600. Titles 26–30, headings 22–24, primary 20–22, secondary 18, metadata 16 (floor).</li>
+        <li><b>Legends:</b> JetBrains Mono Bold 16 px, caps, +2 px tracking (OFL; one extra TTF). Used for silk-screen labels, counts, tags.</li>
+        <li><b>Readouts:</b> no font. 7-segment digits and the 5×7 dot matrix are drawn with <code>draw_rect()</code> from a 36-glyph table, so they cost no TTF and never blur.</li>
+        <li class="selfcheck"></li>
+      </ul>
+    </div>
+    <div>
+      <h2>Signature motifs → SDL2 primitives</h2>
+      <table>
+        <tr><th>Motif</th><th>How it is drawn</th></tr>
+        <tr><td>Readout window</td><td><code>draw_rrect_bordered()</code> r 9, 2 px edge, <code>readout_bg</code> fill</td></tr>
+        <tr><td>7-segment counter / clock</td><td>7 <code>draw_rect()</code> per digit; unlit segments in <code>readout_dim</code></td></tr>
+        <tr><td>Dot-matrix title</td><td>5×7 bitmap, one 4×4 <code>draw_rect()</code> per dot at 5 px pitch (or a cached glyph atlas texture)</td></tr>
+        <tr><td>Cassette + reels</td><td>one <code>SDL_Texture</code> shell sprite per theme; tape packs are two filled circles sized by progress inside <code>SDL_RenderSetClipRect</code>; hub is a 24-frame sprite strip</td></tr>
+        <tr><td>VU ladder</td><td>15 <code>draw_rect()</code> 9×16 per channel, top 3 in <code>vu_hot</code></td></tr>
+        <tr><td>Key / transport key</td><td><code>draw_keycap()</code> with lip raised to 6 px, r 9</td></tr>
+        <tr><td>Focus halo</td><td>ring rrect at −5 px, <code>bg</code> rrect at −2 px, then the key</td></tr>
+        <tr><td>Tape-scale scrub, fader</td><td>tick loop of 2 px <code>draw_rect()</code>, <code>draw_step_bar()</code> track, bordered rrect head</td></tr>
+        <tr><td>Slide switch</td><td>bordered rrect slot + small keycap knob + 16 px ON/OFF label</td></tr>
+        <tr><td>Tuner-dial letter jump</td><td>bordered rrect well, tick loop, 16 px letters, pointer = 3 px line + filled triangle</td></tr>
+        <tr><td>Tri-stripe</td><td>three 6×30 <code>draw_rect()</code></td></tr>
+        <tr><td>Overlay scrim</td><td>one <code>SDL_RenderFillRect</code> of <code>surface_2</code> at 86% alpha (<code>SDL_BLENDMODE_BLEND</code>); flat, no blur</td></tr>
+        <tr><td>Hazard band / grille</td><td>24 px pre-rendered stripe tile, tiled; grille is <code>draw_rect()</code> every 8 px</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2>Tuned for the white Brick Pro shell</h2>
+  <ul>
+    <li><b>Alloy</b> panel is warm cream <code>#EAE6DA</code> with <code>#FAF8F1</code> key faces, about one step darker than white plastic, so the screen reads as a printed faceplate set into the shell, not a white rectangle or a grey slab. Stripe colours (orange, red, ochre) and warm greys were chosen against white ABS.</li>
+    <li><b>Graphite</b> and <b>Midnight</b> read as a dark glass window in the white body. Both keep a 2 px top-bar rule and 32 px side margins so nothing looks clipped at the bezel, and the hint bar is the darkest band so the screen ends on a firm edge above the controls.</li>
+    <li>Turn on <b>White Brick Pro shell</b> in the bar below to judge any screen in a generic white handheld body (true 4:3 inset, no logos). Combine it with 40% or Physical size.</li>
+  </ul>
+  <h2>Theme tokens</h2>
+  <div id="tokens"></div>
+  <h2>Contrast (WCAG 2.x, computed live from the tokens above)</h2>
+  <p>Text pairs need 4.5:1, components and focus need 3:1. Rows marked “by design” are explained in the note column.</p>
+  <div id="contrast"></div>
+</div>
+
+<div class="bar">
+  <b>THEME</b>
+  <button data-t="alloy">Alloy</button><button data-t="graphite">Graphite</button><button data-t="midnight">Midnight</button>
+  <b>SIZE</b>
+  <button data-z="1">1024 px</button><button data-z="0.4">40%</button><button data-z="0.3">Physical ≈ 3.95"</button>
+  <b>DEVICE</b><button id="devbtn">White Brick Pro shell</button>
+  <b>SCREENS</b><span id="jump" style="display:contents"></span>
+</div>
+<div class="doc" style="padding-top:14px;padding-bottom:0"><p>Arrow keys move focus on the screen under the pointer (spatial navigation over every focusable element). Theme keys in Settings → Display are live.</p></div>
+
+<div id="screens"></div>
+
+<script>
+/* ============================ sprite helpers ============================ */
+const SEG={0:'abcdef',1:'bc',2:'abged',3:'abgcd',4:'fgbc',5:'afgcd',6:'afgedc',7:'abc',8:'abcdefg',9:'abcdfg','-':'g',' ':''};
+function seg(str,h,cls=''){           // 7-segment readout: 7 rects per digit
+  const t=Math.max(3,Math.round(h*.1)),w=Math.max(Math.round(h*.56),4*t+1),gap=Math.round(h*.24),hh=(h-3*t)/2,n=h>=30?1:0;let x=0,o='';
+  const R=(c,X,Y,W,H)=>`<rect class="${c}" x="${X}" y="${Y}" width="${W}" height="${H}"/>`;
+  for(const ch of String(str)){
+    if(ch===':'||ch==='.'){ if(ch===':')o+=R('l',x,h*.28,t,t); o+=R('l',x,ch===':'?h*.62:h-t,t,t); x+=t+gap; continue; }
+    const on=SEG[ch]||'';
+    const s={a:[x+t+n,0,w-2*t-2*n,t],b:[x+w-t,t+n,t,hh-2*n],c:[x+w-t,2*t+hh+n,t,hh-2*n],d:[x+t+n,h-t,w-2*t-2*n,t],e:[x,2*t+hh+n,t,hh-2*n],f:[x,t+n,t,hh-2*n],g:[x+t+n,t+hh,w-2*t-2*n,t]};
+    for(const k in s)o+=R(on.includes(k)?'l':'g',...s[k]); x+=w+gap;
+  }
+  return `<svg class="sg ${cls}" width="${x-gap}" height="${h}" viewBox="0 0 ${x-gap} ${h}">${o}</svg>`;
+}
+const F5={A:'0E11111F111111',B:'1E11111E11111E',C:'0E11101010110E',D:'1E11111111111E',E:'1F10101E10101F',F:'1F10101E101010',G:'0E11101711110F',H:'1111111F111111',I:'0E04040404040E',J:'0702020202120C',K:'11121418141211',L:'1010101010101F',M:'111B1515111111',N:'11111915131111',O:'0E11111111110E',P:'1E11111E101010',Q:'0E11111115120D',R:'1E11111E141211',S:'0F10100E01011E',T:'1F040404040404',U:'1111111111110E',V:'11111111110A04',W:'1111111515150A',X:'11110A040A1111',Y:'1111110A040404',Z:'1F01020408101F',0:'0E11131519110E',1:'040C040404040E',2:'0E11010204081F',3:'1F02040201110E',4:'02060A121F0202',5:'1F101E0101110E',6:'0608101E11110E',7:'1F010204080808',8:'0E11110E11110E',9:'0E11110F01020C','-':'0000001F000000','.':'00000000000C0C',':':'000C0C000C0C00','/':'00010204081000',"'":'0C040800000000','>':'08040201020408',' ':'00000000000000'};
+function dm(str,p=5,cols=0){          // 5x7 dot matrix: one rect per dot, ghost dots included
+  str=str.toUpperCase(); if(cols)str=str.padEnd(cols).slice(0,cols); const d=p-1;let o='';
+  [...str].forEach((ch,i)=>{const g=F5[ch]||F5[' '];for(let r=0;r<7;r++){const b=parseInt(g.substr(r*2,2),16);for(let c=0;c<5;c++)o+=`<rect class="${b&(16>>c)?'l':'g'}" x="${(i*6+c)*p}" y="${r*p}" width="${d}" height="${d}"/>`}});
+  const w=str.length*6*p-p;return `<svg class="dm" width="${w}" height="${7*p-1}" viewBox="0 0 ${w} ${7*p-1}">${o}</svg>`;
+}
+function vu(ch,n,lvl){let o=`<div class="vu"><b>${ch}</b>`;for(let i=0;i<n;i++)o+=`<i class="${i<lvl?(i>=n-3?'h':'l'):''}"></i>`;return o+'</div>'}
+function reel(cx,cy,r=22){let t='';for(let i=0;i<6;i++)t+=`<rect x="${cx-3}" y="${cy-r+7}" width="6" height="8" fill="var(--cs_hub)" transform="rotate(${i*60} ${cx} ${cy})"/>`;
+  return `<g class="reel"><circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--cs_hub)"/><circle cx="${cx}" cy="${cy}" r="${r-7}" fill="var(--readout_bg)"/>${t}</g>`}
+let CID=0;
+function cassette(w,p,title,mini){     // original cassette sprite; tape packs sized by progress p (0..1)
+  const id='c'+(CID++),h=Math.round(w*320/520),rl=30+(1-p)*44,rr=30+p*44,e='var(--cs_edge)';
+  const screw=(x,y)=>`<circle cx="${x}" cy="${y}" r="7" fill="var(--cs_label)" stroke="${e}" stroke-width="2"/><rect x="${x-5}" y="${y-1}" width="10" height="2" fill="${e}"/>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 520 320">
+  <rect x="2" y="2" width="516" height="316" rx="16" fill="var(--cs_shell)" stroke="${e}" stroke-width="4"/>
+  <rect x="34" y="26" width="452" height="200" rx="9" fill="var(--cs_label)" stroke="${e}" stroke-width="3"/>
+  <rect x="36" y="172" width="448" height="10" fill="var(--stripe_a)"/><rect x="36" y="182" width="448" height="10" fill="var(--stripe_b)"/><rect x="36" y="192" width="448" height="10" fill="var(--stripe_c)"/>
+  ${mini?'':`<rect x="50" y="38" width="34" height="30" rx="5" fill="var(--text)"/><text x="67" y="61" text-anchor="middle" font-family="var(--mono)" font-weight="700" font-size="20" fill="var(--bg)">A</text>
+  <text x="98" y="60" font-family="var(--mono)" font-weight="700" font-size="18" letter-spacing="1" fill="var(--text)">${title}</text>
+  <text x="470" y="60" text-anchor="end" font-family="var(--mono)" font-weight="700" font-size="18" fill="var(--text)">90</text>
+  <rect x="50" y="74" width="420" height="2" fill="${e}"/>`}
+  <clipPath id="${id}"><rect x="104" y="${mini?64:86}" width="312" height="${mini?96:74}" rx="9"/></clipPath>
+  <rect x="104" y="${mini?64:86}" width="312" height="${mini?96:74}" rx="9" fill="var(--readout_bg)" stroke="${e}" stroke-width="3"/>
+  <g clip-path="url(#${id})"><circle cx="151" cy="${mini?112:123}" r="${rl}" fill="var(--tape)"/><circle cx="369" cy="${mini?112:123}" r="${rr}" fill="var(--tape)"/>
+  ${reel(151,mini?112:123)}${reel(369,mini?112:123)}</g>
+  <polygon points="112,318 138,246 382,246 408,318" fill="var(--cs_label)" stroke="${e}" stroke-width="3"/>
+  <circle cx="186" cy="286" r="10" fill="var(--bg)" stroke="${e}" stroke-width="2"/><circle cx="334" cy="286" r="10" fill="var(--bg)" stroke="${e}" stroke-width="2"/>
+  <rect x="236" y="278" width="48" height="16" rx="3" fill="var(--bg)" stroke="${e}" stroke-width="2"/>
+  ${screw(20,20)}${screw(500,20)}${screw(20,300)}${screw(500,300)}</svg>`;
+}
+const IC={
+ music:'<path d="M9 18V5l11-2v13"/><rect x="4" y="15" width="5" height="5"/><rect x="15" y="13" width="5" height="5"/>',
+ video:'<rect x="3" y="5" width="18" height="14"/><path d="M10 9v6l5-3z" fill="currentColor"/>',
+ games:'<path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/>',
+ reader:'<path d="M12 6v14M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1z"/>',
+ photos:'<rect x="3" y="4" width="18" height="16"/><path d="M3 17l5-6 4 4 3-3 6 6"/><rect x="15" y="7" width="3" height="3" fill="currentColor"/>',
+ files:'<path d="M3 6h7l2 3h9v10H3z"/>',
+ recent:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+ settings:'<path d="M6 3v18M12 3v18M18 3v18"/><rect x="4" y="13" width="4" height="4" fill="currentColor"/><rect x="10" y="6" width="4" height="4" fill="currentColor"/><rect x="16" y="11" width="4" height="4" fill="currentColor"/>',
+ wifi:'<path d="M2 9c6-5 14-5 20 0M5.5 13c4-3.4 9-3.4 13 0M9 17c2-1.6 4-1.6 6 0"/>',
+ bt:'<path d="M7 7l10 10-5 4V3l5 4L7 17"/>',
+ vol:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9c1.5 1.5 1.5 4.500 0 6M18.500 6.500c3 3 3 8 0 11"/>',
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+ moon:'<path d="M20 14A8.500 8.500 0 0 1 10 4a8.500 8.500 0 1 0 10 10z"/>',
+ lock:'<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ mute:'<path d="M4 9h4l5-4v14l-5-4H4zM16 9l6 6M22 9l-6 6"/>',
+ dnd:'<circle cx="12" cy="12" r="9"/><path d="M7 12h10"/>',
+ plane:'<path d="M12 3v7l8 5v2l-8-2.500V19l2.500 1.500V22L12 21l-2.500 1v-1.500L12 19v-4.500L4 17v-2l8-5"/>',
+ cam:'<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
+ power:'<path d="M12 3v9M6.500 6.500a8 8 0 1 0 11 0"/>',
+ restart:'<path d="M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5"/>',
+ full:'<path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/>',
+ cc:'<rect x="3" y="5" width="18" height="14"/><path d="M7 11h4M13 11h4M7 15h8"/>',
+ speed:'<path d="M4 18a9 9 0 1 1 16 0M12 13l4-5"/>',
+ list:'<path d="M4 6h16M4 12h16M4 18h10"/>',
+ trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+ phones:'<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6"/><rect x="17" y="14" width="4" height="6"/>',
+ ctrl:'<rect x="2" y="7" width="20" height="10" rx="5"/><path d="M6 12h4M8 10v4"/><rect x="15" y="11" width="2" height="2" fill="currentColor"/>',
+ sd:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 6v3M12 6v3"/>',
+ globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
+ star:'<path d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z" fill="currentColor"/>',
+ back:'<path d="M15 4l-8 8 8 8"/>',
+};
+const ic=(n,s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" style="flex:none">${IC[n]}</svg>`;
+const TG={prev:'<rect x="3" y="5" width="3" height="14"/><path d="M20 5v14l-11-7z"/>',next:'<rect x="18" y="5" width="3" height="14"/><path d="M4 5v14l11-7z"/>',
+ rew:'<path d="M12 5v14L2 12zM22 5v14l-10-7z"/>',ff:'<path d="M2 5v14l10-7zM12 5v14l10-7z"/>',pause:'<rect x="5" y="4" width="5" height="16"/><rect x="14" y="4" width="5" height="16"/>',
+ play:'<path d="M6 4v16l14-8z"/>',stop:'<rect x="5" y="5" width="14" height="14"/>'};
+const tg=(n,s=28)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" style="flex:none">${TG[n]}</svg>`;
+
+/* ============================ shell chrome ============================ */
+function topbar(o){
+  const left=o.home?`<svg width="44" height="26" viewBox="0 0 44 26" fill="none" stroke="currentColor" stroke-width="3"><circle cx="9" cy="13" r="7.500"/><circle cx="35" cy="13" r="7.500"/><path d="M9 20.500h26"/></svg><div class="brand">POCKET OS</div>`
+    :`${ic('back',26)}<div class="crumb el">${o.parent?`<span>${o.parent} /</span>`:''}${o.title}</div>`;
+  return `<div class="top"><div class="stripes"><i></i><i></i><i></i></div>${left}<div class="sp"></div>
+  ${o.badge?`<div class="badge">${o.badge}</div>`:''}
+  <div class="stat"><span class="led ok"></span>WIFI</div><div class="stat"><span class="led ok"></span>BT</div>
+  <div class="clock">${seg('21:47',24)}</div>
+  <div class="pct tn">86%</div><div class="batt"><i></i><i></i><i></i><i></i><i class="o"></i></div></div>`;
+}
+function hint(hs,meta){return `<div class="hint">${hs.map(([k,l])=>`<div class="hk">${k.split(' ').map(c=>`<div class="kc ${c==='A'?'a':''}">${c}</div>`).join('')}${l}</div>`).join('')}<div class="meta">${meta||''}</div></div>`}
+const A=(x,y,w,h,extra='')=>`left:${x}px;top:${y}px;width:${w}px;${h?`height:${h}px;`:''}${extra}`;
+const scrub=(p)=>`<div class="scrub"><div class="tk"></div><div class="tr"></div><div class="fi" style="width:${p}%"></div><div class="hd" style="left:${p}%"></div></div>`;
+const fader=(p)=>`<div class="fader"><div class="tk"></div><div class="tr"></div><div class="fi" style="width:${p}%"></div><div class="kn" style="left:${p}%"></div></div>`;
+
+/* flat box-art stand-ins (fixed colours, like real covers) */
+const ART=[['#1E3A5F','#F2C14E','#E85212'],['#2F5D3A','#F4F1E8','#8FBF6A'],['#B8321F','#F2C14E','#1B1A18'],['#5B3A8C','#F4A7C0','#F4F1E8'],['#0E4D5C','#3FE0C0','#F4F1E8'],['#E0A21A','#1B1A18','#F4F1E8'],['#C4281C','#F4F1E8','#1E3A5F'],['#2B2B45','#F2C14E','#9DAAB8']];
+function art(i,w,h){const [a,b,c]=ART[i%8];const k=i%4;
+  const sh=k===0?`<circle cx="${w*.68}" cy="${h*.42}" r="${h*.26}" fill="${b}"/><rect y="${h*.7}" width="${w}" height="${h*.1}" fill="${c}"/><rect y="${h*.84}" width="${w}" height="${h*.06}" fill="${c}"/>`
+   :k===1?`<polygon points="0,${h} ${w*.3},${h*.35} ${w*.55},${h}" fill="${c}"/><polygon points="${w*.3},${h} ${w*.68},${h*.2} ${w},${h}" fill="${b}"/>`
+   :k===2?`<rect x="${w*.12}" y="${h*.2}" width="${w*.76}" height="${h*.16}" fill="${b}"/><rect x="${w*.12}" y="${h*.44}" width="${w*.5}" height="${h*.16}" fill="${c}"/><rect x="${w*.12}" y="${h*.68}" width="${w*.64}" height="${h*.16}" fill="${b}"/>`
+   :`<rect x="${w*.2}" y="${h*.18}" width="${w*.6}" height="${h*.64}" fill="${b}"/><circle cx="${w*.5}" cy="${h*.5}" r="${h*.2}" fill="${a}"/><rect x="${w*.44}" y="${h*.1}" width="${w*.12}" height="${h*.8}" fill="${c}"/>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${a}"/>${sh}</svg>`}
+function scene(w,h){const b=['#2B2B45','#5B3A6C','#B8483F','#E8622A','#F2A03D'];let o='';b.forEach((c,i)=>o+=`<rect y="${i*h*.13}" width="${w}" height="${h*.14}" fill="${c}"/>`);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${o}<circle cx="${w*.62}" cy="${h*.6}" r="${h*.2}" fill="#F7D774"/><rect y="${h*.64}" width="${w}" height="${h*.36}" fill="#16324A"/>
+  <rect x="${w*.5}" y="${h*.7}" width="${w*.24}" height="5" fill="#F2A03D"/><rect x="${w*.54}" y="${h*.77}" width="${w*.16}" height="5" fill="#F2A03D"/><rect x="${w*.57}" y="${h*.84}" width="${w*.1}" height="5" fill="#F2A03D"/>
+  <polygon points="${w*.2},${h*.7} ${w*.215},${h*.3} ${w*.265},${h*.3} ${w*.28},${h*.7}" fill="#0E0E14"/><rect x="${w*.205}" y="${h*.24}" width="${w*.07}" height="${h*.06}" fill="#F7D774"/><polygon points="${w*.2},${h*.24} ${w*.24},${h*.16} ${w*.28},${h*.24}" fill="#0E0E14"/>
+  <polygon points="0,${h*.74} ${w*.36},${h*.66} ${w*.42},${h*.74}" fill="#0E0E14"/></svg>`}
+
+/* ================================ screens ================================ */
+const S={};
+
+S.home=()=>{
+  const tiles=[['music','Music','1,284 tracks',1],['video','Video','46 videos'],['games','Games','214 games'],['reader','Reader','38 books'],['photos','Photos','612 photos'],['files','Files','SD1 · 41 GB free']];
+  const X=[32,357,682],W=[309,309,310];
+  return topbar({home:1})+
+  `<div class="ro abs f" style="${A(32,86,608,196)}">
+     <div class="abs" style="left:14px;top:22px">${cassette(240,.55,'',1)}</div>
+     <div class="abs" style="left:272px;top:18px;width:320px">
+       <div class="lg"><span>▶ Now playing</span><span style="margin-left:auto">04/11</span></div>
+       <div style="margin-top:14px">${dm('NEON HARBOUR',4,13)}</div>
+       <div class="el" style="font-size:18px;font-weight:600;margin-top:10px">Kasetto Club <span class="dimtx">· Night Drive FM</span></div>
+       <div style="margin-top:14px">${scrub(55)}</div>
+       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">${seg('02:14',24)}<span class="dimtx mono" style="font-size:16px;font-weight:700">−01:49</span></div>
+     </div>
+   </div>
+   <div class="abs" style="${A(656,86,336,196)}">
+     <div class="lg rule" style="height:20px">Continue</div>
+     ${[['Star Courier DX','Game · Slot 2 · 12h 04m',0,62],['The Lighthouse Keepers','Video · E03 · 31 min left',4,36]].map((c,i)=>`
+     <div class="card f" style="display:flex;gap:12px;align-items:center;height:80px;padding:8px 12px;margin-top:8px">
+       ${art(c[2],60,60)}<div style="flex:1;min-width:0"><div class="el" style="font-size:20px;font-weight:700">${c[0]}</div><div class="el" style="font-size:16px;color:var(--muted);margin-top:4px">${c[1]}</div></div>
+     </div>`).join('')}
+   </div>`+
+  tiles.map((t,i)=>`<div class="key tile f ${i===0?'focus':''}" style="${A(X[i%3],298+Math.floor(i/3)*162,W[i%3],146)}position:absolute">
+     <div class="well">${ic(t[0],40)}</div>
+     <div style="align-self:center;min-width:0"><div class="nm">${t[1]}</div><div class="mt el">${t[2]}</div></div>
+     <div class="no">${t[3]?'<span class="led lit"></span>PLAY':'0'+(i+1)}</div></div>`).join('')+
+  [['recent','Recent','12 items'],['search','Search','Everything'],['settings','Settings','Alloy']].map((u,i)=>`
+   <div class="key f" style="${A(X[i],622,W[i],64)}position:absolute;justify-content:flex-start;padding:0 18px;gap:12px">${ic(u[0],28)}<span style="font-size:20px">${u[1]}</span><span class="kl" style="margin-left:auto;color:var(--muted)">${u[2].toUpperCase()}</span></div>`).join('')+
+  hint([['A','Open'],['Y','Recent'],['X','Search'],['MENU','Control Center']],'Home');
+};
+
+function nowPlaying(focus){
+  const up=[['05','Tape Hiss Lullaby','Kasetto Club','3:52'],['06','Chrome Tide','Kasetto Club','4:40'],['07','Rewind the Summer','Mina Okabe Trio','5:07']];
+  const side=(x,l,g,on)=>`<div class="key f ${on?'on':''}" style="${A(x,616,92,72)}position:absolute;flex-direction:column;gap:5px">${g}<span class="kl">${l}</span></div>`;
+  const tk=(i,g,l,cls='')=>`<div class="key f ${cls}" style="${A(236+i*112,616,104,72)}position:absolute;flex-direction:column;gap:3px">${tg(g,30)}<span class="kl">${l}</span></div>`;
+  return topbar({parent:'Music',title:'Now Playing',badge:'FLAC 24/96'})+
+  `<div class="ro abs" style="${A(32,86,960,140)}">
+     <div class="abs" style="left:22px;top:16px;width:520px">
+       <div class="lg" style="gap:26px"><span>▶ Play</span><span>Side A</span><span>Track 04/11</span><span>EQ Warm</span></div>
+       <div style="margin-top:14px">${dm('NEON HARBOUR',5,17)}</div>
+       <div class="el" style="font-size:20px;font-weight:700;margin-top:12px">Kasetto Club <span class="dimtx" style="font-size:18px;font-weight:600">· Night Drive FM · 1986</span></div>
+     </div>
+     <div class="abs" style="left:572px;top:16px"><div class="lg">Counter</div><div style="margin-top:12px">${seg('02:14',50)}</div><div class="dimtx mono" style="font-size:16px;font-weight:700;margin-top:10px">−01:49 LEFT</div></div>
+     <div class="abs" style="left:752px;top:16px"><div class="lg">Level dB</div><div style="margin-top:14px">${vu('L',15,10)}</div><div style="margin-top:8px">${vu('R',15,13)}</div>
+       <div class="dimtx mono" style="font-size:16px;font-weight:700;margin-top:8px;display:flex;justify-content:space-between;padding-left:21px;width:200px"><span>−20</span><span>−10</span><span>0</span><span>+3</span></div></div>
+   </div>
+   <div class="abs" style="left:32px;top:240px">${cassette(488,.55,'NIGHT DRIVE FM')}</div>
+   <div class="abs" style="${A(540,240,452)}">
+     <div class="lg rule" style="height:22px">Up next</div>
+     ${up.map(u=>`<div class="row f"><div class="ix">${u[0]}</div><div class="g"><div class="t el">${u[1]}</div><div class="s el">${u[2]}</div></div><div class="d">${u[3]}</div></div>`).join('')}
+     <div class="lg rule" style="height:22px;margin-top:18px">Output</div>
+     <div style="display:flex;align-items:center;gap:12px;margin-top:10px;font-size:18px;font-weight:700">${ic('phones',28)}Headphones · 3.5 mm<span class="mono" style="margin-left:auto;font-size:18px;color:var(--muted)">VOL 72</span></div>
+   </div>
+   <div class="abs tn" style="left:32px;top:566px;font:700 18px var(--mono)">02:14</div>
+   <div class="abs" style="${A(104,558,816)}">${scrub(55)}</div>
+   <div class="abs tn" style="left:936px;top:566px;font:700 18px var(--mono)">04:03</div>`+
+   side(32,'SHUFFLE','<span class="led"></span>')+side(132,'RPT ALL','<span class="led lit" style="border-color:var(--key_edge)"></span>',1)+
+   tk(0,'prev','PREV')+tk(1,'rew','−10 S')+
+   `<div class="key on f ${focus?'focus':''}" style="${A(460,616,104,72)}position:absolute;flex-direction:column;gap:3px">${tg('pause',30)}<span class="kl">PAUSE</span></div>`+
+   tk(3,'ff','+10 S')+tk(4,'next','NEXT')+
+   side(800,'EQ',ic('settings',24))+side(900,'QUEUE',ic('list',24))+
+  hint([['A','Pause'],['L1 R1','Prev / Next'],['Y','Options'],['B','Back']],'Side A · 04 / 11');
+}
+S.now=()=>nowPlaying(1);
+
+S.library=()=>{
+  const rows=[['Marble Arcade','Low Tide Radio · Pier Sessions','3:18','MP3'],['Midnight Courier','Kasetto Club · Night Drive FM','4:12','FLAC'],['Mirror Lake, 5 A.M.','Mina Okabe Trio · Still Water','6:02','FLAC'],['Modem Love Song','The Baud Rates · 56k Hearts','3:41','MP3'],['Monsoon on Channel 4','Static Garden · Late Programme','5:27','OGG'],['Moonlit Car Park','Low Tide Radio · Pier Sessions','2:58','MP3'],['Morning Shift at the Depot','Hollis & Vane · Timetables','4:36','FLAC'],['Mount Analog','Kasetto Club · Second Reel','7:14','FLAC']];
+  const L='A·C·E·G·I·K·M·O·Q·S·U·W·Y·#'.split('');
+  return topbar({parent:'Music',title:'Songs'})+
+  `<div class="seg abs" style="${A(32,84,960)}">${[['Songs','1,284',1],['Albums','96'],['Artists','141'],['Playlists','12'],['Folders','']].map(t=>`<div class="${t[2]?'on':''}">${t[0]}<small>${t[1]}</small></div>`).join('')}</div>
+   <div class="abs" style="${A(32,146,888)}">${rows.map((r,i)=>`<div class="row f ${i===3?'focus':''}">
+      ${i===1?'<div class="eqb"><i style="height:9px"></i><i style="height:20px"></i><i style="height:13px"></i><i style="height:17px"></i></div>':`<div class="ix">${String(611+i).padStart(4,'0')}</div>`}
+      <div class="g"><div class="t el">${r[0]}</div><div class="s el">${r[1]}</div></div><div class="tag">${r[3]}</div><div class="d tn" style="width:52px;text-align:right">${r[2]}</div></div>`).join('')}</div>
+   <div class="abs" style="${A(936,146,56,480)}background:var(--surface_2);border:2px solid var(--border_strong);border-radius:8px">
+     ${L.map((c,i)=>c==='·'?`<div class="abs" style="left:8px;top:${7+i*17.200+8}px;width:12px;height:2px;background:var(--border_strong)"></div>`
+        :`<div class="abs" style="left:0;top:${7+i*17.200}px;width:52px;height:18px;font:700 16px/18px var(--mono);text-align:center;color:var(--muted)">${c}</div>`).join('')}
+     <div class="abs" style="left:-14px;top:${7+12*17.200-8}px;width:64px;height:34px;background:var(--text);border-radius:6px;font:800 22px/34px var(--ui);color:var(--bg);text-align:center">M</div>
+     <div class="abs" style="left:-24px;top:${7+12*17.200+3}px;width:0;height:0;border:6px solid transparent;border-left:10px solid var(--accent_ink)"></div>
+   </div>
+   <div class="ro abs f" style="${A(32,638,960,60)}display:flex;align-items:center;gap:16px;padding:0 16px">
+     <svg width="64" height="30" viewBox="0 0 64 30"><g class="reel"><circle cx="15" cy="15" r="13" fill="var(--cs_hub)"/><circle cx="15" cy="15" r="6" fill="var(--readout_bg)"/><rect x="13" y="3" width="4" height="6" fill="var(--readout_bg)"/><rect x="13" y="21" width="4" height="6" fill="var(--readout_bg)"/></g><g class="reel"><circle cx="49" cy="15" r="13" fill="var(--cs_hub)"/><circle cx="49" cy="15" r="6" fill="var(--readout_bg)"/><rect x="47" y="3" width="4" height="6" fill="var(--readout_bg)"/><rect x="47" y="21" width="4" height="6" fill="var(--readout_bg)"/></g></svg>
+     <div class="el" style="font-size:18px;font-weight:700;width:330px">Midnight Courier <span class="dimtx" style="font-weight:600">· Kasetto Club</span></div>
+     <div style="flex:1">${scrub(38)}</div>${seg('01:36',24)}
+   </div>`+
+  hint([['A','Play'],['L2 R2','Letter'],['L1 R1','Tab'],['X','Sort'],['Y','Options']],'614 / 1,284 · A–Z');
+};
+
+S.video=()=>{
+  const vr=(y,i,l,v)=>`<div class="row f abs" style="${A(656,y,336,54)}border:2px solid var(--border);padding:0 14px">${ic(i,24)}<div class="g" style="font-size:20px;font-weight:700">${l}</div><div class="el" style="font-size:18px;color:var(--muted);font-weight:600;max-width:150px">${v}</div></div>`;
+  const tk=(i,g,l,cls='')=>`<div class="key f ${cls}" style="${A(236+i*112,506,104,72)}position:absolute;flex-direction:column;gap:3px">${tg(g,30)}<span class="kl">${l}</span></div>`;
+  return topbar({parent:'Video',title:'The Lighthouse Keepers'})+
+  `<div class="abs" style="${A(32,86,608,344)}border:2px solid var(--readout_edge);border-radius:6px;overflow:hidden;background:#000">${scene(604,340)}
+     <div class="abs" style="left:12px;top:12px;background:#0E0E14;color:#F4F1E8;font:700 16px/1 var(--mono);letter-spacing:2px;padding:6px 8px;border-radius:4px">PREVIEW</div>
+     <div class="abs" style="left:0;right:0;bottom:16px;text-align:center"><span style="background:#0E0E14;color:#F4F1E8;font-size:20px;font-weight:600;padding:4px 12px">The lamp has not gone out in forty years.</span></div></div>
+   <div class="lg abs" style="left:656px;top:88px">S01 · E03 · MKV 1080p</div>
+   <div class="abs el" style="${A(656,114,336)}font-size:26px;font-weight:800">Low Water</div>
+   <div class="abs el" style="${A(656,150,336)}font-size:18px;color:var(--muted);font-weight:600">48 min · 31 min left</div>
+   <div class="key on f focus" style="${A(656,186,336,60)}position:absolute;font-size:21px;font-weight:800">${ic('full',26)}Fullscreen</div>`+
+   vr(258,'cc','Subtitles','English')+vr(316,'vol','Audio','Japanese 2.0')+vr(374,'speed','Speed','1.0×')+
+  `<div class="abs tn" style="left:32px;top:454px;font:700 18px var(--mono)">17:02</div>
+   <div class="abs" style="${A(104,446,816)}">${scrub(35)}</div>
+   <div class="abs tn" style="left:936px;top:454px;font:700 18px var(--mono)">48:10</div>
+   <div class="key f" style="${A(32,506,192,72)}position:absolute">${tg('stop',26)}<span class="kl">STOP</span></div>`+
+   tk(0,'prev','PREV')+tk(1,'rew','−10 S')+tk(2,'pause','PAUSE','on')+tk(3,'ff','+30 S')+tk(4,'next','NEXT')+
+  `<div class="key f" style="${A(800,506,192,72)}position:absolute">${ic('list',26)}<span class="kl">CHAPTERS</span></div>
+   <div class="lg rule abs" style="${A(32,596,960)}">Up next</div>`+
+   [['E04 · The Relief Boat','51 min',5],['E05 · Fog Signal','47 min',6],['E06 · Night Mail','49 min',7]].map((e,i)=>`<div class="card f abs" style="${A(32+i*325,624,310,66)}display:flex;align-items:center;gap:12px;padding:0 10px">${art(e[2],80,46)}<div style="min-width:0"><div class="el" style="font-size:18px;font-weight:700">${e[0]}</div><div style="font-size:16px;color:var(--muted);margin-top:2px">${e[1]}</div></div></div>`).join('')+
+  hint([['A','Select'],['X','Fullscreen'],['L1 R1','Seek'],['Y','Options'],['B','Back']],'SD1 / Videos');
+};
+
+function games(focus){
+  const g=[['Star Courier DX','12h 04m',1],['Mossgrove Tales','3h 40m',0],['Turbo Kanji Rally','Not played',0],['Pocket Kingdoms (Rev 2)','41h 18m',1],['Abyss Diver','0h 52m',0],['Robo Garden Advance','7h 15m',0],['Skyline Drifters \'88','Not played',0],['Moon Postman','2h 09m',1]];
+  return topbar({title:'Games'})+
+  `<div class="seg abs" style="${A(32,84,960)}">${[['All','214'],['GBA','86',1],['SNES','52'],['PS1','31'],['GB','24'],['MD','21']].map(t=>`<div class="${t[2]?'on':''}">${t[0]}<small>${t[1]}</small></div>`).join('')}</div>`+
+  g.map((c,i)=>`<div class="card f ${focus&&i===1?'focus':''} abs" style="${A(32+(i%4)*244,150+Math.floor(i/4)*270,228,254)}padding:8px">
+     <div style="border:2px solid var(--key_edge);height:158px;overflow:hidden">${art(i,208,154)}</div>
+     <div class="el" style="font-size:20px;font-weight:700;margin-top:12px">${c[0]}</div>
+     <div style="display:flex;align-items:center;gap:8px;font-size:16px;color:var(--muted);margin-top:6px;font-weight:500"><span class="mono" style="font-weight:700">GBA</span>· ${c[1]}${c[2]?`<span style="margin-left:auto;color:var(--accent_ink)">${ic('star',18)}</span>`:''}</div></div>`).join('')+
+  hint([['A','Play'],['L1 R1','Console'],['L2 R2','Letter'],['X','Favorite'],['Y','Options']],'GBA · 2 / 86');
+}
+S.games=()=>games(1);
+
+S.settings=()=>{
+  const rail=[['sun','Display',1],['vol','Sound'],['wifi','Network'],['bt','Bluetooth'],['ctrl','Controls'],['sd','Storage'],['globe','Language & Time'],['power','Power'],['info','System']];
+  const row=(l,s,c,f)=>`<div class="row f ${f?'focus':''}" style="height:64px"><div class="g"><div class="t">${l}</div><div class="s el">${s}</div></div>${c}</div>`;
+  const val=v=>`<div style="display:flex;align-items:center;gap:12px;font-size:20px;font-weight:700"><span style="color:var(--muted)">‹</span>${v}<span style="color:var(--muted)">›</span></div>`;
+  return topbar({title:'Settings'})+
+  `<div class="abs" style="${A(32,86,280)}">${rail.map(r=>`<div class="f" style="display:flex;align-items:center;gap:14px;height:60px;margin-bottom:4px;padding:0 16px;border-radius:8px;font-size:20px;font-weight:700;${r[2]?'background:var(--focus);border-left:4px solid var(--accent_ink);padding-left:12px':''}">${ic(r[0],26)}${r[1]}</div>`).join('')}</div>
+   <div class="abs" style="left:320px;top:86px;width:2px;height:596px;background:var(--border)"></div>
+   <div class="abs" style="${A(336,86,656)}">
+     <div style="display:flex;align-items:baseline;gap:12px;height:40px"><div style="font-size:24px;font-weight:800">Display</div><div class="lg">7 settings</div></div>
+     ${row('Theme','Panel colour and readout tint',`<div class="seg" style="width:372px;height:44px" id="themeSeg">${['Alloy','Graphite','Midnight'].map(t=>`<div data-t="${t.toLowerCase()}" style="cursor:pointer">${t}</div>`).join('')}</div>`)}
+     ${row('Brightness','Also on FN1 / FN2',`<div style="width:300px">${fader(80)}</div><div class="ro" style="padding:6px 8px;border-radius:6px">${seg('80',24)}</div>`,1)}
+     ${row('Dim on battery','Lowers brightness below 20%','<div class="swi on">ON</div>')}
+     ${row('Night warmth','Warmer colours after sunset','<div class="swi">OFF</div>')}
+     ${row('Screen sleep','Turns the screen off when idle',val('2 minutes'))}
+     ${row('Text size','Lists, menus and Reader',val('Standard'))}
+     ${row('Reduce motion','Stops reels, marquees and meters','<div class="swi">OFF</div>')}
+   </div>`+
+  hint([['A','Adjust'],['◀▶','Change'],['L1 R1','Category'],['B','Back']],'Display');
+};
+
+S.cc=()=>{
+  const t=[['wifi','Wi-Fi','HomeNet 5G',1],['bt','Bluetooth','Buds Pro',1],['mute','Mute','Off'],['dnd','Quiet','Off'],['moon','Night','Off'],['plane','Airplane','Off'],['cam','Capture','Screen'],['lock','Lock','Hold']];
+  const fr=(y,i,l,v,f)=>`<div class="row f ${f?'focus':''} abs" style="${A(24,y,672,60)}border-bottom:0">${ic(i,28)}<div style="font-size:20px;font-weight:700;width:120px">${l}</div><div style="flex:1">${fader(v)}</div><div class="ro" style="padding:6px 8px;border-radius:6px">${seg(String(v),24)}</div></div>`;
+  return nowPlaying(0).replace(/class="hint"[\s\S]*$/,'class="hint" style="display:none"></div>')+`<div class="scrim"></div>
+  <div class="abs" style="${A(152,84,720,606)}background:var(--bg);border:3px solid var(--readout_edge);border-radius:12px">
+    <div class="abs" style="${A(24,18,672)}display:flex;align-items:center;gap:12px"><div class="stripes" style="height:22px"><i></i><i></i><i></i></div><div style="font-size:24px;font-weight:800">Control Center</div><div class="lg" style="margin-left:auto">86% · 5 h 20 m left</div></div>
+    ${fr(60,'vol','Volume',72,1)}${fr(122,'sun','Brightness',80)}
+    ${t.map((x,i)=>`<div class="key f ${x[3]?'on':''} abs" style="${A(24+(i%4)*171,198+Math.floor(i/4)*98,159,86)}position:absolute;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 14px;gap:5px">
+        <div style="display:flex;gap:8px;align-items:center;font-size:18px;font-weight:800;width:100%">${ic(x[0],24)}<span class="el">${x[1]}</span></div>
+        <div class="el" style="font:700 16px/1 var(--mono);width:100%">${x[2].toUpperCase()}</div></div>`).join('')}
+    <div class="ro abs" style="${A(24,400,672,74)}display:flex;align-items:center;gap:12px;padding:0 12px 0 16px">
+      <div style="flex:1;min-width:0"><div class="lg">▶ Now playing</div><div class="el" style="font-size:20px;font-weight:700;margin-top:8px">Neon Harbour <span class="dimtx" style="font-size:18px;font-weight:600">· Kasetto Club</span></div></div>
+      ${['prev','pause','next'].map(k=>`<div class="key f ${k==='pause'?'on':''}" style="width:60px;height:52px">${tg(k,24)}</div>`).join('')}
+    </div>
+    <div class="lg rule abs" style="${A(24,492,672)}">Power</div>
+    ${[['moon','Sleep'],['restart','Restart'],['power','Power off']].map((p,i)=>`<div class="key f abs" style="${A(24+i*228,520,216,60)}position:absolute;font-size:20px">${ic(p[0],24)}${p[1]}</div>`).join('')}
+  </div>`+hint([['A','Toggle'],['◀▶','Adjust'],['B','Close'],['MENU','Close']],'Control Center');
+};
+
+S.empty=()=>topbar({title:'Video'})+
+  `<div class="seg abs" style="${A(32,84,960)}">${[['All','0',1],['Movies','0'],['Shows','0'],['Folders','']].map(t=>`<div class="${t[2]?'on':''}">${t[0]}<small>${t[1]}</small></div>`).join('')}</div>
+   <div class="abs" style="left:392px;top:176px">
+     <svg width="240" height="148" viewBox="0 0 240 148" fill="none" stroke="var(--border_strong)" stroke-width="3"><rect x="2" y="2" width="236" height="144" rx="10"/><rect x="40" y="34" width="160" height="56" rx="8"/><circle cx="76" cy="62" r="14"/><circle cx="164" cy="62" r="14"/><path d="M56 146l12-30h104l12 30"/></svg>
+     <div class="grille abs" style="left:98px;top:44px;width:44px;height:36px"></div></div>
+   <div class="abs" style="${A(162,350,700)}text-align:center;font-size:30px;font-weight:800">No tape in the deck</div>
+   <div class="abs" style="${A(212,400,600)}text-align:center;font-size:20px;line-height:28px;color:var(--muted)">There are no videos on this card yet. Copy files to <b style="color:var(--text)">SD1 / Videos</b>, or send them from a computer with Web Companion.</div>
+   <div class="key on f focus" style="${A(272,494,232,60)}position:absolute;font-size:21px;font-weight:800">${ic('files',26)}Open Files</div>
+   <div class="key f" style="${A(520,494,232,60)}position:absolute;font-size:21px">${ic('globe',26)}Web Companion</div>
+   <div class="lg abs" style="${A(162,590,700)}justify-content:center">MKV · MP4 · AVI · WEBM · Subtitles SRT / ASS</div>`+
+  hint([['A','Open Files'],['L1 R1','Tab'],['B','Back']],'SD1 / Videos · 0 items');
+
+S.modal=()=>games(0).replace(/class="hint"[\s\S]*$/,'class="hint" style="display:none"></div>')+`<div class="scrim"></div>
+  <div class="abs" style="${A(212,216,600,316)}background:var(--surface);border:3px solid var(--readout_edge);border-radius:12px;overflow:hidden">
+    <div class="hazard"></div>
+    <div style="padding:26px 32px 0">
+      <div style="display:flex;align-items:center;gap:12px;color:var(--danger)">${ic('trash',28)}<div class="lg" style="color:var(--danger)">Cannot be undone</div></div>
+      <div style="font-size:24px;font-weight:800;margin-top:14px">Delete this save?</div>
+      <div style="font-size:20px;line-height:28px;color:var(--muted);margin-top:10px"><b style="color:var(--text)">Star Courier DX</b> · Slot 2 · 12h 04m played. The game itself stays on the card.</div>
+      <div style="display:flex;gap:16px;margin-top:26px">
+        <div class="key f focus" style="flex:1;height:60px;font-size:21px">Keep save</div>
+        <div class="key danger f" style="flex:1;height:60px;font-size:21px;font-weight:800">Delete</div>
+      </div>
+    </div>
+  </div>`+hint([['A','Select'],['◀▶','Choose'],['B','Cancel']],'Slot 2');
+
+/* ============================ page assembly ============================ */
+const LIST=[
+ ['home','1 · Home','Now Playing lives in the readout window (cassette reels show progress). Continue is a separate pair of cards. Six source keys, then Recent / Search / Settings. <b>SDL2:</b> readout = bordered rrect; tiles = draw_keycap() at 309×146; focused tile = focus fill + 3 px inset ring.'],
+ ['now','2 · Music — Now Playing (signature)','Dot-matrix title, 7-segment counter, LED level ladder, cassette whose tape packs are the progress bar, tape-scale scrub, piano-key transport. Pause is accent-filled because it is the on-state; the ink halo is what says it is focused. <b>SDL2:</b> cassette = one texture + two clipped circles + hub sprite strip; everything else is draw_rect().'],
+ ['library','3 · Music Library','Eight 60 px hairline rows instead of five cards. The tuner dial on the right is the letter jump (L2 / R2): the pointer and ink flag show the current letter. Mini deck stays docked. <b>SDL2:</b> rows = draw_hline(); focused row = draw_focus_row(); dial = bordered rrect + tick loop.'],
+ ['video','4 · Video Controls','True 16:9 embedded preview (libmpv texture), one explicit Fullscreen key that is the default focus, values as rows, same transport and scrub as Music. <b>SDL2:</b> preview = SDL_Texture in a 2 px frame; Fullscreen = primary keycap + halo.'],
+ ['games','5 · Games','Band-switch console selector with counts, 4×2 cover wall with full art (not cropped to 16:9), one metadata pattern per card. <b>SDL2:</b> selector = bordered rrect + dividers; card = bordered rrect + art texture.'],
+ ['settings','6 · Settings','Nine-item rail that fits without scrolling. Selected-but-unfocused rail item = focus fill + 4 px accent_ink bar; the focused row carries the ring. Faders, slide switches with ON / OFF text, live theme switch.'],
+ ['cc','7 · Control Center overlay','A panel over the running screen behind a flat 86% scrim. Two tiles are on (accent), focus is on Volume (ring): the two never look alike. Power keys are plain and never the default.'],
+ ['empty','8a · Empty state','Outline sprite, one title, one instruction, one primary key with default focus.'],
+ ['modal','8b · Confirmation modal','Hazard band + danger key for the destructive choice; default focus is the safe key. No key hints inside the modal, only on the hint bar.'],
+];
+const btn=(x,y,l)=>`<i style="left:${x}px;top:${y}px;width:96px;height:96px;border-radius:48px;line-height:88px">${l}</i>`;
+const CTL=`<div class="ctl"><i style="left:150px;top:100px;width:100px;height:290px;border-radius:14px"></i><i style="left:55px;top:195px;width:290px;height:100px;border-radius:14px"></i><i style="left:153px;top:198px;width:94px;height:94px;border:0"></i>
+ ${btn(880,80,'X')}${btn(980,180,'A')}${btn(780,180,'Y')}${btn(880,280,'B')}
+ <i style="left:300px;top:450px;width:130px;height:130px;border-radius:65px"></i><i style="left:750px;top:450px;width:130px;height:130px;border-radius:65px"></i>
+ <i style="left:500px;top:420px;width:76px;height:30px;border-radius:15px"></i><i style="left:604px;top:420px;width:76px;height:30px;border-radius:15px"></i><i style="left:560px;top:500px;width:60px;height:60px;border-radius:30px"></i></div>`;
+const q=new URLSearchParams(location.search), root=document.documentElement;
+const host=document.getElementById('screens'), jump=document.getElementById('jump');
+LIST.forEach(([id,name,cap])=>{
+  host.insertAdjacentHTML('beforeend',`<section class="shot" id="${id}"><h3>${name}</h3><div class="cap">${cap}</div><div class="dev"><div class="frame"><div class="scr" data-s="${id}">${S[id]()}</div></div>${CTL}</div></section>`);
+  jump.insertAdjacentHTML('beforeend',`<a href="#${id}">${name.split(' · ')[0]}</a>`);
+});
+function setTheme(t){root.dataset.theme=t;document.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  document.querySelectorAll('.scr .hint .meta').forEach(m=>{if(/^(Alloy|Graphite|Midnight)$/i.test(m.textContent))m.textContent=t});
+  document.querySelectorAll('.scr[data-s=home] .key .kl').forEach(k=>{if(/^(ALLOY|GRAPHITE|MIDNIGHT)$/.test(k.textContent))k.textContent=t.toUpperCase()});}
+let Z=1;function setZoom(z){Z=z;const dv=document.body.classList.contains('device');document.querySelectorAll('.shot').forEach(s=>{s.style.width=(dv?1186:1024)*z+'px';s.querySelector('.dev').style.zoom=z});
+  document.querySelectorAll('[data-z]').forEach(b=>b.classList.toggle('on',+b.dataset.z===+z));}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t)setTheme(t.dataset.t);const z=e.target.closest('[data-z]');if(z)setZoom(+z.dataset.z);const dv=e.target.closest('#devbtn');if(dv){document.body.classList.toggle('device');dv.classList.toggle('on');setZoom(Z)}});
+if(q.get('s')){document.body.classList.add('bare');document.getElementById(q.get('s')).classList.add('pick')}
+if(q.get('d')){document.body.classList.add('device');document.getElementById('devbtn').classList.add('on')}
+setTheme(q.get('t')||'alloy'); setZoom(+(q.get('z')||1));
+
+/* arrow-key spatial focus demo */
+let active=document.querySelector('.scr');
+document.querySelectorAll('.scr').forEach(s=>s.addEventListener('mouseenter',()=>active=s));
+if(q.get('s'))active=document.querySelector(`.scr[data-s="${q.get('s')}"]`);
+document.addEventListener('keydown',e=>{
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]; if(!d||!active)return; e.preventDefault();
+  const cur=active.querySelector('.f.focus')||active.querySelector('.f'); const all=[...active.querySelectorAll('.f')];
+  const sc=active.querySelector('.scrim'); const pool=sc?all.filter(x=>sc.compareDocumentPosition(x)&4):all;
+  const c=cur.getBoundingClientRect(),cx=c.left+c.width/2,cy=c.top+c.height/2; let best=null,bs=1e9;
+  pool.forEach(x=>{if(x===cur)return;const r=x.getBoundingClientRect(),dx=r.left+r.width/2-cx,dy=r.top+r.height/2-cy;
+    const along=dx*d[0]+dy*d[1],across=Math.abs(dx*d[1])+Math.abs(dy*d[0]); if(along<6)return; const s=along+across*2.500; if(s<bs){bs=s;best=x}});
+  if(best){active.querySelectorAll('.f.focus').forEach(x=>x.classList.remove('focus'));best.classList.add('focus')}
+});
+
+/* token + contrast tables, computed from the live CSS */
+const TOK=['bg','surface','surface_2','focus','border','border_strong','text','muted','accent','accent_ink','accent_fg','focus_ring','ok','danger','danger_fg','key_edge','readout_bg','readout_ink','readout_text','readout_muted','readout_dim','readout_edge','vu_hot','stripe_a','stripe_b','stripe_c'];
+const ROLE={bg:'Panel canvas, top bar',surface:'Key faces, cards, modals',surface_2:'Wells, slots, hint-bar base plate, scrim',focus:'Focused row / card fill',border:'Hairlines, rules',border_strong:'Key edge + lip, control boundaries (≥ 3:1)',text:'Primary ink',muted:'Secondary ink, legends',accent:'On-state / primary fill only',accent_ink:'Accent as text, glyph, progress fill',accent_fg:'Ink on accent',focus_ring:'3 px focus ring / halo',ok:'Connected, success',danger:'Destructive, error',danger_fg:'Ink on danger fill',key_edge:'Edge of accent / danger keys, overlay frame',readout_bg:'Display glass',readout_ink:'Lit segments, dots, readout legends',readout_text:'TTF text on glass',readout_muted:'Secondary text on glass',readout_dim:'Unlit segments / dots (decorative)',readout_edge:'Glass frame',vu_hot:'Top 3 VU segments',stripe_a:'Tri-stripe 1 (= accent)',stripe_b:'Tri-stripe 2',stripe_c:'Tri-stripe 3'};
+const TH=['alloy','graphite','midnight'], V={};
+TH.forEach(t=>{const p=document.createElement('div');p.dataset.theme=t;document.body.appendChild(p);const cs=getComputedStyle(p);V[t]={};TOK.forEach(k=>V[t][k]=cs.getPropertyValue('--'+k).trim());p.remove()});
+const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255).map(v=>v<=.03928?v/12.920:((v+.055)/1.055)**2.400);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+const cr=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+document.getElementById('tokens').innerHTML='<table><tr><th>Token (<code>theme.h</code> field)</th><th>1 · Alloy (default)</th><th>2 · Graphite</th><th>3 · Midnight</th><th>Role</th></tr>'+
+  TOK.map(k=>`<tr><td><code>${k}</code></td>${TH.map(t=>`<td><span class="sw" style="background:${V[t][k]}"></span><span style="font-family:var(--mono)">${V[t][k]}</span></td>`).join('')}<td>${ROLE[k]}</td></tr>`).join('')+'</table>';
+const PAIRS=[['text','bg',4.500,'Titles on panel'],['text','surface',4.500,'Key and card labels'],['text','focus',4.500,'Focused row title'],['text','surface_2',4.500,'Hint bar'],
+ ['muted','bg',4.500,'Legends, metadata'],['muted','surface',4.500,'Card metadata'],['muted','focus',4.500,'Focused row subtitle'],['muted','surface_2',4.500,'Hint labels, dial letters'],
+ ['accent_fg','accent',4.500,'Label on on-state key'],['accent_ink','bg',4.500,'Accent as text / glyph'],['accent_ink','surface',4.500,''],['accent_ink','focus',4.500,'Rail selection bar, star'],['accent_ink','surface_2',3,'Scrub / fader fill vs track'],
+ ['danger_fg','danger',4.500,'Delete key label'],['danger','surface',4.500,'Danger legend in modal'],['danger','bg',4.500,''],['ok','bg',4.500,'Status LEDs / text'],
+ ['focus_ring','bg',3,'Halo on panel'],['focus_ring','surface',3,'Halo in modal / ring on card'],['focus_ring','focus',3,'Inset ring on focused row'],
+ ['border_strong','bg',3,'Key edge on panel'],['border_strong','surface',3,'Key edge vs face'],['border_strong','surface_2',3,'Slot / well edge'],
+ ['readout_ink','readout_bg',4.500,'Segments, dot matrix'],['readout_text','readout_bg',4.500,'Text on glass'],['readout_muted','readout_bg',4.500,'Secondary on glass'],
+ ['key_edge','accent',3,'Edge of accent key'],
+ ['accent','bg',0,'By design: accent keys always carry key_edge (Alloy) and never rely on fill vs panel'],
+ ['focus_ring','accent',0,'By design: halo sits 2 px outside the key on bg/surface, never touching accent'],
+ ['readout_dim','readout_bg',0,'By design: unlit ghost segments are decoration'],['border','bg',0,'By design: hairlines are decorative; controls use border_strong']];
+document.getElementById('contrast').innerHTML='<table><tr><th>Pair (fg / bg)</th><th>Alloy</th><th>Graphite</th><th>Midnight</th><th>Need</th><th>Used for</th></tr>'+
+  PAIRS.map(([a,b,m,n])=>`<tr><td><code>${a}</code> / <code>${b}</code></td>${TH.map(t=>{const v=cr(V[t][a],V[t][b]);return `<td class="n ${m&&v<m?'bad':''}">${v.toFixed(2)}</td>`}).join('')}<td class="n">${m?m+':1':'—'}</td><td>${n}</td></tr>`).join('')+'</table>';
+/* readability self-check: smallest rendered text inside any device frame */
+let mn=99,where='';document.querySelectorAll('.scr *').forEach(el=>{const own=[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());if(!own)return;
+  const fs=parseFloat(el.tagName==='text'?(el.getAttribute('font-size')||getComputedStyle(el).fontSize):getComputedStyle(el).fontSize);if(fs<mn){mn=fs;where=el.textContent.trim().slice(0,24)}});
+document.querySelector('.selfcheck').innerHTML=`<b>Self-check:</b> smallest text in the nine device frames is <b>${mn} px</b>${mn<16?' (FAIL: “'+where+'”)':' (floor 16 px holds)'}.`;
+document.title+=' | minfont='+mn;
+</script>
+</body>
+</html>

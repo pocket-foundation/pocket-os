@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKET_WEBD
+	bool "pocket-webd"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  PocketOS LAN Web Companion (Rust). Disabled at runtime by
+	  default; the handheld UI enables it through the control
+	  socket /tmp/pocket-webd.sock. Serves an embedded web app for
+	  file transfer, uploads, music control and device status on
+	  the LAN with PIN/QR pairing. See docs/web-companion.md.

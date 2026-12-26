@@ -1,0 +1,106 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# wpa_cli action script (started by pocket-net: wpa_cli -a). Arguments: <iface> <event>.
+# CONNECTED: renew the DHCP lease, re-apply the power save wish (off unless the
+# UI asked for it), sync the clock, mark the
+# network most recently used. DISCONNECTED: release the lease, flush the address,
+# and start pocket-net wifi-relink (fast rejoin with a short backoff; it does
+# nothing when the user turned Wi-Fi off, a user join runs, or while suspended).
+# Link events go to /var/log/pocketos-wifi.log (tmpfs) and, one line per
+# connect / drop, to the persistent journal (ROMS partition, survives a reboot:
+# what a drop looked like is otherwise gone by the time anyone asks).
+# docs/ux/network-settings.md §11.2, docs/wifi-diagnostics.md.
+IFACE="${1:-wlan0}"
+EV="${2:-}"
+RUN_DIR="${POCKET_NET_RUN:-/run/pocketos}"
+CTRL="${WPA_CTRL_DIR:-/var/run/wpa_supplicant}"
+NET="${POCKET_NET_BIN:-/usr/libexec/pocketos/pocket-net}"
+DHCP_PID="${RUN_DIR}/udhcpc.${IFACE}.pid"
+LINK_LOG="${POCKET_NET_LINK_LOG:-/var/log/pocketos-wifi.log}"
+llog() { echo "[$(date '+%H:%M:%S')] [link] $*" >> "$LINK_LOG" 2>/dev/null; }
+WPA_LOG="${POCKET_NET_WPA_LOG:-/var/log/wpa_supplicant.log}"
+DATA="${POCKET_FILES_ROOT:-/mnt/SD1}"
+JOURNAL="${POCKET_NET_JOURNAL:-$DATA/.pocketos/logs/wifi-events.log}"
+SINCE="${RUN_DIR}/wifi-since"      # uptime (s) of the last CONNECTED
+DOWN_AT="${RUN_DIR}/wifi-down"     # uptime (s) of the last unasked drop, until CONNECTED
+LAST_DROP="${RUN_DIR}/wifi-last-drop"   # "<epoch>|<reason code>|<words>" for the UI (wifi-status)
+up_s() { cut -d. -f1 /proc/uptime; }
+# Appends only on events (a few lines a day), trimmed at 64 KiB: no flash wear to speak of.
+jlog() {
+    grep -q " $DATA " /proc/mounts 2>/dev/null || return 0
+    mkdir -p "${JOURNAL%/*}" 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$JOURNAL" 2>/dev/null
+    [ "$(wc -c < "$JOURNAL" 2>/dev/null || echo 0)" -gt 65536 ] && tail -c 32768 "$JOURNAL" > "$JOURNAL.tmp" && mv -f "$JOURNAL.tmp" "$JOURNAL"
+    return 0
+}
+# IEEE 802.11 reason code -> words. locally_generated=1 means this side ended it
+# (mac80211 reports beacon loss / an unanswered AP probe as a local reason 4).
+reason_words() {   # code local: short words for the UI (the journal keeps code and kernel lines)
+    case "$1:$2" in
+        4:1|34:1) echo "lost contact with the router" ;;
+        3:1)      echo "left on purpose" ;;
+        15:*)     echo "password check timed out" ;;
+        16:*)     echo "router key renewal timed out" ;;
+        2:0|6:0|7:0) echo "router forgot this device" ;;
+        4:0)      echo "router dropped it as idle" ;;
+        5:0)      echo "router is full" ;;
+        3:0|8:0)  echo "router ended it" ;;
+        34:0)     echo "router lost too many packets" ;;
+        *)        echo "reason $1" ;;
+    esac
+}
+
+wcli() { wpa_cli -p "$CTRL" -i "$IFACE" "$@" 2>/dev/null; }
+udhcpc_sig() { [ -f "$DHCP_PID" ] && kill "-$1" "$(cat "$DHCP_PID")" 2>/dev/null; }
+id_hex() { wcli get_network "$1" id_str | sed -n 's/^"\([0-9a-fA-F]*\)"$/\1/p'; }
+
+case "$EV" in
+    CONNECTED)
+        rm -f "${RUN_DIR}/wifi-fail"
+        b=$(wcli status | sed -n 's/^bssid=//p')
+        [ -n "$b" ] && echo "$b" > "${RUN_DIR}/wifi-bssid"   # pocket-net wifi-relink: the AP to look for
+        llog "connected ($b)"
+        if [ -f "$DOWN_AT" ]; then back=" after $(( $(up_s) - $(cat "$DOWN_AT") )) s down"; else back=""; fi
+        rm -f "$DOWN_AT" "${RUN_DIR}/wifi-relink.pid"   # back: a relink still watching ends at its next look
+        up_s > "$SINCE"
+        jlog "connected bssid=$b$back rssi=$(wcli signal_poll | sed -n 's/^RSSI=//p') ps=$(iw dev "$IFACE" get power_save 2>/dev/null | awk '{ print $3 }')"
+        udhcpc_sig USR1
+        "$NET" wifi-ps-apply >/dev/null 2>&1   # off unless the screen is off and the UI asked (wifi-powersave)
+        /usr/libexec/pocketos/pocket-time sync --if-auto </dev/null >/dev/null 2>&1 &   # docs/date-time.md
+        id=$(wcli status | sed -n 's/^id=//p')
+        [ -n "$id" ] && h=$(id_hex "$id") && [ -n "$h" ] && { echo "$h" > "${RUN_DIR}/wifi-cur-hex"; "$NET" wifi-bump "$h" >/dev/null 2>&1; }
+        ;;
+    DISCONNECTED)
+        # The supplicant logs the reason just before it tells wpa_cli.
+        d=$(grep 'CTRL-EVENT-DISCONNECTED' "$WPA_LOG" 2>/dev/null | tail -n 1)
+        code=$(printf '%s' "$d" | sed -n 's/.*reason=\([0-9]*\).*/\1/p')
+        loc=0; case "$d" in *locally_generated=1*) loc=1 ;; esac
+        words=$(reason_words "${code:-0}" "$loc")
+        held=""; [ -f "$SINCE" ] && held=" after $(( $(up_s) - $(cat "$SINCE") )) s connected"
+        rm -f "$SINCE"
+        # Kernel cause: CQM / deauth lines from the last 10 s only (older ones belong to other events).
+        kern=$(dmesg 2>/dev/null | awk -v now="$(cut -d' ' -f1 /proc/uptime)" '
+            /CQM|Connection to AP|deauthenticat|disassociat/ {
+                t = $0; sub(/^\[ */, "", t); sub(/\].*/, "", t)
+                if (t + 0 >= now - 10) { m = $0; sub(/^\[[^]]*\] */, "", m); out = out m ";" }
+            } END { printf "%s", out }')
+        # Asked-for drops (wi-fi off, suspend, a user join, wifi-inet-check's own
+        # reassociate in the last 15 s) are not outages.
+        asked=""; [ -f "$DATA/.pocketos/wifi/off" ] || [ -f "${RUN_DIR}/wifi-suspended" ] || [ -f "${RUN_DIR}/wifi-connect.pid" ] && asked=" (asked)"
+        n=$(cat "${RUN_DIR}/wifi-nudge-at" 2>/dev/null)
+        [ -n "$n" ] && [ $(( $(up_s) - n )) -lt 15 ] && { asked=" (asked)"; words="data path reset: the router stopped answering"; }
+        [ -n "$asked" ] || { up_s > "$DOWN_AT"; echo "$(date +%s)|${code:-0}|$words" > "$LAST_DROP"; }
+        jlog "DISCONNECTED$asked reason=${code:-?} local=$loc ($words)$held ps=$(iw dev "$IFACE" get power_save 2>/dev/null | awk '{ print $3 }') kernel: ${kern:-none}"
+        rm -f "${RUN_DIR}/wifi-inet"
+        udhcpc_sig USR2
+        ip addr flush dev "$IFACE" 2>/dev/null
+        "$NET" wifi-relink </dev/null >/dev/null 2>&1 &
+        ;;
+    *SSID-TEMP-DISABLED*reason=WRONG_KEY*)
+        # Only some wpa_cli builds forward this; pocket-net wifi-status also
+        # infers it from the network's TEMP-DISABLED flag.
+        id=$(printf '%s\n' "$EV" | sed -n 's/.*[[:space:]]id=\([0-9]*\).*/\1/p')
+        [ -n "$id" ] && h=$(id_hex "$id") && [ -n "$h" ] && echo "$h" > "${RUN_DIR}/wifi-fail"
+        ;;
+esac
+exit 0

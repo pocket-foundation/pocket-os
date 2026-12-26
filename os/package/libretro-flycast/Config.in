@@ -1,0 +1,13 @@
+config BR2_PACKAGE_LIBRETRO_FLYCAST
+	bool "libretro-flycast"
+	depends on BR2_PACKAGE_BRICK_PRO_VENDOR # libEGL, libGLESv2
+	depends on BR2_PACKAGE_SDL2 # the Khronos headers it bundles
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_ZLIB
+	help
+	  libretro core: Sega Dreamcast (Flycast, ARM64 JIT, OpenGL ES).
+	  Installs /usr/lib/libretro/flycast_libretro.so for the
+	  PocketOS in-process libretro host. Draws with the GPU
+	  (retroarch_hw.c). Systems: dreamcast.
+
+	  https://github.com/flyinghead/flycast

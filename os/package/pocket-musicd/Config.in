@@ -1,0 +1,5 @@
+config BR2_PACKAGE_POCKET_MUSICD
+	bool "pocket-musicd"
+	depends on BR2_PACKAGE_FFMPEG # opus, m4a (aac / alac), ogg vorbis: ffdec.c
+	help
+	  PocketOS always-on background music daemon with Unix socket IPC.

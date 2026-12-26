@@ -1,0 +1,53 @@
+#!/bin/bash
+# PocketOS CFW "mod" file for PortMaster. Ports source it after control.txt
+# ([ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source ...; CFW_NAME comes from
+# /usr/lib/os-release NAME=PocketOS). pocket-port-run copies it into $controlfolder before
+# every launch because PortMaster self-updates may replace that folder.
+# Source of truth: /usr/share/pocketos/portmaster/mod_PocketOS.txt (do not edit the copy).
+
+# No framebuffer console on the vendor kernel (CONFIG_FRAMEBUFFER_CONSOLE unset).
+CUR_TTY=/dev/null
+
+# 1024x768 4:3 panel.
+export GODOT_OPTS="--resolution 1024x768 -f"
+export GODOT2_OPTS="-r 1024x768 -f"
+
+# device_info.txt cannot see I2C sticks behind a uinput pad and reports 0 [verify on HW].
+export ANALOG_STICKS=2
+
+# PocketOS-Gamepad SDL mapping (UNVERIFIED, see the db file header).
+# control.txt's get_controls (run after this file) copies PortMaster's whole
+# gamecontrollerdb (~470 KB) into /tmp/gamecontrollerdb.txt and into
+# $sdl_controllerconfig. Never export that variable or put the whole db in
+# SDL_GAMECONTROLLERCONFIG: one environment string over 128 KiB makes every
+# exec fail with E2BIG ("tee: Argument list too long"). So wrap get_controls:
+# put our line first in the db file and keep $sdl_controllerconfig to our line
+# (gptokeyb and ports pass it as SDL_GAMECONTROLLERCONFIG).
+# pocket-port-run picks the layout file (settings > gaming > port buttons).
+_pocketos_db="${POCKETOS_PAD_DB:-/usr/share/pocketos/portmaster/gamecontrollerdb.pocketos.txt}"
+POCKETOS_PAD_MAP="$(grep -v '^#' "$_pocketos_db" 2>/dev/null | grep -v '^$')"
+export SDL_GAMECONTROLLERCONFIG="$POCKETOS_PAD_MAP"
+if declare -f get_controls >/dev/null 2>&1 && ! declare -f _pocketos_pm_get_controls >/dev/null 2>&1; then
+    eval "$(declare -f get_controls | sed '1s/^get_controls/_pocketos_pm_get_controls/')"
+    get_controls() {
+        _pocketos_pm_get_controls "$@"
+        if [ -n "$POCKETOS_PAD_MAP" ]; then
+            { printf '%s\n' "$POCKETOS_PAD_MAP"; cat "${SDL_GAMECONTROLLERCONFIG_FILE:-/tmp/gamecontrollerdb.txt}" 2>/dev/null; } \
+                > /tmp/gamecontrollerdb.pocketos.tmp && mv -f /tmp/gamecontrollerdb.pocketos.tmp /tmp/gamecontrollerdb.txt
+            export SDL_GAMECONTROLLERCONFIG_FILE=/tmp/gamecontrollerdb.txt
+            sdl_controllerconfig="$POCKETOS_PAD_MAP"
+        fi
+        ANALOGSTICKS=2
+        LOWRES=N
+    }
+fi
+unset _pocketos_db
+
+# libretro ports call $raloc/retroarch: PocketOS's shim runs the core in pocketos-ui.
+raloc=/usr/bin
+raconf=""
+
+# Record what is running (diagnostics only).
+pm_platform_helper() {
+    printf '%s\n' "$1" > /run/pocketos/port.name 2>/dev/null || true
+}

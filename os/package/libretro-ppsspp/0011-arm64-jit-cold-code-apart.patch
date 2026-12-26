@@ -1,0 +1,198 @@
+ARM64 IR JIT: code that rarely runs is kept apart from the blocks
+
+Big games run megabytes of blocks a frame, more than the second level cache of a
+small CPU holds. The way out of a block for "time is up" and "not linked yet"
+goes to the upper part of the code space, so the blocks get smaller.
+
+--- a/Core/MIPS/ARM64/Arm64IRAsm.cpp
++++ b/Core/MIPS/ARM64/Arm64IRAsm.cpp
+@@ -167,7 +167,8 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
+ 	// Fixed registers, these are always kept when in Jit context.
+ 	MOVP2R(MEMBASEREG, mipsState->space->base);
+ 	MOVP2R(CTXREG, mipsState);
+-	MOVP2R(JITBASEREG, GetBasePtr());
++	MOVP2R(JITBASEREG, GetBasePtr() - BLOCK_CHECK_LEN);
++	MOVP2R(SHADOWREG, mipsState->space->blockShadow);
+ 
+ 	LoadStaticRegisters();
+ 	WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
+@@ -223,13 +224,18 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
+ 			MovFromPC(SCRATCH1);
+ 			WriteDebugPC(SCRATCH1);
+ 			ANDI2R(SCRATCH1, SCRATCH1, Memory::BLOCK_SHADOW_ENTRY_MASK);
+-			MOVP2R(SCRATCH2_64, mipsState->space->blockShadow);
+ 			hooks_.dispatchFetch = GetCodePtr();
+-			LDR(SCRATCH1, SCRATCH2_64, SCRATCH1_64);
++			LDR(SCRATCH1, SHADOWREG, SCRATCH1_64);
+ 			// The entry is the block's offset into the code space, or 0 for none.
+ 			FixupBranch skipJump = CBZ(SCRATCH1);
+ 				ADD(SCRATCH1_64, JITBASEREG, SCRATCH1_64);
++				ADDI2R(SCRATCH1_64, SCRATCH1_64, BLOCK_CHECK_LEN);
+ 				BR(SCRATCH1_64);
++
++			noBlock_ = GetCodePtr();
++			// The hook's checked entry, BLOCK_CHECK_LEN before it: only a jr comes here, PC in SCRATCH1.
++			MovToPC(SCRATCH1);
++			HINT(HINT_NOP);
+ 			SetJumpTarget(skipJump);
+ 
+ 			// No block found, let's jit.  We don't need to save static regs, they're all callee saved.
+--- a/Core/MIPS/ARM64/Arm64IRCompBranch.cpp
++++ b/Core/MIPS/ARM64/Arm64IRCompBranch.cpp
+@@ -52,21 +52,15 @@ void Arm64JitBackend::CompIR_Exit(IRInst inst) {
+ 		FlushAll();
+ 		MOV(SCRATCH1, exitReg);
+ 		// The dispatcher's lookup, here: each of these then has its own indirect branch, which the
+-		// CPU predicts far better than one shared by every jr. Anything unusual goes the long way.
+-		MovToPC(SCRATCH1);
++		// CPU predicts far better than one shared by every jr. The checked entry looks at the downcount.
+ 		{
+-			// Out of the downcount, or no block yet: the dispatcher, with the PC stored.
+-			FixupBranch inTime = TBZ(DOWNCOUNTREG, 31);
+-			B(hooks_.dispatcher);
+-			SetJumpTarget(inTime);
+-			ANDI2R(SCRATCH1, SCRATCH1, Memory::BLOCK_SHADOW_ENTRY_MASK);
+-			MOVP2R(SCRATCH2_64, mips_->space->blockShadow);
+-			LDR(SCRATCH1, SCRATCH2_64, SCRATCH1_64);
+-			FixupBranch found = CBNZ(SCRATCH1);
+-			B(dispatcherNoCheck_);
++			ANDI2R(SCRATCH2, SCRATCH1, Memory::BLOCK_SHADOW_ENTRY_MASK);
++			LDR(SCRATCH2, SHADOWREG, SCRATCH2_64);
++			FixupBranch found = CBNZ(SCRATCH2);
++			B(noBlock_);
+ 			SetJumpTarget(found);
+-			ADD(SCRATCH1_64, JITBASEREG, SCRATCH1_64);
+-			BR(SCRATCH1_64);
++			ADD(SCRATCH2_64, JITBASEREG, SCRATCH2_64);
++			BR(SCRATCH2_64);
+ 		}
+ 		break;
+ 
+--- a/Core/MIPS/ARM64/Arm64IRJit.cpp
++++ b/Core/MIPS/ARM64/Arm64IRJit.cpp
+@@ -136,7 +136,7 @@ static void NoBlockExits() {
+ 
+ // TODO: Much of this function should be merged with the same function for the other backends.
+ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *instructions, int count) {
+-	if (GetSpaceLeft() < 0x800)
++	if (BlockSpaceLeft() < 0x800)
+ 		return false;
+ 
+ 	// An accurate dot product can flush several registers around its call.
+@@ -177,8 +177,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
+ 
+ 		// Check the sign bit to check if negative.
+ 		FixupBranch normalEntry = TBZ(DOWNCOUNTREG, 31);
+-		MOVI2R(SCRATCH1, startPC);
+-		B(outerLoopPCInSCRATCH1_);
++		B(WriteColdJump(startPC, outerLoopPCInSCRATCH1_));
+ 		SetJumpTarget(normalEntry);
+ 	}
+ 
+@@ -213,7 +212,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
+ 			regs_.FlushAll(jo.Disabled(JitDisable::REGALLOC_GPR), jo.Disabled(JitDisable::REGALLOC_FPR));
+ 
+ 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
+-		if (GetSpaceLeft() < 0x800) {
++		if (BlockSpaceLeft() < 0x800) {
+ 			compilingBlockNum_ = -1;
+ 			EndWrite();
+ 			return false;
+@@ -310,6 +309,32 @@ void Arm64JitBackend::FlushPendingIcache() {
+ 	numPendingFlushes_ = 0;
+ }
+ 
++size_t Arm64JitBackend::BlockSpaceLeft() const {
++	const size_t blocks = COLD_START - (size_t)GetOffset(GetCodePtr());
++	const size_t cold = (NATIVE_CODE_SPACE_SIZE - coldOffset_) / 2;
++	return std::min(blocks, cold);
++}
++
++const u8 *Arm64JitBackend::WriteColdJump(uint32_t pc, const u8 *target) {
++	const u8 *start = GetBasePtr() + coldOffset_;
++	u8 *writable = GetWritablePtrFromCodePtr(GetBasePtr()) + coldOffset_;
++	if (PlatformIsWXExclusive())
++		ProtectMemoryPages(writable, 16, MEM_PROT_READ | MEM_PROT_WRITE);
++	ARM64XEmitter emitter(start, writable);
++	emitter.MOVI2R(SCRATCH1, pc);
++	emitter.B(target);
++	const int len = (int)(emitter.GetWritableCodePtr() - writable);
++	if (PlatformIsWXExclusive())
++		ProtectMemoryPages(writable, 16, MEM_PROT_READ | MEM_PROT_EXEC);
++	coldOffset_ += len;
++	// One after the other, so they share a flush.
++	if (numPendingFlushes_ > 0 && pendingFlushEnds_[numPendingFlushes_ - 1] == start)
++		pendingFlushEnds_[numPendingFlushes_ - 1] = start + len;
++	else
++		AddPendingIcacheFlush(start, start + len);
++	return start;
++}
++
+ void Arm64JitBackend::WriteConstExit(uint32_t pc) {
+ 	int block_num = FindBlockByStart(pc);
+ 	const IRNativeBlock *nativeBlock = GetNativeBlock(block_num);
+@@ -318,8 +343,7 @@ void Arm64JitBackend::WriteConstExit(uint32_t pc) {
+ 	if (block_num >= 0 && jo.enableBlocklink && nativeBlock && nativeBlock->checkedOffset != 0) {
+ 		B(GetBasePtr() + nativeBlock->checkedOffset);
+ 	} else {
+-		MOVI2R(SCRATCH1, pc);
+-		B(dispatcherPCInSCRATCH1_);
++		B(WriteColdJump(pc, dispatcherPCInSCRATCH1_));
+ 	}
+ 
+ 	if (jo.enableBlocklink) {
+@@ -448,6 +472,7 @@ void Arm64JitBackend::ClearAllBlocks() {
+ 	// Whatever was pending is in there.
+ 	numPendingFlushes_ = 0;
+ 	FlushIcacheSection(region + jitStartOffset_, region + end);
++	coldOffset_ = COLD_START;
+ 	EraseAllLinks(-1);
+ }
+ 
+--- a/Core/MIPS/ARM64/Arm64IRJit.h
++++ b/Core/MIPS/ARM64/Arm64IRJit.h
+@@ -81,6 +81,11 @@ private:
+ 	void FlushAll();
+ 
+ 	void WriteConstExit(uint32_t pc);
++	// Code that rarely or never runs is kept apart from the blocks, in the upper part of the code
++	// space: games run megabytes of blocks a frame, so what matters most is how many cache lines.
++	// Writes "SCRATCH1 = pc, go to target" there and returns where.
++	const u8 *WriteColdJump(uint32_t pc, const u8 *target);
++	size_t BlockSpaceLeft() const;
+ 	void OverwriteExit(int srcOffset, int len, int block_num) override;
+ 
+ 	void CompIR_Arith(IRInst inst) override;
+@@ -156,6 +161,8 @@ private:
+ 	const u8 *dispatcherCheckCoreState_ = nullptr;
+ 	const u8 *dispatcherPCInSCRATCH1_ = nullptr;
+ 	const u8 *dispatcherNoCheck_ = nullptr;
++	// The PC in SCRATCH1 has no block.
++	const u8 *noBlock_ = nullptr;
+ 	const u8 *restoreRoundingMode_ = nullptr;
+ 	const u8 *applyRoundingMode_ = nullptr;
+ 	const u8 *updateRoundingMode_ = nullptr;
+@@ -185,6 +192,8 @@ private:
+ 	void *unwindTable_ = nullptr;
+ 
+ 	int jitStartOffset_ = 0;
++	int coldOffset_ = COLD_START;
++	static constexpr int COLD_START = NATIVE_CODE_SPACE_SIZE / 2;
+ 	int compilingBlockNum_ = -1;
+ 	// The block's instructions while compiling, for looking at the next one.
+ 	const IRInst *compilingInsts_ = nullptr;
+--- a/Core/MIPS/ARM64/Arm64IRRegCache.h
++++ b/Core/MIPS/ARM64/Arm64IRRegCache.h
+@@ -32,7 +32,11 @@
+ namespace Arm64IRJitConstants {
+ 
+ const Arm64Gen::ARM64Reg DOWNCOUNTREG = Arm64Gen::W25;
+-// Note: this is actually offset from the base.
++// Memory::BlockShadow of the CPU's memory space.
++const Arm64Gen::ARM64Reg SHADOWREG = Arm64Gen::X29;
++// The code space's start less BLOCK_CHECK_LEN: a block's offset (its entry past the downcount check)
++// from here is its checked entry.
++constexpr int BLOCK_CHECK_LEN = 8;
+ const Arm64Gen::ARM64Reg JITBASEREG = Arm64Gen::X26;
+ const Arm64Gen::ARM64Reg CTXREG = Arm64Gen::X27;
+ const Arm64Gen::ARM64Reg MEMBASEREG = Arm64Gen::X28;

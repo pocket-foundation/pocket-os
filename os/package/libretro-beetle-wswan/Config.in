@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_BEETLE_WSWAN
+	bool "libretro-beetle-wswan"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: WonderSwan / Color (Beetle Cygne).
+	  Installs /usr/lib/libretro/mednafen_wswan_libretro.so for the PocketOS
+	  in-process libretro host. Systems: wonderswan, wonderswancolor.
+
+	  https://github.com/libretro/beetle-wswan-libretro
+
+comment "libretro-beetle-wswan needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

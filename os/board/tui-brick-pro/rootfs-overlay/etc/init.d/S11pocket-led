@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# RGB LEDs at boot (settings > customization > lights). Runs after S06 mounts
+# /mnt/SD1, where the UI keeps .pocketos/leds.conf; with no file the LEDs stay
+# dark. pocket-led programs the kernel led_anim driver and exits (no daemon).
+LED=/usr/libexec/pocketos/pocket-led
+case "$1" in
+  start)
+    [ -x "$LED" ] && POCKET_FILES_ROOT=/mnt/SD1 "$LED" boot
+    ;;
+  stop)
+    [ -x "$LED" ] && "$LED" off
+    ;;
+esac
+exit 0

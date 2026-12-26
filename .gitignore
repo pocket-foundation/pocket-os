@@ -1,0 +1,57 @@
+# Reference repositories cloned for study (do not commit)
+reference/
+
+# Build outputs
+build/
+/build
+output/
+/output
+daemons/pocket-webd/target/
+daemons/pocket-scraper/target/
+daemons/pocket-netfs/target/
+daemons/pocket-usbnet/target/
+*.img
+*.img.gz
+*.img.xz
+*.o
+*.a
+*.so
+*.elf
+
+# Editor / OS junk
+.wget-hsts
+.DS_Store
+*.swp
+.vscode/
+
+# Local media/ROM files in file_explorer (preserve directory skeleton via .gitkeep)
+file_explorer/**
+!file_explorer/**/
+!file_explorer/**/.gitkeep
+
+# Desktop build outputs
+frontend/pocketos-ui
+daemons/pocket-inputd/pocket-inputd
+daemons/pocket-musicd/pocket-musicd
+daemons/pocket-boot/pocket-boot
+
+# Desktop copy of the CJK fallback font (scripts/fetch-cjk-font.sh; the image
+# gets it from os/package/pocketos-font-cjk)
+frontend/assets/fonts/NotoSansCJKsc-Regular.otf
+frontend/assets/fonts/NotoSansCJK-LICENSE.txt
+
+# Local caches and stray snapshot output
+.cargo/
+__pycache__/
+frontend/snaps/
+
+# Release signing private key (scripts/gen-update-key.sh): never commit
+os/secrets/
+*.key
+
+# compiler cache
+/.cache/
+
+# Made from devices/<device>/device.conf (devices/device.mk)
+daemons/*/device.h
+/output-*

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKETOS_CHEATS
+	bool "pocketos-cheats"
+	help
+	  Built-in cheat lists for the in-game cheats menu
+	  (docs/ux/cheats.md). The cht/ folder of libretro-database
+	  (CC BY-SA 4.0, pinned commit) for the systems with a shipped
+	  core, packed by scripts/pack-cheats.py into one read-only
+	  <system>.pak + <system>.idx pair per system (~9 MB) under
+	  /usr/share/pocketos/cheats, with LICENSE and SOURCE. The UI
+	  inflates one file on demand; nothing is unpacked to disk.
+	  The build fetches the pinned commit once (git, sparse) into
+	  $(DL_DIR)/pocketos-cheats/<commit>, the PSP list (CWCheat
+	  codes, no stated licence) beside it, and needs python3 on the
+	  build host.

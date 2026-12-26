@@ -1,0 +1,69 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Silent way back from an update whose screen stays black although everything runs
+# (docs/ota-architecture.md §4.1): two starts that end abruptly within 5 minutes (power held,
+# a crash) bring the other system back. The person needs to see and know nothing.
+#
+#   arm    S99zpocket-bootok, when a trial start is confirmed: begins the watch
+#   start  counts the last start when it was cut off early; the second time switches back
+#   stop   a clean shutdown; the second one chosen in the power menu ends the watch
+#
+# State: $STATE in this slot's own ext4 (never on /boot or the card): cuts= offs= early=
+# No file = no watch (every normal start). Runs after S06 (card mounted: updates/.pending).
+STATE="${POCKET_WATCH:-/var/lib/pocketos/update-watch}"
+BOOT="${POCKET_BOOT:-/boot}"
+RUN="${POCKET_RUN:-/run/pocketos}"
+POWER="${POCKET_POWER:-/sys/class/power_supply}"
+UPTIME="${POCKET_UPTIME:-/proc/uptime}"
+UPDATER="${POCKET_UPDATER:-/usr/libexec/pocketos/pocket-update}"
+REBOOT="${POCKET_REBOOT:-hard_restart}"
+EARLY=300   # seconds
+
+get() { v=$(sed -n "s/^$1=\([0-9]\)\$/\1/p" "$STATE" 2>/dev/null | head -n1); echo "${v:-0}"; }
+# A whole new file, on the disk before anything goes on. Unwritable: no watch, nothing else.
+put() { printf 'cuts=%s\noffs=%s\nearly=%s\n' "$1" "$2" "$3" > "$STATE.new" 2>/dev/null && sync && mv -f "$STATE.new" "$STATE" && sync; }
+hard_restart() { sync; umount /roms /mnt/SD1 2>/dev/null; mount -o remount,ro / 2>/dev/null; reboot -f; }
+
+# An almost empty battery that gives out is not a sign of a bad system.
+weak_battery() {
+    for f in "$POWER"/*/online; do [ "$(cat "$f" 2>/dev/null)" = 1 ] && return 1; done
+    for f in "$POWER"/*/capacity; do
+        c=$(cat "$f" 2>/dev/null); case "$c" in ''|*[!0-9]*) ;; *) [ "$c" -gt 10 ] || return 0 ;; esac
+    done
+    return 1
+}
+
+# The mark goes when this start has lasted 5 minutes.
+early_mark() {
+    if weak_battery; then put "$1" "$2" 0; return; fi
+    put "$1" "$2" 1 || return
+    up=$(cut -d. -f1 "$UPTIME" 2>/dev/null); left=$(( EARLY - ${up:-0} )); [ "$left" -gt 0 ] || left=0
+    ( sleep "$left"; [ -f "$STATE" ] && put "$(get cuts)" "$(get offs)" 0 ) </dev/null >/dev/null 2>&1 &
+}
+
+case "$1" in
+  arm)
+    mkdir -p "${STATE%/*}" 2>/dev/null
+    early_mark 0 0
+    ;;
+  start)
+    [ -f "$STATE" ] || exit 0
+    [ ! -f "$BOOT/pocket-boot-try" ] || exit 0   # on trial: the initramfs counts
+    cuts=$(get cuts); offs=$(get offs)
+    [ "$(get early)" = 1 ] && cuts=$((cuts + 1))
+    if [ "$cuts" -ge 2 ]; then
+        rm -f "$STATE"; sync     # one attempt: if it fails, this system simply goes on
+        logger -t pocket-rescue "two early cuts after an update: going back" 2>/dev/null
+        "$UPDATER" rescue >/dev/null 2>&1 && "$REBOOT"
+        exit 0
+    fi
+    early_mark "$cuts" "$offs"
+    ;;
+  stop)
+    [ -f "$STATE" ] || exit 0
+    offs=$(get offs)
+    [ -f "$RUN/user-off" ] && offs=$((offs + 1))   # written by the UI's power menu
+    if [ "$offs" -ge 2 ]; then rm -f "$STATE"; sync; else put "$(get cuts)" "$offs" 0; fi
+    ;;
+esac
+exit 0

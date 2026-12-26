@@ -1,0 +1,73 @@
+GLES: less work for the PowerVR driver
+
+glBufferSubData on a buffer still in use makes the driver copy it: map, flush and
+unmap instead. And uniforms that already have the value are not set again.
+
+--- a/Common/GPU/OpenGL/GLQueueRunner.cpp
++++ b/Common/GPU/OpenGL/GLQueueRunner.cpp
+@@ -1106,6 +1106,8 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
+ 			}
+ 			if (loc >= 0) {
+ 				_dbg_assert_(c.uniform4.count >=1 && c.uniform4.count <=4);
++				if (!curProgram->SetValue(loc, c.uniform4.v, c.uniform4.count))
++					break;
+ 				switch (c.uniform4.count) {
+ 				case 1: glUniform1f(loc, c.uniform4.v[0]); break;
+ 				case 2: glUniform2fv(loc, 1, c.uniform4.v); break;
+@@ -1125,6 +1127,8 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
+ 			}
+ 			if (loc >= 0) {
+ 				_dbg_assert_(c.uniform4.count >=1 && c.uniform4.count <=4);
++				if (!curProgram->SetValue(loc, c.uniform4.v, c.uniform4.count))
++					break;
+ 				switch (c.uniform4.count) {
+ 				case 1: glUniform1uiv(loc, 1, (GLuint *)c.uniform4.v); break;
+ 				case 2: glUniform2uiv(loc, 1, (GLuint *)c.uniform4.v); break;
+@@ -1144,6 +1148,8 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
+ 			}
+ 			if (loc >= 0) {
+ 				_dbg_assert_(c.uniform4.count >=1 && c.uniform4.count <=4);
++				if (!curProgram->SetValue(loc, c.uniform4.v, c.uniform4.count))
++					break;
+ 				switch (c.uniform4.count) {
+ 				case 1: glUniform1iv(loc, 1, (GLint *)c.uniform4.v); break;
+ 				case 2: glUniform2iv(loc, 1, (GLint *)c.uniform4.v); break;
+--- a/Common/GPU/OpenGL/GLRenderManager.cpp
++++ b/Common/GPU/OpenGL/GLRenderManager.cpp
+@@ -75,6 +75,11 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
+ 			bufferStrategy_ = GLBufferStrategy::FRAME_UNMAP;
+ 			break;
+ 
++		// PowerVR GE8300 / 2023 driver: SUBDATA makes a copy of a buffer that is still in use, every frame.
++		case GPU_VENDOR_IMGTEC:
++			bufferStrategy_ = gl_extensions.IsGLES && gl_extensions.GLES3 ? GLBufferStrategy::FLUSH_UNMAP : GLBufferStrategy::SUBDATA;
++			break;
++
+ 		// Temporarily disabled because it doesn't work with task switching on Android.
+ 		// The mapped buffer seems to just be pulled out like a rug from under us, crashing
+ 		// as soon as any write happens, which can happen during shutdown since we write from the
+--- a/Common/GPU/OpenGL/GLRenderManager.h
++++ b/Common/GPU/OpenGL/GLRenderManager.h
+@@ -161,6 +161,22 @@ public:
+ 	std::vector<Initializer> initialize_;
+ 
+ 	GLRProgramLocData *locData_;
++
++	// The values the uniforms have, for the render thread: most are set to what they are already, and each
++	// change makes the driver upload them all.
++	struct UniformValue { uint32_t v[4]; int count; };
++	static constexpr int MAX_KNOWN_UNIFORMS = 48;
++	UniformValue known_[MAX_KNOWN_UNIFORMS]{};
++	bool SetValue(int loc, const void *v, int count) {
++		if (loc >= MAX_KNOWN_UNIFORMS)
++			return true;
++		UniformValue &k = known_[loc];
++		if (k.count == count && !memcmp(k.v, v, count * sizeof(uint32_t)))
++			return false;
++		memcpy(k.v, v, count * sizeof(uint32_t));
++		k.count = count;
++		return true;
++	}
+ 	bool use_clip_distance[8]{};
+ 
+ 	struct UniformInfo {

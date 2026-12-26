@@ -1,0 +1,5 @@
+# PocketOS-Gamepad (pocket-inputd uinput pad: BUS_VIRTUAL 0x0006, vendor 0x504F, product 0x0003, v1).
+# Default "PocketOS" layout (settings > gaming > port buttons): label-matched like the rest of
+# PocketOS, A = right face button (BTN_EAST, b1), B = bottom (BTN_SOUTH, b0), X = top (b2),
+# Y = left (b3). Raw numbering verified on a Brick Pro with SDL (docs/portmaster-integration.md §11).
+060000004f5000000300000001000000,PocketOS-Gamepad,a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,guide:b10,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,rightstick:b12,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Linux,

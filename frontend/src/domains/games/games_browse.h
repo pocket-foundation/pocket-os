@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#pragma once
+/* Browsing the library: which tab, which game, and what every button does
+ * there. Console: the systems shelf, then one system's wall. Modern: the rail
+ * and its games on one screen. game_overlay_screen.c owns running games and
+ * calls in here while none runs; starting one goes back through
+ * game_overlay_launch(). */
+#include "core/screen.h"
+#include "domains/games/games_wall.h"
+
+void        games_browse_enter(int from_outside);   /* scan again; from_outside: console opens on the shelf */
+void        games_browse_rescan(void);
+void        games_browse_action(app_ctx_t *ctx, input_action_t act);
+void        games_browse_render(app_ctx_t *ctx, SDL_Renderer *r, int sheet_open);   /* and its own sheets */
+/* Focus a game (search, recent activity) or a tab with its cursor (back from a port). */
+int         games_browse_focus(const char *path, wall_ref_t *ref);   /* 0 = not in the library */
+void        games_browse_show(int tab_con, int sel);
+void        games_browse_recents(void);             /* Home > Recents: that list alone; B leaves */
+int         games_browse_alone(void);               /* it is on the screen */
+void        games_browse_cursor(int *tab_con, int *sel);
+void        games_browse_played(void);              /* a game started: it is first in recents now */
+int         games_browse_modal(void);               /* one of its sheets is open */
+const char *games_browse_hint(const app_ctx_t *ctx);
+const char *games_browse_meta(const app_ctx_t *ctx);
+const char *games_browse_crumb(void);

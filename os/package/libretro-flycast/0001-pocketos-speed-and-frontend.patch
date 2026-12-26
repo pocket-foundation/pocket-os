@@ -1,0 +1,3466 @@
+libretro: speed on a Cortex-A53 / GE8300, log fallback, SIGPIPE left to the frontend
+
+SH4 JIT, idle loops, TA parsing and sound on other threads, small vertices, fewer draws for translucent
+triangles. Naomi 2 games are refused (their vertices need the fields that were dropped).
+One patch: the topics touch the same files.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 19bdfee..447f03d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -42,6 +42,10 @@ if(APPLE)
+ endif()
+ 
+ if(LIBRETRO)
++	# Only the libretro functions are exported (RETRO_API): calls inside the core don't go through the PLT
++	set(CMAKE_C_VISIBILITY_PRESET hidden)
++	set(CMAKE_CXX_VISIBILITY_PRESET hidden)
++	set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+ 	project(flycast_libretro)
+ else()
+ 	project(flycast)
+diff --git a/core/emulator.cpp b/core/emulator.cpp
+index e913f61..8ecc1d4 100644
+--- a/core/emulator.cpp
++++ b/core/emulator.cpp
+@@ -17,6 +17,7 @@
+     along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ #include "emulator.h"
++#include "hw/pvr/ta_ctx.h"
+ #include "types.h"
+ #include "stdclass.h"
+ #include "cfg/option.h"
+@@ -586,7 +587,12 @@ void Emulator::loadGame(const char *path, LoadProgress *progress)
+ 			settings.content.fileName.clear();
+ 		}
+ 
+-		setPlatform(getGamePlatform(settings.content.fileName));
++		const int platform = getGamePlatform(settings.content.fileName);
++#ifdef SMALL_VERTEX
++		if (platform == DC_PLATFORM_NAOMI2)
++			throw FlycastException("Naomi 2 games aren't supported by this build");
++#endif
++		setPlatform(platform);
+ 		mem_map_default();
+ 
+ 		config::Settings::instance().reset();
+diff --git a/core/hw/aica/aica.cpp b/core/hw/aica/aica.cpp
+index 18b440f..d9e6eec 100644
+--- a/core/hw/aica/aica.cpp
++++ b/core/hw/aica/aica.cpp
+@@ -7,6 +7,13 @@
+ #include "hw/sh4/sh4_sched.h"
+ #include "hw/arm7/arm7.h"
+ #include "hw/arm7/arm_mem.h"
++#include "hw/gdrom/gdromv3.h"
++#include "cfg/option.h"
++#include "oslib/oslib.h"
++
++#include <atomic>
++#include <mutex>
++#include <thread>
+ 
+ namespace aica
+ {
+@@ -61,10 +68,20 @@ static void update_arm_interrupts()
+ 	arm::interruptChange(p_ints,Lval);
+ }
+ 
++static thread_local bool soundThread;
++static std::atomic<bool> sh4IntsChanged;
++
+ //sh4 side
+ static bool UpdateSh4Ints()
+ {
+ 	u32 p_ints = MCIEB->full & MCIPD->full;
++	if (soundThread)
++	{
++		// Left to the sh4 thread
++		if ((p_ints != 0) != ((SB_ISTEXT & SH4_IRQ_BIT) != 0))
++			sh4IntsChanged = true;
++		return p_ints != 0;
++	}
+ 	if (p_ints)
+ 	{
+ 		if ((SB_ISTEXT & SH4_IRQ_BIT) == 0)
+@@ -84,9 +101,119 @@ AicaTimer timers[3];
+ int aica_schid = -1;
+ constexpr int AICA_TICK = 4535;		// 44.1 KHz
+ 
++// The sound cpu and the sound generator don't need to run in step with the sh4 as long as the sh4 doesn't look at
++// them and doesn't expect interrupts from them. Samples that are due are counted and computed in batches on another
++// thread. sync() brings them up to date, so the sh4 always finds the sound registers and memory as they should be.
++class SoundThread
++{
++public:
++	void add()
++	{
++		const int due = samples.fetch_add(1, std::memory_order_relaxed) + 1;
++		if (due == BATCH)
++		{
++			if (!thread.joinable())
++				start();
++			wakeUp.Set();
++		}
++		else if (due >= MAX_SAMPLES)
++			sync();
++	}
++
++	void sync()
++	{
++		if (samples.load(std::memory_order_acquire) == 0)
++			return;
++		std::lock_guard<std::mutex> _(mutex);
++		run();
++	}
++
++	void stop()
++	{
++		sync();
++		if (thread.joinable())
++		{
++			exiting = true;
++			wakeUp.Set();
++			thread.join();
++		}
++	}
++
++	~SoundThread() {
++		stop();
++	}
++
++private:
++	static constexpr int BATCH = 32;		// 0.7 ms
++	static constexpr int MAX_SAMPLES = 256;
++
++	void start()
++	{
++		exiting = false;
++		thread = std::thread([this]() {
++			ThreadName _("Flycast-aica");
++			soundThread = true;
++			while (true)
++			{
++				wakeUp.Wait();
++				if (exiting)
++					break;
++				std::lock_guard<std::mutex> _(mutex);
++				run();
++			}
++		});
++	}
++
++	void run()
++	{
++#ifdef __aarch64__
++		// The other thread may have compiled arm7 code
++		asm volatile("isb");
++#endif
++		while (samples.load(std::memory_order_acquire) != 0)
++		{
++			arm::run(1);
++			samples.fetch_sub(1, std::memory_order_release);
++		}
++	}
++
++	std::atomic<int> samples {};
++	std::mutex mutex;
++	std::thread thread;
++	std::atomic<bool> exiting {};
++	cResetEvent wakeUp;
++};
++static SoundThread sound;
++
++void sync() {
++	sound.sync();
++}
++
++bool onSoundThread() {
++	return soundThread;
++}
++
+ static int AicaUpdate(int tag, int cycles, int jitter, void *arg)
+ {
+-	arm::run(1);
++	// An interrupt that the arm7 program raises itself (SCPU) may be up to a batch late.
++	// The others are periodic or end something and must be on time.
++	constexpr u32 SCPU = 1 << 5;
++	if ((MCIEB->full & ~SCPU) == 0 && cdda.status != cdda_t::Playing && settings.platform.isConsole()
++			&& config::ThreadedRendering && !config::GGPOEnable)
++	{
++		sound.add();
++	}
++	else
++	{
++		sound.sync();
++		arm::run(1);
++	}
++	if (sh4IntsChanged)
++	{
++		sound.sync();
++		sh4IntsChanged = false;
++		UpdateSh4Ints();
++	}
+ 
+ 	return AICA_TICK;
+ }
+@@ -238,6 +365,7 @@ template void writeTimerAndIntReg<>(u32 reg, u32 data);
+ 
+ void midiSend(u8 data)
+ {
++	sync();
+ 	midiSendBuffer.push_back(data);
+ 	SCIPD->MIDI_IN = 1;
+ 	update_arm_interrupts();
+@@ -258,6 +386,7 @@ void init()
+ 
+ void reset(bool hard)
+ {
++	sync();
+ 	if (hard)
+ 	{
+ 		initMem();
+@@ -273,6 +402,7 @@ void reset(bool hard)
+ 
+ void term()
+ {
++	sound.stop();
+ 	arm::term();
+ 	sgc::term();
+ 	termMem();
+diff --git a/core/hw/aica/aica_if.cpp b/core/hw/aica/aica_if.cpp
+index 92bfa83..b0dae56 100644
+--- a/core/hw/aica/aica_if.cpp
++++ b/core/hw/aica/aica_if.cpp
+@@ -513,6 +513,7 @@ void sbTerm()
+ 
+ void serialize(Serializer& ser)
+ {
++	sync();
+ 	ser << arm::aica_interr;
+ 	ser << arm::aica_reg_L;
+ 	ser << arm::e68k_out;
+@@ -548,6 +549,7 @@ void serialize(Serializer& ser)
+ 
+ void deserialize(Deserializer& deser)
+ {
++	sync();
+ 	deser >> arm::aica_interr;
+ 	deser >> arm::aica_reg_L;
+ 	deser >> arm::e68k_out;
+diff --git a/core/hw/aica/aica_if.h b/core/hw/aica/aica_if.h
+index 1662c7e..e52ed47 100644
+--- a/core/hw/aica/aica_if.h
++++ b/core/hw/aica/aica_if.h
+@@ -16,6 +16,10 @@ void init();
+ void reset(bool hard);
+ void term();
+ void timeStep();
++// The sound cpu and the sound generator may run behind on their own thread: must be called before
++// the sound memory, the sound registers or the state are accessed from elsewhere
++void sync();
++bool onSoundThread();
+ void serialize(Serializer& ser);
+ void deserialize(Deserializer& deser);
+ 
+diff --git a/core/hw/aica/sgc_if.cpp b/core/hw/aica/sgc_if.cpp
+index 9771330..6630dc0 100755
+--- a/core/hw/aica/sgc_if.cpp
++++ b/core/hw/aica/sgc_if.cpp
+@@ -417,6 +417,7 @@ enum PCMSType
+ struct ChannelEx
+ {
+ 	static ChannelEx Chans[64];
++	static u64 enabledChans;	// one bit per channel
+ 
+ 	ChannelCommonData* ccd;
+ 
+@@ -595,6 +596,7 @@ struct ChannelEx
+ 	void disable()
+ 	{
+ 		enabled = false;
++		enabledChans &= ~(1ull << ChannelNumber);
+ 		SetAegState(EG_Release);
+ 		AEG.SetValue(0x3FF);
+ 		CA = 0;
+@@ -603,6 +605,7 @@ struct ChannelEx
+ 	void enable()
+ 	{
+ 		enabled = true;
++		enabledChans |= 1ull << ChannelNumber;
+ 	}
+ 
+ 	SampleType InterpolateSample()
+@@ -715,8 +718,8 @@ struct ChannelEx
+ 
+ 	static void StepAll(SampleType& mixl, SampleType& mixr)
+ 	{
+-		for (ChannelEx& channel : Chans)
+-			channel.Step(mixl, mixr);
++		for (u64 chans = enabledChans; chans != 0; chans &= chans - 1)
++			Chans[__builtin_ctzll(chans)].Step(mixl, mixr);
+ 	}
+ 
+ 	void SetAegState(EGState newstate)
+@@ -1462,6 +1465,7 @@ static void staticinitialise()
+ static OnLoad staticInit(staticinitialise);
+ 
+ ChannelEx ChannelEx::Chans[64];
++u64 ChannelEx::enabledChans;
+ 
+ #define Chans ChannelEx::Chans
+ 
+@@ -1564,7 +1568,11 @@ void AICA_Sample()
+ 	if (cdda_index >= CDDA_SIZE)
+ 	{
+ 		cdda_index = 0;
+-		libCore_CDDA_Sector(cdda_sector);
++		if (onSoundThread())
++			// Not used when a track is playing
++			memset(cdda_sector, 0, sizeof(cdda_sector));
++		else
++			libCore_CDDA_Sector(cdda_sector);
+ 	}
+ 	s32 EXTS0L = cdda_sector[cdda_index];
+ 	s32 EXTS0R = cdda_sector[cdda_index+1];
+@@ -1714,7 +1722,15 @@ void deserialize(Deserializer& deser)
+ 		deser >> channel.lfo.counter;
+ 		deser >> channel.lfo.state;
+ 		channel.UpdateLFO(true);
+-		deser >> channel.enabled;
++		bool enabled;
++		deser >> enabled;
++		if (enabled)
++			channel.enable();
++		else
++		{
++			channel.enabled = false;
++			ChannelEx::enabledChans &= ~(1ull << channel.ChannelNumber);
++		}
+ 		channel.quiet = false;
+ 	}
+ 	beep.deserialize(deser);
+diff --git a/core/hw/arm7/arm7_rec_arm64.cpp b/core/hw/arm7/arm7_rec_arm64.cpp
+index 9492f6f..e9e2d06 100644
+--- a/core/hw/arm7/arm7_rec_arm64.cpp
++++ b/core/hw/arm7/arm7_rec_arm64.cpp
+@@ -23,6 +23,7 @@
+ 
+ #include <sstream>
+ #include "arm7_rec.h"
++#include "hw/aica/aica_if.h"
+ #include <aarch64/macro-assembler-aarch64.h>
+ using namespace vixl::aarch64;
+ //#include <aarch32/disasm-aarch32.h>
+@@ -517,7 +518,33 @@ class Arm7Compiler : public MacroAssembler
+ 				Mov(w1, regalloc->map(op.arg[2].getReg().armreg));
+ 		}
+ 
++		// Wave memory. See readMem() and writeMem()
++		Label slow, done;
++		Tbnz(w0, 23, &slow);
++		Mov(x3, reinterpret_cast<uintptr_t>(&aica_ram[0]));
++		And(w4, w0, ARAM_MASK & (op.byte_xfer ? ~0u : ~3u));
++		if (op.op_type == ArmOp::LDR)
++		{
++			if (op.byte_xfer)
++				Ldrb(w0, MemOperand(x3, x4));
++			else
++			{
++				Lsl(w5, w0, 3);
++				Ldr(w0, MemOperand(x3, x4));
++				Ror(w0, w0, w5);
++			}
++		}
++		else
++		{
++			if (op.byte_xfer)
++				Strb(w1, MemOperand(x3, x4));
++			else
++				Str(w1, MemOperand(x3, x4));
++		}
++		B(&done);
++		Bind(&slow);
+ 		call(recompiler::getMemOp(op.op_type == ArmOp::LDR, op.byte_xfer));
++		Bind(&done);
+ 
+ 		if (op.op_type == ArmOp::LDR)
+ 			Mov(regalloc->map(op.rd.getReg().armreg), w0);
+diff --git a/core/hw/holly/sb_mem.cpp b/core/hw/holly/sb_mem.cpp
+index d2ff61f..b7ed39d 100644
+--- a/core/hw/holly/sb_mem.cpp
++++ b/core/hw/holly/sb_mem.cpp
+@@ -113,7 +113,10 @@ T DYNACALL ReadMem_area0(u32 paddr)
+ 		}
+ 		// AICA sound registers
+ 		if (addr >= 0x00700000 && addr <= 0x00707FFF)
++		{
++			aica::sync();
+ 			return aica::readAicaReg<T>(addr);
++		}
+ 		// AICA RTC registers
+ 		if (addr >= 0x00710000 && addr <= 0x0071000B)
+ 			return aica::readRtcReg<T>(addr);
+@@ -124,6 +127,7 @@ T DYNACALL ReadMem_area0(u32 paddr)
+ 	case 6:
+ 	case 7:
+ 		// AICA ram
++		aica::sync();
+ 		return ReadMemArr<T>(&aica::aica_ram[0], addr & ARAM_MASK);
+ 
+ 	default:
+@@ -227,6 +231,7 @@ void DYNACALL WriteMem_area0(u32 paddr, T data)
+ 		// AICA sound registers
+ 		if (addr >= 0x00700000 && addr <= 0x00707FFF)
+ 		{
++			aica::sync();
+ 			aica::writeAicaReg(addr, data);
+ 			return;
+ 		}
+@@ -242,6 +247,7 @@ void DYNACALL WriteMem_area0(u32 paddr, T data)
+ 	case 6:
+ 	case 7:
+ 		// AICA ram
++		aica::sync();
+ 		WriteMemArr(&aica::aica_ram[0], addr & ARAM_MASK, data);
+ 		return;
+ 
+diff --git a/core/hw/mem/addrspace.cpp b/core/hw/mem/addrspace.cpp
+index c08cb8e..46f9ef9 100644
+--- a/core/hw/mem/addrspace.cpp
++++ b/core/hw/mem/addrspace.cpp
+@@ -424,10 +424,12 @@ void initMappings()
+ 	else {
+ 		NOTICE_LOG(VMEM, "Info: nvmem is enabled");
+ 		INFO_LOG(VMEM, "Info: p_sh4rcb: %p ram_base: %p", p_sh4rcb, ram_base);
++		// The console sound memory isn't accessed directly by the sh4 because aica::sync() must be called before
++		const size_t aramWindow = settings.platform.isConsole() ? 0 : ARAM_SIZE;
+ 		// Map the different parts of the memory file into the new memory range we got.
+ 		const virtmem::Mapping mem_mappings[] = {
+ 			{0x00000000, 0x00800000,                               0,         0, false},  // Area 0 -> unused
+-			{0x00800000, 0x01000000,           MAP_ARAM_START_OFFSET, ARAM_SIZE, false},  // Aica
++			{0x00800000, 0x01000000,           MAP_ARAM_START_OFFSET, aramWindow, false},  // Aica
+ 			{0x01000000, 0x04000000,                               0,         0, false},  // More unused
+ 			{0x04000000, 0x05000000,           MAP_VRAM_START_OFFSET, VRAM_SIZE,  true},  // Area 1 (vram, 16MB, wrapped on DC as 2x8MB)
+ 			{0x05000000, 0x06000000,                               0,         0, false},  // 32 bit path (unused)
+diff --git a/core/hw/pvr/Renderer_if.cpp b/core/hw/pvr/Renderer_if.cpp
+index aabca22..8f20d82 100644
+--- a/core/hw/pvr/Renderer_if.cpp
++++ b/core/hw/pvr/Renderer_if.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include <mutex>
+ #include <deque>
++#include <thread>
+ 
+ #ifdef LIBRETRO
+ void retro_rend_present();
+@@ -35,6 +36,32 @@ u32 fb_watch_addr_end;
+ bool fb_dirty;
+ 
+ static bool pend_rend;
++// Last queued frame, and whether the renderer is done with the emulated memory for it
++static TA_context *lastQueued;
++static std::atomic<bool> processed { true };
++std::atomic<bool> rend_fetch_pending;
++static std::thread::id emuThread;
++static std::mutex fetchMutex;
++
++static void setProcessed()
++{
++	processed = true;
++	rend_fetch_pending = false;
++	renderEnd.Set();
++}
++
++static void waitProcessed()
++{
++	while (!processed)
++		renderEnd.Wait();
++}
++
++void rend_wait_fetch()
++{
++	if (std::this_thread::get_id() == emuThread)
++		waitProcessed();
++}
++
+ static bool rendererEnabled = true;
+ 
+ static bool presented;
+@@ -213,9 +240,10 @@ private:
+ 		{
+ 			FC_PROFILE_SCOPE_NAMED("Renderer::Process");
+ 			try {
++				std::lock_guard<std::mutex> lock(fetchMutex);
+ 				renderer->Process(taContext);
+ 			} catch (...) {
+-				renderEnd.Set();
++				setProcessed();
+ 				rend_allow_rollback();
+ 				FinishRender(taContext);
+ 				throw;
+@@ -223,8 +251,11 @@ private:
+ 		}
+ 
+ 		if (renderToScreen)
++		{
+ 			// If rendering to texture or in full framebuffer emulation, continue locking until the frame is rendered
+-			renderEnd.Set();
++			setProcessed();
++			RenderProcessed(taContext);
++		}
+ 		rend_allow_rollback();
+ 		{
+ 			FC_PROFILE_SCOPE_NAMED("Renderer::Render");
+@@ -232,14 +263,14 @@ private:
+ 				renderer->Render();
+ 			} catch (...) {
+ 				if (!renderToScreen)
+-					renderEnd.Set();
++					setProcessed();
+ 				FinishRender(taContext);
+ 				throw;
+ 			}
+ 		}
+ 
+ 		if (!renderToScreen)
+-			renderEnd.Set();
++			setProcessed();
+ 		else if (config::DelayFrameSwapping && fb_w_cur == FB_R_SOF1)
+ 			present();
+ 
+@@ -485,6 +516,7 @@ void rend_reset()
+ 	FinishRender(DequeueRender());
+ 	render_called = false;
+ 	pend_rend = false;
++	setProcessed();
+ 	FrameCount = 1;
+ 	fb_w_cur = 1;
+ 	pvrQueue.reset();
+@@ -569,12 +601,27 @@ void rend_start_render()
+ 	{
+ 		palette_update();
+ 		pend_rend = true;
++		lastQueued = ctx;
++		processed = false;
++		ta_parse_ahead(ctx);
+ 		pvrQueue.enqueue(PvrMessageQueue::Render);
+ 		if (!config::DelayFrameSwapping && !ctx->rend.isRTT && !config::EmulateFramebuffer)
+ 			pvrQueue.enqueue(PvrMessageQueue::Present);
+ 	}
+ }
+ 
++static bool canFetchLater(TA_context *ctx)
++{
++	if (config::EmulateFramebuffer || ggpo::active())
++		return false;
++	// The renderer takes this lock before it fetches textures, and it can't release the context before that
++	std::unique_lock<std::mutex> lock(fetchMutex, std::try_to_lock);
++	return lock.owns_lock() && !processed
++			&& !ctx->rend.isRTT
++			&& ctx->parseState == TA_context::Parsed
++			&& renderer->HasTextures(ctx);
++}
++
+ int rend_end_render(int tag, int cycles, int jitter, void *arg)
+ {
+ 	if (settings.platform.isNaomi2())
+@@ -589,8 +636,18 @@ int rend_end_render(int tag, int cycles, int jitter, void *arg)
+ 		asic_RaiseInterrupt(holly_RENDER_DONE_isp);
+ 		asic_RaiseInterrupt(holly_RENDER_DONE_vd);
+ 	}
+-	if (pend_rend && config::ThreadedRendering)
+-		renderEnd.Wait();
++	if (pend_rend && config::ThreadedRendering && !processed)
++	{
++		emuThread = std::this_thread::get_id();
++		// No need to wait for the renderer if it won't read the emulated memory
++		rend_fetch_pending = true;
++		if (!canFetchLater(lastQueued)) {
++			rend_fetch_pending = false;
++			waitProcessed();
++		}
++		else if (processed)
++			rend_fetch_pending = false;
++	}
+ 
+ 	return 0;
+ }
+@@ -629,7 +686,7 @@ void rend_cancel_emu_wait()
+ 	if (config::ThreadedRendering)
+ 	{
+ 		FinishRender(NULL);
+-		renderEnd.Set();
++		setProcessed();
+ 		rend_allow_rollback();
+ 		pvrQueue.cancelEnqueue();
+ 		// Needed for android where this function may be called
+diff --git a/core/hw/pvr/Renderer_if.h b/core/hw/pvr/Renderer_if.h
+index 5fdb5de..23f0404 100644
+--- a/core/hw/pvr/Renderer_if.h
++++ b/core/hw/pvr/Renderer_if.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <atomic>
+ #include "types.h"
+ #include "ta_ctx.h"
+ #include "emulator.h"
+@@ -77,6 +78,9 @@ struct Renderer
+ 	virtual bool Present() { return true; }
+ 
+ 	virtual BaseTextureCacheData *GetTexture(TSP tsp, TCW tcw, int area = 0) { return nullptr; }
++	// Returns true if all the textures of this parsed context are in the cache and up to date.
++	// Called by the emulation thread.
++	virtual bool HasTextures(const TA_context *ctx) { return false; }
+ 
+ protected:
+ 	bool resetTextureCache = false;
+@@ -105,6 +109,15 @@ extern u32 fb_watch_addr_end;
+ extern bool fb_dirty;
+ 
+ void check_framebuffer_write();
++// The emulation may go on before the renderer has fetched the textures of the last frame if they are all
++// in the cache. This must be called on the emulation thread before changing what the renderer still needs.
++extern std::atomic<bool> rend_fetch_pending;
++void rend_wait_fetch();
++static inline void rend_before_change() {
++	if (rend_fetch_pending.load(std::memory_order_relaxed))
++		rend_wait_fetch();
++}
++
+ static inline void rend_updatePalette() {
+ 	if (renderer != nullptr)
+ 		renderer->updatePalette = true;
+diff --git a/core/hw/pvr/pvr_regs.cpp b/core/hw/pvr/pvr_regs.cpp
+index 0538b3c..ee03fbd 100644
+--- a/core/hw/pvr/pvr_regs.cpp
++++ b/core/hw/pvr/pvr_regs.cpp
+@@ -212,7 +212,19 @@ void pvr_WriteReg(u32 paddr,u32 data)
+ 		}
+ 		return;
+ 
++	case FOG_COL_RAM_addr:
++	case FOG_COL_VERT_addr:
++	case FOG_DENSITY_addr:
++	case PT_ALPHA_REF_addr:
++	case FPU_SHAD_SCALE_addr:
++	case TEXT_CONTROL_addr:
++		if (PvrReg(addr, u32) != data)
++			rend_before_change();
++		break;
++
+ 	case PAL_RAM_CTRL_addr:
++		if (PAL_RAM_CTRL != data)
++			rend_before_change();
+ 		pal_needs_update = pal_needs_update || ((data ^ PAL_RAM_CTRL) & 3) != 0;
+ 		break;
+ 
+@@ -220,7 +232,10 @@ void pvr_WriteReg(u32 paddr,u32 data)
+ 		if (addr >= PALETTE_RAM_START_addr && PvrReg(addr,u32) != data)
+ 			pal_needs_update = true;
+ 		else if (addr >= FOG_TABLE_START_addr && addr <= FOG_TABLE_END_addr && PvrReg(addr,u32) != data)
++		{
++			rend_before_change();
+ 			rend_updateFogTable();
++		}
+ 		break;
+ 	}
+ 	PvrReg(addr, u32) = data;
+diff --git a/core/hw/pvr/ta.cpp b/core/hw/pvr/ta.cpp
+index 4207b04..b9d29a0 100644
+--- a/core/hw/pvr/ta.cpp
++++ b/core/hw/pvr/ta.cpp
+@@ -540,6 +540,9 @@ static void DYNACALL ta_thd_data32_i(const simd256_t *data)
+ 
+ 	simd256_t* dst = (simd256_t*)ta_tad.thd_data;
+ 
++	// The buffer is written sequentially and never in the cache
++	__builtin_prefetch((const u8 *)dst + 192, 1);
++
+ 	// First byte is PCW
+ 	PCW pcw = *(const PCW*)data;
+ 	
+diff --git a/core/hw/pvr/ta_ctx.cpp b/core/hw/pvr/ta_ctx.cpp
+index 304a330..065c4a8 100644
+--- a/core/hw/pvr/ta_ctx.cpp
++++ b/core/hw/pvr/ta_ctx.cpp
+@@ -43,7 +43,8 @@ void SetCurrentTARC(u32 addr)
+ 	}
+ }
+ 
+-static TA_context* rqueue;
++// Frame queued for rendering. It leaves the queue when the renderer has processed it.
++static std::atomic<TA_context *> rqueue;
+ static cResetEvent frame_finished;
+ 
+ bool QueueRender(TA_context* ctx)
+@@ -77,7 +78,6 @@ bool QueueRender(TA_context* ctx)
+ 	verify(rqueue == nullptr);
+ 	rqueue = ctx;
+ 
+-
+ 	return true;
+ }
+ 
+@@ -89,13 +89,25 @@ TA_context* DequeueRender()
+ 	return rqueue;
+ }
+ 
++void RenderProcessed(TA_context *ctx)
++{
++	verify(rqueue == ctx);
++	rqueue = nullptr;
++	frame_finished.Set();
++}
++
+ void FinishRender(TA_context* ctx)
+ {
+ 	if (ctx != nullptr)
+ 	{
+-		verify(rqueue == ctx);
+-		rqueue = nullptr;
++		ta_parse_wait(ctx);
++		const bool queued = rqueue == ctx;
++		if (queued)
++			rqueue = nullptr;
+ 		tactx_Recycle(ctx);
++		if (!queued)
++			// Already out of the queue. The event is now about the next frame.
++			return;
+ 	}
+ 	frame_finished.Set();
+ }
+diff --git a/core/hw/pvr/ta_ctx.h b/core/hw/pvr/ta_ctx.h
+index dd2a143..1c260c8 100644
+--- a/core/hw/pvr/ta_ctx.h
++++ b/core/hw/pvr/ta_ctx.h
+@@ -6,11 +6,36 @@
+ #include <glm/glm.hpp>
+ 
+ #include <algorithm>
++#include <atomic>
++#include <memory>
+ #include <vector>
+ 
+ class BaseTextureCacheData;
+ struct N2LightModel;
+ 
++// Leaves new elements uninitialized when none is given, for big arrays that are filled right after
++template<typename T>
++struct UninitAllocator : std::allocator<T>
++{
++	template<typename U> struct rebind { using other = UninitAllocator<U>; };
++	using std::allocator<T>::allocator;
++
++	template<typename U>
++	void construct(U *p) noexcept {
++		::new((void *)p) U;
++	}
++	template<typename U, typename... Args>
++	void construct(U *p, Args&&... args) {
++		::new((void *)p) U(std::forward<Args>(args)...);
++	}
++};
++
++// Two volumes per pixel need the per-pixel sorting renderer and normals need a naomi 2. Without them a vertex takes half
++// the memory, and there are 2 MB of them per picture in some games.
++#if defined(LIBRETRO) && defined(GLES)
++#define SMALL_VERTEX
++#endif
++
+ //Vertex storage types
+ struct Vertex
+ {
+@@ -21,6 +46,13 @@ struct Vertex
+ 
+ 	float u,v;
+ 
++#ifdef SMALL_VERTEX
++	// Not part of a vertex: they can be written, nothing reads them
++	static inline u8 col1[4];
++	static inline u8 spc1[4];
++	static inline float u1, v1;
++	static inline float nx, ny, nz;
++#else
+ 	// Two volumes format
+ 	u8 col1[4];
+ 	u8 spc1[4];
+@@ -29,6 +61,7 @@ struct Vertex
+ 
+ 	// Naomi2 normal
+ 	float nx,ny,nz;
++#endif
+ };
+ 
+ struct PolyParam
+@@ -55,6 +88,7 @@ struct PolyParam
+ 	int lightModel;
+ 	bool envMapping[2];
+ 	bool constantColor[2];
++	bool finite;	// all vertices are known to have regular x, y and z values
+ 
+ 	void init()
+ 	{
+@@ -81,6 +115,7 @@ struct PolyParam
+ 		envMapping[1] = false;
+ 		constantColor[0] = false;
+ 		constantColor[1] = false;
++		finite = false;
+ 	}
+ 
+ 	bool equivalentIgnoreCullingDirection(const PolyParam& other) const
+@@ -263,8 +298,8 @@ struct rend_context
+ 	RGBAColor fog_clamp_min;
+ 	RGBAColor fog_clamp_max;
+ 
+-	std::vector<Vertex> verts;
+-	std::vector<u32> idx;
++	std::vector<Vertex, UninitAllocator<Vertex>> verts;
++	std::vector<u32, UninitAllocator<u32>> idx;
+ 	std::vector<ModTriangle> modtrig;
+ 	std::vector<ModifierVolumeParam> global_param_mvo;
+ 	std::vector<ModifierVolumeParam> global_param_mvo_tr;
+@@ -316,6 +351,10 @@ struct TA_context
+ 	rend_context rend;
+ 
+ 	TA_context *nextContext = nullptr;
++
++	// Set while the TA data is being, or has been, parsed ahead of Renderer::Process()
++	enum ParseState { NotParsed, Parsing, Parsed };
++	std::atomic<ParseState> parseState { NotParsed };
+ 	/*
+ 		Dreamcast games use up to 20k vtx, 30k idx, 1k (in total) parameters.
+ 		at 30 fps, thats 600kvtx (900 stripped)
+@@ -366,6 +405,7 @@ struct TA_context
+ 		verify(tad.End() - tad.thd_root <= (ptrdiff_t)TA_DATA_SIZE);
+ 		tad.Clear();
+ 		nextContext = nullptr;
++		parseState = NotParsed;
+ 		rend.Clear();
+ 	}
+ 
+@@ -395,6 +435,8 @@ void SetCurrentTARC(u32 addr);
+ bool QueueRender(TA_context* ctx);
+ TA_context* DequeueRender();
+ void FinishRender(TA_context* ctx);
++// The renderer has all it needs from the emulated memory: the next frame can be queued
++void RenderProcessed(TA_context *ctx);
+ 
+ //must be moved to proper header
+ void FillBGP(TA_context* ctx);
+@@ -414,6 +456,9 @@ void ta_set_tileclip(u32 tileclip);
+ u32 ta_get_list_type();
+ void ta_set_list_type(u32 listType);
+ void ta_parse_reset();
++// Start parsing on another thread if possible
++void ta_parse_ahead(TA_context *ctx);
++void ta_parse_wait(TA_context *ctx);
+ void getRegionTileAddrAndSize(u32& address, u32& size);
+ 
+ void sortTriangles(rend_context& ctx, RenderPass& pass, const RenderPass& previousPass);
+diff --git a/core/hw/pvr/ta_util.cpp b/core/hw/pvr/ta_util.cpp
+index d9ed2b4..0d1885c 100644
+--- a/core/hw/pvr/ta_util.cpp
++++ b/core/hw/pvr/ta_util.cpp
+@@ -19,6 +19,7 @@
+ #include "ta_ctx.h"
+ #include "pvr_mem.h"
+ #include <algorithm>
++#include <cstring>
+ #include <glm/glm.hpp>
+ #include <glm/gtc/type_ptr.hpp>
+ 
+@@ -63,6 +64,133 @@ static float getProjectedZ(const Vertex *v, const float *mat)
+ 	return -1 / (mat[2] * v->x + mat[1 * 4 + 2] * v->y + mat[2 * 4 + 2] * v->z + mat[3 * 4 + 2]);
+ }
+ 
++// Fewer draws for the same picture: triangles are drawn in order, and each one may join the last draw
++// with its state if nothing in the draws after that one can touch the same pixels. The order only matters where they
++// overlap, and there it is kept.
++class DrawGrouper
++{
++public:
++	static constexpr int COLS = 64;
++	static constexpr int ROWS = 48;
++
++	struct Area
++	{
++		int x0 = 0, y0 = 0, x1 = COLS - 1, y1 = ROWS - 1;	// everything
++	};
++
++	// Find the first poly with the same state for each one
++	void begin(const PolyParam *polys, int count, size_t items)
++	{
++		same.resize(count);
++		next.resize(count);
++		lastDraw.assign(count, -1);
++		drawOf.clear();
++		drawOf.reserve(items);
++		drawStart.clear();
++		memset(top, -1, sizeof(top));
++		int buckets[256];
++		memset(buckets, -1, sizeof(buckets));
++		for (int i = 0; i < count; i++)
++		{
++			if (i > 0 && equal(polys[i], polys[same[i - 1]])) {
++				same[i] = same[i - 1];
++				continue;
++			}
++			u32 h = polys[i].tcw.full * 0x9E3779B1u ^ polys[i].tsp.full * 0x85EBCA77u;
++			int& bucket = buckets[(h ^ (h >> 16)) >> 8 & 0xff];
++			int j = bucket;
++			while (j != -1 && !equal(polys[i], polys[j]))
++				j = next[j];
++			if (j == -1) {
++				next[i] = bucket;
++				bucket = i;
++				j = i;
++			}
++			same[i] = j;
++		}
++	}
++
++	int stateOf(int poly) const { return same[poly]; }
++
++	void add(int poly, const Area& a)
++	{
++		int below = -1;
++		for (int y = a.y0; y <= a.y1; y++)
++			for (int x = a.x0; x <= a.x1; x++)
++				below = std::max(below, top[y][x]);
++		int& last = lastDraw[same[poly]];
++		if (last < 0 || last < below)
++		{
++			last = (int)drawStart.size();
++			drawStart.push_back(0);
++		}
++		for (int y = a.y0; y <= a.y1; y++)
++			for (int x = a.x0; x <= a.x1; x++)
++				top[y][x] = last;
++		drawOf.push_back(last);
++		drawStart[last]++;
++	}
++
++	// Items in drawing order
++	template<typename T>
++	void reorder(const T *in, T *out)
++	{
++		u32 pos = 0;
++		for (u32& start : drawStart)
++		{
++			u32 n = start;
++			start = pos;
++			pos += n;
++		}
++		for (size_t i = 0; i < drawOf.size(); i++)
++			out[drawStart[drawOf[i]]++] = in[i];
++	}
++
++	static int column(float x) { return cell(x, COLS); }
++	static int row(float y) { return cell(y, ROWS); }
++
++private:
++	static int cell(float v, int max) {
++		return (int)std::min(std::max(v * 0.1f, 0.f), (float)(max - 1));
++	}
++	static bool equal(const PolyParam& a, const PolyParam& b) {
++		return a.equivalentIgnoreCullingDirection(b) && (a.isp.CullMode < 2 || a.isp.CullMode == b.isp.CullMode);
++	}
++
++	std::vector<int> same;			// poly -> first poly with the same state
++	std::vector<int> next;			// other polys in the same bucket
++	std::vector<int> lastDraw;		// poly -> last draw with its state
++	std::vector<u32> drawOf;		// item -> draw
++	std::vector<u32> drawStart;		// draw -> number of items, then the position of the next one
++	int top[ROWS][COLS];			// last draw that touches this part of the screen
++};
++static DrawGrouper grouper;
++
++static void groupTriangles(const rend_context& ctx, const PolyParam *polys, int count, std::vector<IndexTrig>& triangles)
++{
++	grouper.begin(polys, count, triangles.size());
++	for (IndexTrig& t : triangles)
++	{
++		DrawGrouper::Area area;
++		if (!polys[t.pid].isNaomi2())
++		{
++			const Vertex& a = ctx.verts[t.vid[0]];
++			const Vertex& b = ctx.verts[t.vid[1]];
++			const Vertex& c = ctx.verts[t.vid[2]];
++			area.x0 = grouper.column(std::min(std::min(a.x, b.x), c.x));
++			area.x1 = grouper.column(std::max(std::max(a.x, b.x), c.x));
++			area.y0 = grouper.row(std::min(std::min(a.y, b.y), c.y));
++			area.y1 = grouper.row(std::max(std::max(a.y, b.y), c.y));
++		}
++		t.pid = grouper.stateOf(t.pid);
++		grouper.add(t.pid, area);
++	}
++	static std::vector<IndexTrig> ordered;
++	ordered.resize(triangles.size());
++	grouper.reorder(triangles.data(), ordered.data());
++	std::swap(ordered, triangles);
++}
++
+ void sortTriangles(rend_context& ctx, RenderPass& pass, const RenderPass& previousPass)
+ {
+ 	int first = previousPass.tr_count;
+@@ -132,16 +260,7 @@ void sortTriangles(rend_context& ctx, RenderPass& pass, const RenderPass& previo
+ 	//sort them
+ 	std::stable_sort(triangleList.begin(), triangleList.end());
+ 
+-	//Merge pids/draw cmds if two different pids are actually equal
+-	for (size_t k = 1; k < triangleList.size(); k++)
+-		if (triangleList[k].pid != triangleList[k - 1].pid)
+-		{
+-			const PolyParam& curPoly = pp_base[triangleList[k].pid];
+-			const PolyParam& prevPoly = pp_base[triangleList[k - 1].pid];
+-			if (curPoly.equivalentIgnoreCullingDirection(prevPoly)
+-					&& (curPoly.isp.CullMode < 2 || curPoly.isp.CullMode == prevPoly.isp.CullMode))
+-				triangleList[k].pid = triangleList[k - 1].pid;
+-		}
++	groupTriangles(ctx, pp_base, count, triangleList);
+ 
+ 	//re-assemble them into drawing commands
+ 
+@@ -390,7 +509,19 @@ void makePrimRestartIndex(std::vector<PolyParam>& polys, int first, int end, boo
+ 			first_index = ctx.idx.size();
+ 		}
+ 		int last_good_vtx = -1;
+-		for (u32 i = 0; i < poly->count; i++)
++		if (poly->finite)
++		{
++			// Nothing to eliminate
++			const size_t pos = ctx.idx.size();
++			ctx.idx.resize(pos + poly->count + dupe_next_vtx);
++			u32 *p = &ctx.idx[pos];
++			u32 v = poly->first;
++			if (dupe_next_vtx && poly->count != 0)
++				*p++ = v;
++			for (u32 i = 0; i < poly->count; i++)
++				p[i] = v++;
++		}
++		else for (u32 i = 0; i < poly->count; i++)
+ 		{
+ 			const Vertex& vtx = ctx.verts[poly->first + i];
+ 			if (!poly->isNaomi2() && is_vertex_inf(vtx))
+diff --git a/core/hw/pvr/ta_vtx.cpp b/core/hw/pvr/ta_vtx.cpp
+index 50ba08a..755f433 100644
+--- a/core/hw/pvr/ta_vtx.cpp
++++ b/core/hw/pvr/ta_vtx.cpp
+@@ -9,6 +9,7 @@
+ #include "pvr_mem.h"
+ #include "Renderer_if.h"
+ #include "cfg/option.h"
++#include "util/worker_thread.h"
+ 
+ #include <algorithm>
+ #include <utility>
+@@ -310,11 +311,107 @@ case num : {\
+ 		}
+ 	}
+ 
++	// Bits of a float without its sign. NaN is greater than anything else.
++	static u32 absBits(float v) {
++		return (u32&)v & 0x7fffffff;
++	}
++	static constexpr u32 HugeBits = 0x69045951;	// 1e25f
++
++	// Fast version of ta_poly_data for the most used vertex types
++	template <u32 poly_type>
++	static Ta_Dma *ta_strip_data(Ta_Dma *data, Ta_Dma *data_end)
++	{
++		auto& verts = vd_rc.verts;
++		const size_t start = verts.size();
++		// The contents aren't initialized so this is cheap
++		verts.resize(start + (data_end - data));
++		Vertex * const cv0 = &verts[start];
++		Vertex *cv = cv0;
++		s32 fzMax = (s32&)vd_rc.fZ_max;
++		u32 maxBits = 0;
++		u32 base[4], offs[4];
++		for (int i = 0; i < 4; i++)
++		{
++			base[i] = FaceBaseColor[i];
++			offs[i] = FaceOffsColor[i];
++		}
++		bool end;
++		do {
++			const TA_VertexParam *vp = (const TA_VertexParam *)data;
++			__builtin_prefetch((const u8 *)data + 256);
++			end = data->pcw.EndOfStrip;
++			const float x = vp->vtx0.xyz[0];
++			const float y = vp->vtx0.xyz[1];
++			const float z = vp->vtx0.xyz[2];
++			cv->x = x;
++			cv->y = y;
++			cv->z = z;
++			const s32 iz = (const s32&)z;
++			if (iz > fzMax && iz < 0x49800000)
++				fzMax = iz;
++			maxBits = std::max(maxBits, std::max(absBits(x), std::max(absBits(y), absBits(z))));
++
++			if constexpr (poly_type == 3 || poly_type == 4)
++			{
++				const u32 bc = vp->vtx3.BaseCol;
++				cv->col[Blue] = (u8)bc;
++				cv->col[Green] = (u8)(bc >> 8);
++				cv->col[Red] = (u8)(bc >> 16);
++				cv->col[Alpha] = (u8)(bc >> 24);
++				const u32 oc = vp->vtx3.OffsCol;
++				cv->spc[Blue] = (u8)oc;
++				cv->spc[Green] = (u8)(oc >> 8);
++				cv->spc[Red] = (u8)(oc >> 16);
++				cv->spc[Alpha] = (u8)(oc >> 24);
++			}
++			else
++			{
++				const u32 bi = float_to_satu8(vp->vtx7.BaseInt);
++				cv->col[Red] = base[Red] * bi / 256;
++				cv->col[Green] = base[Green] * bi / 256;
++				cv->col[Blue] = base[Blue] * bi / 256;
++				cv->col[Alpha] = base[Alpha];
++				const u32 oi = float_to_satu8(vp->vtx7.OffsInt);
++				cv->spc[Red] = offs[Red] * oi / 256;
++				cv->spc[Green] = offs[Green] * oi / 256;
++				cv->spc[Blue] = offs[Blue] * oi / 256;
++				cv->spc[Alpha] = offs[Alpha];
++			}
++			if constexpr (poly_type == 3 || poly_type == 7)
++			{
++				cv->u = vp->vtx3.u;
++				cv->v = vp->vtx3.v;
++			}
++			else
++			{
++				cv->u = f16(vp->vtx4.u);
++				cv->v = f16(vp->vtx4.v);
++			}
++			data++;
++			cv++;
++		} while (!end && data != data_end);
++
++		(s32&)vd_rc.fZ_max = fzMax;
++		const bool whole = CurrentPP->first == start;
++		verts.resize(start + (cv - cv0));
++		if (end)
++		{
++			TaCmd = ta_main;
++			CurrentPP->finite = whole && maxBits <= HugeBits;
++			EndPolyStrip();
++			CurrentPP->finite = false;
++		}
++		return data;
++	}
++
+ 	template <u32 poly_type,u32 poly_size>
+ 	static Ta_Dma* TACALL ta_poly_data(Ta_Dma* data,Ta_Dma* data_end)
+ 	{
+ 		verify(data < data_end);
+ 
++		if constexpr (poly_type == 3 || poly_type == 4 || poly_type == 7 || poly_type == 8)
++			return ta_strip_data<poly_type>(data, data_end);
++
+ 					//If SZ64  && 32 bytes
+ #define IS_FIST_HALF (poly_size != SZ32 && data == data_end - SZ32)
+ 
+@@ -664,7 +761,7 @@ private:
+ 	static Vertex* vert_cvt_base_(T* vtx)
+ 	{
+ 		f32 invW = vtx->xyz[2];
+-		vd_rc.verts.emplace_back();
++		vd_rc.verts.push_back(Vertex{});
+ 		Vertex* cv = &vd_rc.verts.back();
+ 		cv->x = vtx->xyz[0];
+ 		cv->y = vtx->xyz[1];
+@@ -1005,7 +1102,7 @@ private:
+ 			return;
+         CurrentPP->count = 4;
+ 
+-        vd_rc.verts.resize(vd_rc.verts.size() + 4);
++        vd_rc.verts.resize(vd_rc.verts.size() + 4, Vertex{});
+ 		Vertex *cv = &vd_rc.verts.back() - 3;
+ 
+ 		//Fill static stuff
+@@ -1166,6 +1263,16 @@ private:
+ static void getRegionTileClipping(u32& xmin, u32& xmax, u32& ymin, u32& ymax);
+ static void getRegionSettings(int passNumber, RenderPass& pass);
+ 
++// Polys that were merged into another one are empty. In some games that's most of them, and the list is walked several
++// times per picture.
++static u32 dropEmptyPolys(std::vector<PolyParam>& polys, u32 first)
++{
++	const auto begin = polys.begin() + std::max(first, 1u);	// the first one is the background
++	if (begin < polys.end())
++		polys.erase(std::remove_if(begin, polys.end(), [](const PolyParam& pp) { return pp.count == 0; }), polys.end());
++	return polys.size();
++}
++
+ static void parseRenderPass(RenderPass& pass, const RenderPass& previousPass, rend_context& ctx, bool primRestart)
+ {
+ 	const bool perPixel = config::RendererType == RenderType::OpenGL_OIT
+@@ -1218,6 +1325,27 @@ static void setTileClipping(rend_context& ctx)
+ 	ctx.tileClip.size.y = ymax - ctx.tileClip.origin.y;
+ }
+ 
++// Must be called on the renderer thread
++static void fetchTextures(rend_context& ctx)
++{
++	for (auto *list : { &ctx.global_param_op, &ctx.global_param_pt, &ctx.global_param_tr })
++	{
++		const PolyParam *last = nullptr;
++		for (PolyParam& pp : *list)
++		{
++			if (pp.count == 0 || !pp.pcw.Texture)
++				continue;
++			if (last != nullptr && last->tcw.full == pp.tcw.full && last->tsp.full == pp.tsp.full)
++				pp.texture = last->texture;
++			else
++				pp.texture = renderer->GetTexture(pp.tsp, pp.tcw);
++			last = &pp;
++			if (pp.tsp1.full != (u32)-1)
++				pp.texture1 = renderer->GetTexture(pp.tsp1, pp.tcw1, 1);
++		}
++	}
++}
++
+ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+ {
+ 	verify(vd_ctx == nullptr);
+@@ -1225,9 +1353,12 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+ 
+ 	ta_parse_reset();
+ 
+-	PolyParam *bgpp = &vd_rc.global_param_op.front();
+-	if (bgpp->pcw.Texture)
+-		bgpp->texture = renderer->GetTexture(bgpp->tsp, bgpp->tcw);
++	// One vertex at most per 32 bytes, except for sprites
++	size_t dataSize = 0;
++	for (TA_context *c = ctx; c != nullptr; c = c->nextContext)
++		dataSize += c->getTADataEnd() - c->getTADataBegin();
++	vd_rc.verts.reserve(vd_rc.verts.size() + dataSize / SZ32 + 4);
++	BaseTAParser::fetchTextures = false;
+ 
+ 	TA_context *childCtx = ctx;
+ 	int pass = 0;
+@@ -1271,6 +1402,7 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+ 			render_pass.mvo_tr_count = vd_rc.global_param_mvo_tr.size();
+ 
+ 			parseRenderPass(render_pass, previousPass, vd_rc, primRestart);
++			render_pass.op_count = dropEmptyPolys(vd_rc.global_param_op, previousPass.op_count);
+ 			previousPass = render_pass;
+ 		}
+ 		childCtx = childCtx->nextContext;
+@@ -1278,6 +1410,7 @@ static void ta_parse_vdrc(TA_context* ctx, bool primRestart)
+ 	}
+ 
+ 	setTileClipping(ctx->rend);
++	BaseTAParser::fetchTextures = true;
+ 	vd_ctx = nullptr;
+ }
+ 
+@@ -1325,12 +1458,43 @@ static void ta_parse_naomi2(TA_context* ctx, bool primRestart)
+ 	setTileClipping(ctx->rend);
+ }
+ 
++static WorkerThread parseThread("Flycast-TA");
++static cResetEvent parseDone;
++// What the renderer asked for the last time: -1 if unknown
++static std::atomic<int> parsePrimRestart { -1 };
++
++void ta_parse_ahead(TA_context *ctx)
++{
++	const int primRestart = parsePrimRestart;
++	if (primRestart == -1 || !config::ThreadedRendering || settings.platform.isNaomi2())
++		return;
++	parseDone.Reset();
++	ctx->parseState = TA_context::Parsing;
++	parseThread.run([ctx, primRestart]() {
++		ta_parse_vdrc(ctx, primRestart != 0);
++		ctx->parseState = TA_context::Parsed;
++		parseDone.Set();
++	});
++}
++
++void ta_parse_wait(TA_context *ctx)
++{
++	while (ctx->parseState == TA_context::Parsing)
++		parseDone.Wait();
++}
++
+ void ta_parse(TA_context *ctx, bool primRestart)
+ {
+-	if (settings.platform.isNaomi2())
++	if (settings.platform.isNaomi2()) {
+ 		ta_parse_naomi2(ctx, primRestart);
+-	else
++		return;
++	}
++	parsePrimRestart = primRestart;
++	if (ctx->parseState == TA_context::NotParsed)
+ 		ta_parse_vdrc(ctx, primRestart);
++	else
++		ta_parse_wait(ctx);
++	fetchTextures(ctx->rend);
+ }
+ 
+ //
+diff --git a/core/hw/sh4/CMakeLists.txt b/core/hw/sh4/CMakeLists.txt
+index e112588..5ec49ea 100644
+--- a/core/hw/sh4/CMakeLists.txt
++++ b/core/hw/sh4/CMakeLists.txt
+@@ -11,6 +11,8 @@ target_sources(${PROJECT_NAME} PRIVATE
+         dyna/shil.h
+         dyna/ssa.cpp
+         dyna/ssa.h
++        dyna/idle_loop.cpp
++        dyna/idle_loop.h
+         dyna/ssa_regalloc.h
+         fsca-table.h
+         interpr/sh4_fpu.cpp
+diff --git a/core/hw/sh4/dyna/blockmanager.cpp b/core/hw/sh4/dyna/blockmanager.cpp
+index 87809f1..7b09516 100644
+--- a/core/hw/sh4/dyna/blockmanager.cpp
++++ b/core/hw/sh4/dyna/blockmanager.cpp
+@@ -54,6 +54,19 @@ static DynarecCodeEntryPtr DYNACALL bm_GetCode(u32 addr)
+ 
+ // addr must be a virtual address
+ // This returns an executable address
++// Must be called when the code of a block that ends with a call is discarded
++static void bm_ClearReturn(const RuntimeBlockInfo *block)
++{
++	const u32 pc = block->vaddr + block->sh4_code_size;
++	p_sh4rcb->returnCache[(pc >> 1) % RETURN_CACHE_SIZE] = { 1, nullptr };	// pc is never odd
++}
++
++static void bm_ClearReturns()
++{
++	for (ReturnCacheEntry& e : p_sh4rcb->returnCache)
++		e = { 1, nullptr };
++}
++
+ DynarecCodeEntryPtr DYNACALL bm_GetCodeByVAddr(u32 addr)
+ {
+ 	if (!mmu_enabled())
+@@ -254,6 +267,7 @@ void bm_DiscardBlock(RuntimeBlockInfo* block)
+ 	// Remove from jump table
+ 	verify((void*)bm_GetCode(block_ptr->addr) == CC_RW2RX((void*)block_ptr->code));
+ 	FPCA(block_ptr->addr) = ngen_FailedToFindBlock;
++	bm_ClearReturn(block_ptr.get());
+ 
+ 	if (block_ptr->temp_block)
+ 		all_temp_blocks.erase(block_ptr);
+@@ -328,6 +342,7 @@ void bm_ResetCache()
+ {
+ 	sh4Dynarec->reset();
+ 	addrspace::bm_reset();
++	bm_ClearReturns();
+ 
+ 	for (const auto& it : blkmap)
+ 	{
+@@ -372,6 +387,7 @@ void bm_ResetTempCache(bool full)
+ 		for (const auto& block : all_temp_blocks)
+ 		{
+ 			FPCA(block->addr) = ngen_FailedToFindBlock;
++			bm_ClearReturn(block.get());
+ 			blkmap.erase((void*)block->code);
+ 		}
+ 	}
+diff --git a/core/hw/sh4/dyna/blockmanager.h b/core/hw/sh4/dyna/blockmanager.h
+index d72d188..31db6a2 100644
+--- a/core/hw/sh4/dyna/blockmanager.h
++++ b/core/hw/sh4/dyna/blockmanager.h
+@@ -39,6 +39,7 @@ struct RuntimeBlockInfo
+ 
+ 	u32 relink_offset;
+ 	u32 relink_data;
++	u32 return_offset;	// of the host instruction that links to NextBlock when a call returns. 0 if none
+ 
+ 	BlockEndType BlockType;
+ 	bool has_jcond;
+diff --git a/core/hw/sh4/dyna/decoder.cpp b/core/hw/sh4/dyna/decoder.cpp
+index 1fff5ee..4e31973 100644
+--- a/core/hw/sh4/dyna/decoder.cpp
++++ b/core/hw/sh4/dyna/decoder.cpp
+@@ -1057,6 +1057,8 @@ _end:
+ 	blk->sh4_code_size=state.cpu.rpc-blk->vaddr;
+ 	blk->NextBlock=state.NextAddr;
+ 	blk->BranchBlock=state.JumpAddr;
++	if (state.BlockType == BET_StaticCall)
++		blk->NextBlock = state.cpu.rpc;
+ 	blk->BlockType=state.BlockType;
+ 
+ 	verify(blk->oplist.size() <= BLOCK_MAX_SH_OPS_HARD);
+diff --git a/core/hw/sh4/dyna/driver.cpp b/core/hw/sh4/dyna/driver.cpp
+index 4e1fbf3..84e1021 100644
+--- a/core/hw/sh4/dyna/driver.cpp
++++ b/core/hw/sh4/dyna/driver.cpp
+@@ -106,6 +106,7 @@ bool RuntimeBlockInfo::Setup(u32 rpc,fpscr_t rfpu_cfg)
+ 	guest_cycles = guest_opcodes = host_opcodes = 0;
+ 	sh4_code_size = 0;
+ 	pBranchBlock=pNextBlock=0;
++	return_offset = 0;
+ 	code=0;
+ 	has_jcond=false;
+ 	BranchBlock = NullAddress;
+@@ -158,7 +159,8 @@ static DynarecCodeEntryPtr compilePC(u32 blockcheck_failures)
+ {
+ 	const u32 pc = Sh4cntx.pc;
+ 
+-	if (codeBuffer.getFreeSpace() < 32_KB || pc == 0x8c0000e0 || pc == 0xac010000 || pc == 0xac008300)
++	// 32 KB for the block, the rest for code that is added when memory accesses are rewritten
++	if (codeBuffer.getFreeSpace() < 128_KB || pc == 0x8c0000e0 || pc == 0xac010000 || pc == 0xac008300)
+ 		Sh4Recompiler::Instance->ResetCache();
+ 
+ 	RuntimeBlockInfo* rbi = sh4Dynarec->allocateBlock();
+@@ -266,8 +268,12 @@ void* DYNACALL rdv_LinkBlock(u8* code,u32 dpc)
+ 	verify(rbi != NULL);
+ 
+ 	u32 bcls = BET_GET_CLS(rbi->BlockType);
++	const bool isReturn = rbi->return_offset != 0
++			&& (u8 *)CC_RX2RW(code) == (u8 *)rbi->code + rbi->return_offset;
+ 
+-	if (bcls == BET_CLS_Static)
++	if (isReturn)
++		Sh4cntx.pc = rbi->NextBlock;
++	else if (bcls == BET_CLS_Static)
+ 	{
+ 		if (rbi->BlockType == BET_StaticIntr)
+ 			Sh4cntx.pc = rbi->NextBlock;
+@@ -292,7 +298,7 @@ void* DYNACALL rdv_LinkBlock(u8* code,u32 dpc)
+ 		return (void *)rv;
+ 	if (!stale_block)
+ 	{
+-		if (bcls == BET_CLS_Dynamic)
++		if (bcls == BET_CLS_Dynamic && !isReturn)
+ 		{
+ 			verify(rbi->relink_data == 0 || rbi->pBranchBlock == NULL);
+ 
+@@ -321,7 +327,7 @@ void* DYNACALL rdv_LinkBlock(u8* code,u32 dpc)
+ 		}
+ 		u32 ncs = rbi->relink_offset + rbi->Relink();
+ 		verify(rbi->host_code_size >= ncs);
+-		rbi->host_code_size = ncs;
++		// The rest of the block is behind the links and is still used
+ 	}
+ 	else
+ 	{
+diff --git a/core/hw/sh4/dyna/idle_loop.cpp b/core/hw/sh4/dyna/idle_loop.cpp
+new file mode 100644
+index 0000000..3c83d58
+--- /dev/null
++++ b/core/hw/sh4/dyna/idle_loop.cpp
+@@ -0,0 +1,645 @@
++/*
++	This file is part of Flycast.
++
++    Flycast is free software: you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 2 of the License, or
++    (at your option) any later version.
++
++    Flycast is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
++*/
++/*
++	Skips guest busy-wait loops.
++
++	Games often wait for the next frame by polling a variable in main memory that is changed by an interrupt handler,
++	generally with a timeout counter that is also in memory. As nothing but a scheduled event can change the memory,
++	the machine state after each iteration is known until the next event, so there is no need to run them.
++
++	When a block address keeps showing up at the end of time slices, one iteration is simulated from there on a copy
++	of the registers. The loop is idle if:
++	- it only does integer operations and only accesses main memory
++	- all the registers and memory it reads before writing them are the same after the iteration, except at most
++	  one word in memory that is incremented or decremented by a constant and otherwise only compared to zero.
++	The state after n iterations is then computed directly, and the time they take is added to the clock.
++	The result is the same as if the loop had been executed.
++*/
++#include "idle_loop.h"
++#include "blockmanager.h"
++#include "hw/sh4/sh4_core.h"
++#include "hw/sh4/sh4_if.h"
++#include "hw/sh4/sh4_interrupts.h"
++#include "hw/sh4/sh4_mem.h"
++#include "hw/sh4/sh4_sched.h"
++#include "network/ggpo.h"
++
++#include <algorithm>
++#include <array>
++#include <cstdlib>
++
++namespace
++{
++
++struct Candidate
++{
++	u32 pc;
++	u32 hits;		// number of time slices that ended here since the last attempt
++	u32 threshold;	// number of hits needed for the next attempt
++	u32 path;		// hash of the blocks of the last idle iteration
++	u32 cycles;		// and its duration
++};
++std::array<Candidate, 64> candidates;
++
++constexpr u32 MIN_THRESHOLD = 4;
++constexpr u32 MAX_THRESHOLD = 8192;
++// Longest iteration in cycles. Must be small compared to the time between interrupts.
++constexpr u32 MAX_CYCLES = 1000;
++
++class Simulator
++{
++	static constexpr int NONE = -1;
++	enum { R0, PR = 16, GBR, T, REG_COUNT };
++
++	struct Word
++	{
++		u32 addr;		// main memory offset
++		u32 org;		// original value if read first
++		u32 value;
++		bool read;		// read before being written
++		bool consumed;	// original value used by something else than the counter ops
++		bool written;
++	};
++
++	u32 reg[REG_COUNT];
++	u32 start[REG_COUNT];
++	s8 origin[REG_COUNT];	// index of the word this value was loaded from (or counted from), or NONE
++	bool writtenReg[REG_COUNT] {};
++	bool liveIn[REG_COUNT] {};
++	std::array<Word, 24> words;
++	int wordCount = 0;
++	bool failed = false;
++	int counter = NONE;
++	u32 counterDelta = 0;
++
++	u32 raw(int i)
++	{
++		if (!writtenReg[i])
++			liveIn[i] = true;
++		return reg[i];
++	}
++	// General use of a register
++	u32 rd(int i)
++	{
++		u32 v = raw(i);
++		if (origin[i] != NONE)
++			words[origin[i]].consumed = true;
++		return v;
++	}
++	void wr(int i, u32 v, int from = NONE)
++	{
++		reg[i] = v;
++		origin[i] = from;
++		writtenReg[i] = true;
++	}
++
++	Word *getWord(u32 addr, bool load)
++	{
++		if ((addr & 0x1c000000) != 0x0c000000 || addr >= 0xe0000000) {
++			failed = true;
++			return nullptr;
++		}
++		addr &= RAM_MASK & ~3;
++		for (int i = 0; i < wordCount; i++)
++			if (words[i].addr == addr)
++				return &words[i];
++		if (wordCount == (int)words.size()) {
++			failed = true;
++			return nullptr;
++		}
++		Word& w = words[wordCount++];
++		w = {};
++		w.addr = addr;
++		if (load)
++		{
++			w.org = w.value = *(u32 *)&mem_b[addr];
++			w.read = true;
++		}
++		return &w;
++	}
++
++	void load32(int r, u32 addr)
++	{
++		if (addr & 3) {
++			failed = true;
++			return;
++		}
++		Word *w = getWord(addr, true);
++		if (w != nullptr)
++			wr(r, w->value, w->read ? w - &words[0] : NONE);
++	}
++	u32 loadSmall(u32 addr, int size)
++	{
++		if (addr & (size - 1)) {
++			failed = true;
++			return 0;
++		}
++		Word *w = getWord(addr, true);
++		if (w == nullptr)
++			return 0;
++		w->consumed = true;
++		const u32 v = w->value >> ((addr & 3) * 8);
++		return size == 1 ? (u32)(s32)(s8)v : (u32)(s32)(s16)v;
++	}
++	void store32(u32 addr, int r)
++	{
++		if (addr & 3) {
++			failed = true;
++			return;
++		}
++		const u32 v = raw(r);
++		Word *w = getWord(addr, false);
++		if (w == nullptr)
++			return;
++		const int index = w - &words[0];
++		if (origin[r] != NONE && origin[r] != index)
++			words[origin[r]].consumed = true;
++		if (w->read && v != w->org)
++		{
++			// Only allowed for the counter
++			if (origin[r] != index || (counter != NONE && counter != index)) {
++				failed = true;
++				return;
++			}
++			counter = index;
++		}
++		w->value = v;
++		w->written = true;
++	}
++	void storeSmall(u32 addr, u32 v, int size)
++	{
++		if (addr & (size - 1)) {
++			failed = true;
++			return;
++		}
++		Word *w = getWord(addr, true);
++		if (w == nullptr)
++			return;
++		w->consumed = true;
++		const u32 shift = (addr & 3) * 8;
++		const u32 mask = (size == 1 ? 0xffu : 0xffffu) << shift;
++		v = (w->value & ~mask) | ((v << shift) & mask);
++		if (w->read && v != w->org)
++			failed = true;
++		w->value = v;
++		w->written = true;
++	}
++	void compareZero(int r, bool result)
++	{
++		// Allowed for the counter, see maxIterations()
++		wr(T, result);
++	}
++
++	// Executes a non-branching instruction
++	void execute(u16 op, u32 pc);
++
++public:
++	Simulator()
++	{
++		std::copy(std::begin(Sh4cntx.r), std::end(Sh4cntx.r), reg);
++		reg[PR] = Sh4cntx.pr;
++		reg[GBR] = Sh4cntx.gbr;
++		reg[T] = Sh4cntx.sr.T;
++		std::copy(std::begin(reg), std::end(reg), start);
++		std::fill(std::begin(origin), std::end(origin), (s8)NONE);
++	}
++
++	bool run(u32 startPc, Candidate& candidate);
++	void skip(u32 count);
++	u32 maxIterations() const;
++	bool again();
++};
++
++void Simulator::execute(u16 op, u32 pc)
++{
++	const int n = (op >> 8) & 15;
++	const int m = (op >> 4) & 15;
++	const u32 imm8 = op & 0xff;
++	const u32 simm8 = (u32)(s32)(s8)op;
++	const u32 disp4 = op & 15;
++
++	switch (op >> 12)
++	{
++	case 0x0:
++		switch (op & 0xf)
++		{
++		case 0x4: storeSmall(rd(n) + rd(0), rd(m), 1); return;
++		case 0x5: storeSmall(rd(n) + rd(0), rd(m), 2); return;
++		case 0x6: store32(rd(n) + rd(0), m); return;
++		case 0xc: wr(n, loadSmall(rd(m) + rd(0), 1)); return;
++		case 0xd: wr(n, loadSmall(rd(m) + rd(0), 2)); return;
++		case 0xe: load32(n, rd(m) + rd(0)); return;
++		}
++		if (op == 0x0009)		// nop
++			return;
++		if (op == 0x0008) {		// clrt
++			wr(T, 0);
++			return;
++		}
++		if (op == 0x0018) {		// sett
++			wr(T, 1);
++			return;
++		}
++		if ((op & 0xff) == 0x29) {	// movt
++			wr(n, rd(T));
++			return;
++		}
++		if ((op & 0xff) == 0x2a) {	// sts pr
++			wr(n, rd(PR));
++			return;
++		}
++		break;
++
++	case 0x1:
++		store32(rd(n) + disp4 * 4, m);
++		return;
++
++	case 0x2:
++		switch (op & 0xf)
++		{
++		case 0x0: storeSmall(rd(n), rd(m), 1); return;
++		case 0x1: storeSmall(rd(n), rd(m), 2); return;
++		case 0x2: store32(rd(n), m); return;
++		case 0x6:
++			{
++				const u32 addr = rd(n) - 4;
++				store32(addr, m);
++				wr(n, addr);
++				return;
++			}
++		case 0x8:
++			if (n == m)
++				compareZero(n, raw(n) == 0);
++			else
++				wr(T, (rd(n) & rd(m)) == 0);
++			return;
++		case 0x9: wr(n, rd(n) & rd(m)); return;
++		case 0xa: wr(n, rd(n) ^ rd(m)); return;
++		case 0xb: wr(n, rd(n) | rd(m)); return;
++		}
++		break;
++
++	case 0x3:
++		switch (op & 0xf)
++		{
++		case 0x0: wr(T, rd(n) == rd(m)); return;
++		case 0x2: wr(T, rd(n) >= rd(m)); return;
++		case 0x3: wr(T, (s32)rd(n) >= (s32)rd(m)); return;
++		case 0x6: wr(T, rd(n) > rd(m)); return;
++		case 0x7: wr(T, (s32)rd(n) > (s32)rd(m)); return;
++		case 0x8: wr(n, rd(n) - rd(m)); return;
++		case 0xc: wr(n, rd(n) + rd(m)); return;
++		}
++		break;
++
++	case 0x4:
++		switch (op & 0xff)
++		{
++		case 0x00:
++		case 0x20: { const u32 v = rd(n); wr(T, v >> 31); wr(n, v << 1); return; }
++		case 0x01: { const u32 v = rd(n); wr(T, v & 1); wr(n, v >> 1); return; }
++		case 0x21: { const u32 v = rd(n); wr(T, v & 1); wr(n, (s32)v >> 1); return; }
++		case 0x08: wr(n, rd(n) << 2); return;
++		case 0x18: wr(n, rd(n) << 8); return;
++		case 0x28: wr(n, rd(n) << 16); return;
++		case 0x09: wr(n, rd(n) >> 2); return;
++		case 0x19: wr(n, rd(n) >> 8); return;
++		case 0x29: wr(n, rd(n) >> 16); return;
++		case 0x11: compareZero(n, (s32)raw(n) >= 0); return;
++		case 0x15: compareZero(n, (s32)raw(n) > 0); return;
++		case 0x22:	// sts.l pr, @-rn
++			{
++				const u32 addr = rd(n) - 4;
++				store32(addr, PR);
++				wr(n, addr);
++				return;
++			}
++		case 0x26:	// lds.l @rn+, pr
++			{
++				const u32 addr = rd(n);
++				load32(PR, addr);
++				wr(n, addr + 4);
++				return;
++			}
++		case 0x2a: wr(PR, rd(n)); return;
++		}
++		break;
++
++	case 0x5:
++		load32(n, rd(m) + disp4 * 4);
++		return;
++
++	case 0x6:
++		switch (op & 0xf)
++		{
++		case 0x0: wr(n, loadSmall(rd(m), 1)); return;
++		case 0x1: wr(n, loadSmall(rd(m), 2)); return;
++		case 0x2: load32(n, rd(m)); return;
++		case 0x3: { const u32 v = raw(m); wr(n, v, origin[m]); return; }
++		case 0x6:
++			{
++				const u32 addr = rd(m);
++				if (n != m)
++					wr(m, addr + 4);
++				load32(n, addr);
++				return;
++			}
++		case 0x7: wr(n, ~rd(m)); return;
++		case 0xb: wr(n, -rd(m)); return;
++		case 0xc: wr(n, (u8)rd(m)); return;
++		case 0xd: wr(n, (u16)rd(m)); return;
++		case 0xe: wr(n, (u32)(s32)(s8)rd(m)); return;
++		case 0xf: wr(n, (u32)(s32)(s16)rd(m)); return;
++		}
++		break;
++
++	case 0x7:
++		{
++			const u32 v = raw(n) + simm8;
++			wr(n, v, origin[n]);
++			return;
++		}
++
++	case 0x8:
++		switch (n)
++		{
++		case 0x0: storeSmall(rd(m) + disp4, rd(0), 1); return;
++		case 0x1: storeSmall(rd(m) + disp4 * 2, rd(0), 2); return;
++		case 0x4: wr(0, loadSmall(rd(m) + disp4, 1)); return;
++		case 0x5: wr(0, loadSmall(rd(m) + disp4 * 2, 2)); return;
++		case 0x8: wr(T, rd(0) == simm8); return;
++		}
++		break;
++
++	case 0x9:
++		wr(n, loadSmall(pc + 4 + imm8 * 2, 2));
++		return;
++
++	case 0xc:
++		switch (n)
++		{
++		case 0x2: store32(rd(GBR) + imm8 * 4, 0); return;
++		case 0x4: wr(0, loadSmall(rd(GBR) + imm8, 1)); return;
++		case 0x5: wr(0, loadSmall(rd(GBR) + imm8 * 2, 2)); return;
++		case 0x6: load32(0, rd(GBR) + imm8 * 4); return;
++		case 0x7: wr(0, (pc & ~3) + 4 + imm8 * 4); return;
++		case 0x8: wr(T, (rd(0) & imm8) == 0); return;
++		case 0x9: wr(0, rd(0) & imm8); return;
++		case 0xa: wr(0, rd(0) ^ imm8); return;
++		case 0xb: wr(0, rd(0) | imm8); return;
++		}
++		break;
++
++	case 0xd:
++		load32(n, (pc & ~3) + 4 + imm8 * 4);
++		return;
++
++	case 0xe:
++		wr(n, simm8);
++		return;
++	}
++	failed = true;
++}
++
++bool Simulator::run(u32 startPc, Candidate& candidate)
++{
++	std::array<u32, 32> blocks;
++	u32 blockCount = 0;
++	u32 path = 0;
++	u32 pc = startPc;
++	u32 blockEnd = 0;
++
++	for (int ops = 0; ops < 256; ops++)
++	{
++		if (pc == blockEnd || blockEnd == 0)
++		{
++			if (blockCount != 0 && pc == startPc)
++				break;
++			if (blockCount == blocks.size())
++				return false;
++			blocks[blockCount++] = pc;
++			path = path * 31 + pc;
++			blockEnd = ~0;
++		}
++		if ((pc & 0x1c000001) != 0x0c000000 || pc >= 0xe0000000)
++			return false;
++		const u16 op = *(u16 *)&mem_b[pc & RAM_MASK];
++		const int n = (op >> 8) & 15;
++		bool branch = true;
++		bool taken = true;
++		bool delay = true;
++		u32 target = 0;
++
++		if ((op & 0xf900) == 0x8900)
++		{
++			// bt, bf, bt/s, bf/s
++			const bool t = rd(T) != 0;
++			taken = t == ((op & 0x0200) == 0);
++			delay = (op & 0x0400) != 0;
++			target = pc + 4 + (s32)(s8)op * 2;
++		}
++		else if ((op & 0xe000) == 0xa000)
++		{
++			// bra, bsr
++			target = pc + 4 + ((s32)((u32)op << 20) >> 19);
++			if (op & 0x1000)
++				wr(PR, pc + 4);
++		}
++		else if ((op & 0xf0df) == 0x400b)
++		{
++			// jsr, jmp
++			target = rd(n);
++			if ((op & 0x0020) == 0)
++				wr(PR, pc + 4);
++		}
++		else if (op == 0x000b)
++			target = rd(PR);
++		else
++		{
++			branch = false;
++			execute(op, pc);
++			pc += 2;
++		}
++		if (branch)
++		{
++			if (delay)
++			{
++				const u16 slot = *(u16 *)&mem_b[(pc + 2) & RAM_MASK];
++				execute(slot, pc + 2);
++			}
++			pc = taken ? target : pc + (delay ? 4 : 2);
++			blockEnd = pc;
++		}
++		if (failed)
++			return false;
++	}
++	if (blockCount == 0 || pc != startPc)
++		return false;
++
++	// Is everything the loop depends on still the same?
++	for (int i = 0; i < REG_COUNT; i++)
++		if (liveIn[i] && (reg[i] != start[i] || (counter != NONE && origin[i] == counter)))
++			return false;
++	if (counter != NONE && words[counter].consumed)
++		return false;
++
++	if (counter != NONE)
++		counterDelta = words[counter].value - words[counter].org;
++
++	if (candidate.cycles == 0 || candidate.path != path)
++	{
++		// Blocks may be split because of their size so follow them until the next known one
++		u32 cycles = 0;
++		for (u32 i = 0; i < blockCount; i++)
++		{
++			u32 addr = blocks[i];
++			while (true)
++			{
++				RuntimeBlockInfoPtr block = bm_GetBlock(addr);
++				if (block == nullptr)
++					return false;
++				cycles += block->guest_cycles;
++				if (block->BlockType != BET_StaticJump || block->BranchBlock != addr + block->sh4_code_size
++						|| block->BranchBlock == blocks[(i + 1) % blockCount])
++					break;
++				addr = block->BranchBlock;
++			}
++		}
++		if (cycles == 0 || cycles > MAX_CYCLES)
++			return false;
++		candidate.path = path;
++		candidate.cycles = cycles;
++	}
++	return true;
++}
++
++u32 Simulator::maxIterations() const
++{
++	if (counter == NONE || counterDelta == 0)
++		return ~0;
++	// Keep the counter well away from zero in both directions
++	const s64 value = (s32)words[counter].org;
++	const s64 delta = (s32)counterDelta;
++	const s64 margin = std::abs(delta) * 2 + 256;
++	s64 room;
++	if ((value > 0) != (delta > 0))
++		room = std::abs(value);
++	else
++		room = 0x7fffffffll - std::abs(value);
++	return room <= margin ? 0 : (u32)((room - margin) / std::abs(delta));
++}
++
++// Set the state after this number of iterations
++void Simulator::skip(u32 count)
++{
++	u32 more = 0;
++	if (counter != NONE)
++	{
++		more = counterDelta * (count - 1);
++		words[counter].value += more;
++	}
++	for (int i = 0; i < wordCount; i++)
++		if (words[i].written && *(u32 *)&mem_b[words[i].addr] != words[i].value)
++			WriteMem32(0x8c000000 + words[i].addr, words[i].value);
++	for (int i = 0; i < REG_COUNT; i++)
++	{
++		if (!writtenReg[i])
++			continue;
++		if (counter != NONE && origin[i] == counter)
++			reg[i] += more;
++		if (i < 16)
++			Sh4cntx.r[i] = reg[i];
++	}
++	Sh4cntx.pr = reg[PR];
++	Sh4cntx.sr.T = reg[T];
++}
++
++// Prepare for more iterations if the memory still has what the last one has left
++bool Simulator::again()
++{
++	for (int i = 0; i < wordCount; i++)
++		if (words[i].read && *(u32 *)&mem_b[words[i].addr] != words[i].value)
++			return false;
++	if (counter != NONE)
++	{
++		const u32 delta = counterDelta;
++		words[counter].org = words[counter].value;
++		words[counter].value += delta;
++		for (int i = 0; i < REG_COUNT; i++)
++			if (writtenReg[i] && origin[i] == counter)
++				reg[i] += delta;
++	}
++	return true;
++}
++
++}
++
++int UpdateSystem_SkipIdle()
++{
++	int rc = UpdateSystem_INTC();
++	if (rc != 0)
++		return rc;
++	// This is called thousands of times per picture. Looking at some of the time slices is enough to find idle loops.
++	static u32 slices;
++	if ((++slices & 3) != 0 || ggpo::active())
++		return 0;
++
++	const u32 pc = Sh4cntx.pc;
++	Candidate& candidate = candidates[(pc >> 1) % candidates.size()];
++	if (candidate.pc != pc)
++	{
++		if (candidate.hits > 1) {
++			candidate.hits /= 2;
++			return 0;
++		}
++		candidate = {};
++		candidate.pc = pc;
++		candidate.threshold = MIN_THRESHOLD;
++	}
++	if (++candidate.hits < candidate.threshold)
++		return 0;
++	candidate.hits = 0;
++
++	while (Sh4cntx.CpuRunning)
++	{
++		Simulator simulator;
++		if (!simulator.run(pc, candidate))
++		{
++			candidate.threshold = std::min(candidate.threshold * 2, MAX_THRESHOLD);
++			return 0;
++		}
++		candidate.threshold = 1;
++		do {
++			// Go on until the next event
++			const u32 count = std::min((u32)Sh4cntx.sh4_sched_next / candidate.cycles + 1, simulator.maxIterations());
++			if (count == 0)
++				return 0;
++			simulator.skip(count);
++			Sh4cntx.sh4_sched_next -= count * candidate.cycles;
++			if (Sh4cntx.sh4_sched_next < 0)
++				sh4_sched_tick(std::max<int>(candidate.cycles, SH4_TIMESLICE));
++			if (Sh4cntx.interrupt_pend)
++			{
++				rc = UpdateINTC();
++				if (rc != 0)
++					return rc;
++			}
++		} while (Sh4cntx.CpuRunning && simulator.again());
++	}
++	return 0;
++}
++
+diff --git a/core/hw/sh4/dyna/idle_loop.h b/core/hw/sh4/dyna/idle_loop.h
+new file mode 100644
+index 0000000..ef9bbfa
+--- /dev/null
++++ b/core/hw/sh4/dyna/idle_loop.h
+@@ -0,0 +1,22 @@
++/*
++	This file is part of Flycast.
++
++    Flycast is free software: you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation, either version 2 of the License, or
++    (at your option) any later version.
++
++    Flycast is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
++*/
++#pragma once
++#include "types.h"
++
++// To be called by the dynarec instead of UpdateSystem_INTC() at the end of a time slice, on a block boundary.
++// The mmu must be disabled.
++int UpdateSystem_SkipIdle();
+diff --git a/core/hw/sh4/dyna/ssa_regalloc.h b/core/hw/sh4/dyna/ssa_regalloc.h
+index f659306..717934a 100644
+--- a/core/hw/sh4/dyna/ssa_regalloc.h
++++ b/core/hw/sh4/dyna/ssa_regalloc.h
+@@ -434,6 +434,11 @@ private:
+ 			if (DefsReg(op, reg, false))
+ 				return false;
+ 		}
++#if HOST_CPU == CPU_ARM64
++		// Not a real register, and the end of the block uses w29 instead (rec_arm64.cpp)
++		if (reg == reg_pc_dyn && !mmu_enabled())
++			return false;
++#endif
+ 
+ 		return true;
+ 	}
+diff --git a/core/hw/sh4/sh4_if.h b/core/hw/sh4/sh4_if.h
+index 8cf2497..a1397b2 100644
+--- a/core/hw/sh4/sh4_if.h
++++ b/core/hw/sh4/sh4_if.h
+@@ -226,10 +226,19 @@ static_assert(sizeof(Sh4Context) == 512, "Invalid Sh4Context size");
+ // For other systems we could use PAGE_SIZE, except on windows that has a 64 KB granularity for memory mapping
+ #define FPCB_PAD 64_KB
+ #endif
++// Host code to go to when returning to a guest address. Set by each call. See bm_ClearReturn()
++struct ReturnCacheEntry
++{
++	u64 pc;
++	void *code;
++};
++#define RETURN_CACHE_SIZE 128
++
+ struct Sh4RCB
+ {
+ 	void* fpcb[FPCB_SIZE];
+-	u8 _pad[FPCB_PAD - sizeof(Sh4Context)];
++	u8 _pad[FPCB_PAD - sizeof(Sh4Context) - RETURN_CACHE_SIZE * sizeof(ReturnCacheEntry)];
++	ReturnCacheEntry returnCache[RETURN_CACHE_SIZE];
+ 	Sh4Context cntx;
+ };
+ static_assert((sizeof(Sh4RCB) % MAX_PAGE_SIZE) == 0, "sizeof(Sh4RCB) not multiple of MAX_PAGE_SIZE");
+diff --git a/core/linux/common.cpp b/core/linux/common.cpp
+index 9e20784..9d0ea03 100644
+--- a/core/linux/common.cpp
++++ b/core/linux/common.cpp
+@@ -87,8 +87,10 @@ void os_InstallFaultHandler()
+ #ifndef __SWITCH__
+ 	struct sigaction act;
+ 	memset(&act, 0, sizeof(act));
++#ifndef LIBRETRO	// the frontend's
+ 	act.sa_handler = SIG_IGN;
+ 	sigaction(SIGPIPE, &act, nullptr);
++#endif
+ 
+ 	act.sa_sigaction = fault_handler;
+ 	sigemptyset(&act.sa_mask);
+diff --git a/core/rec-ARM64/rec_arm64.cpp b/core/rec-ARM64/rec_arm64.cpp
+index 426ddb4..32005b6 100644
+--- a/core/rec-ARM64/rec_arm64.cpp
++++ b/core/rec-ARM64/rec_arm64.cpp
+@@ -17,6 +17,7 @@
+     along with reicast.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ 
++#include <deque>
+ #include "types.h"
+ 
+ #if FEAT_SHREC == DYNAREC_JIT && HOST_CPU == CPU_ARM64
+@@ -38,6 +39,7 @@ using namespace vixl::aarch64;
+ #include "arm64_unwind.h"
+ #include "hw/sh4/sh4_core.h"
+ #include "hw/sh4/dyna/ngen.h"
++#include "hw/sh4/dyna/idle_loop.h"
+ #include "hw/sh4/sh4_mem.h"
+ #include "hw/sh4/sh4_rom.h"
+ #include "arm64_regalloc.h"
+@@ -66,6 +68,9 @@ struct DynaCode;
+ 
+ static DynaCode *arm64_intc_sched;
+ static DynaCode *arm64_no_update;
++static DynaCode *arm64_intc_front;	// in front of each block
++static DynaCode *arm64_sq_write;
++static DynaCode *arm64_exit_block;
+ static DynaCode *blockCheckFail;
+ static DynaCode *checkBlockAddr;
+ static DynaCode *checkBlockFpu;
+@@ -254,28 +259,78 @@ public:
+ 		return *ret_reg;
+ 	}
+ 
++	// The condition of a delayed branch is copied to pc_dyn because the delay slot may change T.
++	// It rarely does, and T can then be tested directly.
++	static void dropBranchCopy(RuntimeBlockInfo *block)
++	{
++		if (!block->has_jcond || BET_GET_CLS(block->BlockType) != BET_CLS_COND)
++			return;
++		for (size_t i = block->oplist.size(); i-- > 0; )
++		{
++			const shil_opcode& op = block->oplist[i];
++			if (op.op == shop_jcond)
++			{
++				if (op.rs1.is_reg() && op.rs1._reg == reg_sr_T)
++				{
++					block->oplist.erase(block->oplist.begin() + i);
++					block->has_jcond = false;
++				}
++				return;
++			}
++			if (op.op == shop_ifb || op.op == shop_sync_sr
++					|| (op.rd.is_reg() && op.rd._reg == reg_sr_T)
++					|| (op.rd2.is_reg() && op.rd2._reg == reg_sr_T))
++				return;
++		}
++	}
++
++	void LoadCycles()
++	{
++		Ldr(w14, MemOperand(x28, offsetof(Sh4Context, cycle_counter)));
++	}
++
+ 	void compileBlock(RuntimeBlockInfo* block, bool force_checks, bool optimise)
+ 	{
+ 		//printf("REC-ARM64 compiling %08x\n", block->addr);
+ 		jitWriteProtect(codeBuffer, false);
+ 		this->block = block;
++		Label sched_slow, cycles_remaining;
++		if (!mmu_enabled())
++		{
++			// End of the time slice: rarely taken, so out of the way in front of the block
++			Bind(&sched_slow);
++			GenCall(arm64_intc_front);	// goes on at the entry
++			dc32(block->vaddr);
++			entry_offset = GetBuffer()->GetCursorOffset();
++		}
+ 		CheckBlock(force_checks, block);
+ 		
++		if (!mmu_enabled())
++			dropBranchCopy(block);
+ 		// run register allocator
+ 		regalloc.DoAlloc(block);
+ 
+ 		// scheduler
+-		Ldr(w1, sh4_context_mem_operand(&sh4ctx.cycle_counter));
+-		Cmp(w1, 0);
+-		Label cycles_remaining;
+-		B(&cycles_remaining, pl);
+-		Mov(w0, block->vaddr);
+-		GenCall(arm64_intc_sched);
+-		Mov(w1, w0);
+-		Bind(&cycles_remaining);
+-
+-		Sub(w1, w1, block->guest_cycles);
+-		Str(w1, sh4_context_mem_operand(&sh4ctx.cycle_counter));
++		if (!mmu_enabled())
++		{
++			// w14 is a copy of the cycle counter that every block expects on entry
++			Tbnz(w14, 31, &sched_slow);
++			Sub(w14, w14, block->guest_cycles);
++			Str(w14, sh4_context_mem_operand(&sh4ctx.cycle_counter));
++		}
++		else
++		{
++			Ldr(w1, sh4_context_mem_operand(&sh4ctx.cycle_counter));
++			Cmp(w1, 0);
++			B(&cycles_remaining, pl);
++			Mov(w0, block->vaddr);
++			GenCall(arm64_intc_sched);
++			Mov(w1, w0);
++			Bind(&cycles_remaining);
++			Sub(w1, w1, block->guest_cycles);
++			Str(w1, sh4_context_mem_operand(&sh4ctx.cycle_counter));
++		}
++		callsMade = false;
+ 
+ 		for (size_t i = 0; i < block->oplist.size(); i++)
+ 		{
+@@ -772,8 +827,24 @@ public:
+ 				break;
+ 
+ 			case shop_pref:
++				if (!mmu_enabled() && !op.rs1.is_imm() && regalloc.IsAllocg(op.rs1) && addrspace::virtmemEnabled())
++				{
++					// Real prefetch. Games use it for their vertices, and it's useful for the same reason here.
++					const Register addr = regalloc.MapRegister(op.rs1);
++					storeQueueWrites.emplace_back();
++					StoreQueueWrite& sq = storeQueueWrites.back();
++					sq.addr = addr;
++					Lsr(w1, addr, 26);
++					Cmp(w1, 0x38);
++					B(&sq.start, eq);
++					Ubfx(x1, addr.X(), 0, 29);
++					Prfm(PLDL1KEEP, MemOperand(x27, x1));
++					Bind(&sq.end);
++					callsMade = true;
++				}
++				else
+ 				{
+-					Label not_sqw;
++					Label not_sqw, prefetched;
+ 					if (op.rs1.is_imm())
+ 						Mov(w0, op.rs1._imm);
+ 					else
+@@ -801,8 +872,19 @@ public:
+ 					{
+ 						Ldr(x9, sh4_context_mem_operand(&sh4ctx.doSqWrite));
+ 						Blr(x9);
++						callsMade = true;
+ 					}
+-					Bind(&not_sqw);
++					if (!mmu_enabled() && !op.rs1.is_imm() && addrspace::virtmemEnabled())
++					{
++						// Real prefetch. Games use it for their vertices, and it's useful for the same reason here.
++						B(&prefetched);
++						Bind(&not_sqw);
++						Ubfx(x1, regalloc.IsAllocg(op.rs1) ? regalloc.MapRegister(op.rs1).X() : x0, 0, 29);
++						Prfm(PLDL1KEEP, MemOperand(x27, x1));
++						Bind(&prefetched);
++					}
++					else
++						Bind(&not_sqw);
+ 				}
+ 				break;
+ 
+@@ -909,38 +991,57 @@ public:
+ 				}
+ 				break;
+ 
+-			/* fall back to the canonical implementations for better precision
++			// Same results as the canonical implementations: products and sums in double precision
+ 			case shop_fipr:
+-				Add(x9, x28, op.rs1.reg_offset());
+-				Ld1(v0.V4S(), MemOperand(x9));
+-				if (op.rs1._reg != op.rs2._reg)
+ 				{
+-					Add(x9, x28, op.rs2.reg_offset());
+-					Ld1(v1.V4S(), MemOperand(x9));
+-					Fmul(v0.V4S(), v0.V4S(), v1.V4S());
++					Ldr(q0, MemOperand(x28, op.rs1.reg_offset()));
++					Fcvtl(v2.V2D(), v0.V2S());
++					Fcvtl2(v3.V2D(), v0.V4S());
++					if (op.rs1._reg != op.rs2._reg)
++					{
++						Ldr(q1, MemOperand(x28, op.rs2.reg_offset()));
++						Fcvtl(v4.V2D(), v1.V2S());
++						Fcvtl2(v5.V2D(), v1.V4S());
++						Fmul(v2.V2D(), v2.V2D(), v4.V2D());
++						Fmla(v2.V2D(), v3.V2D(), v5.V2D());
++					}
++					else
++					{
++						Fmul(v2.V2D(), v2.V2D(), v2.V2D());
++						Fmla(v2.V2D(), v3.V2D(), v3.V2D());
++					}
++					Faddp(d2, v2.V2D());
++					Fcvt(regalloc.MapVRegister(op.rd), d2);
+ 				}
+-				else
+-					Fmul(v0.V4S(), v0.V4S(), v0.V4S());
+-				Faddp(v1.V4S(), v0.V4S(), v0.V4S());
+-				Faddp(regalloc.MapVRegister(op.rd), v1.V2S());
+ 				break;
+ 
+ 			case shop_ftrv:
+-				Add(x9, x28, op.rs1.reg_offset());
+-				Ld1(v0.V4S(), MemOperand(x9));
+-				Add(x9, x28, op.rs2.reg_offset());
+-				Ld1(v1.V4S(), MemOperand(x9, 16, PostIndex));
+-				Ld1(v2.V4S(), MemOperand(x9, 16, PostIndex));
+-				Ld1(v3.V4S(), MemOperand(x9, 16, PostIndex));
+-				Ld1(v4.V4S(), MemOperand(x9, 16, PostIndex));
+-				Fmul(v5.V4S(), v1.V4S(), s0, 0);
+-				Fmla(v5.V4S(), v2.V4S(), s0, 1);
+-				Fmla(v5.V4S(), v3.V4S(), s0, 2);
+-				Fmla(v5.V4S(), v4.V4S(), s0, 3);
+-				Add(x9, x28, op.rd.reg_offset());
+-				St1(v5.V4S(), MemOperand(x9));
+-				break;
+-			*/
++				Ldr(q0, MemOperand(x28, op.rs1.reg_offset()));
++				Ldp(q1, q2, MemOperand(x28, op.rs2.reg_offset()));
++				Fcvtl(v5.V2D(), v0.V2S());
++				Ldp(q3, q4, MemOperand(x28, op.rs2.reg_offset() + 32));
++				Fcvtl2(v6.V2D(), v0.V4S());
++				Fcvtl(v16.V2D(), v1.V2S());
++				Fcvtl2(v17.V2D(), v1.V4S());
++				Fcvtl(v18.V2D(), v2.V2S());
++				Fcvtl2(v19.V2D(), v2.V4S());
++				Fcvtl(v20.V2D(), v3.V2S());
++				Fcvtl2(v21.V2D(), v3.V4S());
++				Fcvtl(v22.V2D(), v4.V2S());
++				Fcvtl2(v23.V2D(), v4.V4S());
++				Fmul(v24.V2D(), v16.V2D(), v5.D(), 0);
++				Fmul(v25.V2D(), v17.V2D(), v5.D(), 0);
++				Fmla(v24.V2D(), v18.V2D(), v5.D(), 1);
++				Fmla(v25.V2D(), v19.V2D(), v5.D(), 1);
++				Fmla(v24.V2D(), v20.V2D(), v6.D(), 0);
++				Fmla(v25.V2D(), v21.V2D(), v6.D(), 0);
++				Fmla(v24.V2D(), v22.V2D(), v6.D(), 1);
++				Fmla(v25.V2D(), v23.V2D(), v6.D(), 1);
++				Fcvtn(v24.V2S(), v24.V2D());
++				Fcvtn2(v24.V4S(), v25.V2D());
++				Str(q24, MemOperand(x28, op.rd.reg_offset()));
++				break;
++
+ 
+ 			case shop_frswap:
+ 				Add(x9, x28, op.rs1.reg_offset());
+@@ -977,13 +1078,47 @@ public:
+ 			}
+ 			regalloc.OpEnd(&op);
+ 		}
+-		regalloc.Cleanup();
++		if (!mmu_enabled() && callsMade)
++			LoadCycles();
++		if (!mmu_enabled() && BET_GET_CLS(block->BlockType) == BET_CLS_COND)
++		{
++			// Skips the first slot of the relinkable code when the branch is taken
++			Register cond = w29;	// set by jcond
++			if (!block->has_jcond)
++			{
++				const shil_param T(reg_sr_T);
++				if (regalloc.IsAllocg(T))
++					cond = regalloc.MapRegister(T);
++				else
++				{
++					cond = w11;
++					Ldr(cond, sh4_context_mem_operand(&sh4ctx.sr.T));
++				}
++			}
++			regalloc.Cleanup();
++			vixl::ExactAssemblyScope scope(this, kInstructionSize);
++			if (block->BlockType & 1)
++				cbnz(cond, 2);
++			else
++				cbz(cond, 2);
++		}
++		else
++			regalloc.Cleanup();
+ 
+-		block->relink_offset = (u32)GetBuffer()->GetCursorOffset();
++		block->relink_offset = (u32)(GetBuffer()->GetCursorOffset() - entry_offset);
+ 		block->relink_data = 0;
+ 
+ 		RelinkBlock(block);
+ 
++		for (StoreQueueWrite& sq : storeQueueWrites)
++		{
++			// Out of the way: most prefetches are real ones
++			Bind(&sq.start);
++			Mov(w0, sq.addr);
++			GenCall(arm64_sq_write);
++			B(&sq.end);
++		}
++
+ 		Finalize();
+ 		jitWriteProtect(codeBuffer, true);
+ 	}
+@@ -1163,9 +1298,127 @@ public:
+ 			Nop();
+ 	}
+ 
++	// One instruction: to the linked block, or to a stub that links it
++	void GenLinkSlot(RuntimeBlockInfo *target, DynaCode *linkStub, bool call = false)
++	{
++		if (target != nullptr && call)
++			// So that the return address is predicted
++			GenCall((DynaCode *)target->code);
++		else if (target != nullptr)
++			GenBranch((DynaCode *)target->code);
++		else
++			// Even if the cpu is being stopped: it does at the end of the time slice
++			GenCall(linkStub);
++	}
++
++	static constexpr u32 RETURN_CACHE_OFFSET = offsetof(Sh4RCB, cntx) - offsetof(Sh4RCB, returnCache);
++	static_assert(RETURN_CACHE_OFFSET == RETURN_CACHE_SIZE * sizeof(ReturnCacheEntry) && RETURN_CACHE_OFFSET < 4096
++			&& sizeof(ReturnCacheEntry) == 16);
++
++	// Before a call: tell which host code to return to. 5 ops
++	void GenSetReturn(const RuntimeBlockInfo *block, Label& return_slot)
++	{
++		const u32 pc = block->vaddr + block->sh4_code_size;
++		Mov_2ops(w2, pc);
++		Adr(x3, &return_slot);
++		Sub(x1, x28, RETURN_CACHE_OFFSET - (pc >> 1) % RETURN_CACHE_SIZE * sizeof(ReturnCacheEntry));
++		Stp(x2, x3, MemOperand(x1));
++	}
++
++	// After a call. 1 op
++	void GenReturnSlot(RuntimeBlockInfo *block, Label& return_slot, ptrdiff_t start_offset)
++	{
++		Bind(&return_slot);
++		block->return_offset = block->relink_offset + (u32)(GetBuffer()->GetCursorOffset() - start_offset);
++		GenLinkSlot(block->pNextBlock, linkBlockNextStub);
++	}
++
+ 	u32 RelinkBlock(RuntimeBlockInfo *block)
+ 	{
+ 		ptrdiff_t start_offset = GetBuffer()->GetCursorOffset();
++		if (!mmu_enabled())
++		{
++			// The size must not depend on what is linked
++			switch (block->BlockType)
++			{
++			case BET_StaticCall:
++				{
++					Label return_slot;
++					GenSetReturn(block, return_slot);
++					GenLinkSlot(block->pBranchBlock, linkBlockGenericStub, true);
++					GenReturnSlot(block, return_slot, start_offset);
++					return GetBuffer()->GetCursorOffset() - start_offset;
++				}
++
++			case BET_StaticJump:
++				GenLinkSlot(block->pBranchBlock, linkBlockGenericStub);
++				return GetBuffer()->GetCursorOffset() - start_offset;
++
++			case BET_Cond_0:
++			case BET_Cond_1:
++				GenLinkSlot(block->pNextBlock, linkBlockNextStub);
++				GenLinkSlot(block->pBranchBlock, linkBlockBranchStub);
++				return GetBuffer()->GetCursorOffset() - start_offset;
++
++			case BET_DynamicJump:
++			case BET_DynamicCall:
++			case BET_DynamicRet:
++				if (sh4ctx.CpuRunning)
++				{
++					Label miss;
++					if (block->BlockType == BET_DynamicRet)
++					{
++						// Did the call set the host code to return to?
++						Ubfx(w1, w29, 1, 7);
++						static_assert(RETURN_CACHE_SIZE == 1 << 7);
++						Sub(x2, x28, RETURN_CACHE_OFFSET);
++						Add(x2, x2, Operand(x1, LSL, 4));
++						Ldp(x1, x15, MemOperand(x2));
++						Cmp(w1, w29);
++						B(&miss, ne);
++						Ret(x15);
++						Bind(&miss);
++					}
++					Label return_slot;
++					if (block->BlockType == BET_DynamicCall)
++						GenSetReturn(block, return_slot);
++					Str(w29, sh4_context_mem_operand(&sh4ctx.pc));
++					static_assert(sizeof(Sh4RCB) == 0x8010000);
++					Mov(x2, sizeof(Sh4RCB));
++					Ubfx(w1, w29, 1, RAM_SIZE == 32_MB ? 24 : 23);
++					Sub(x2, x27, x2);
++					Ldr(x15, MemOperand(x2, x1, LSL, 3));	// Get block entry point
++					if (block->BlockType == BET_DynamicCall)
++					{
++						Blr(x15);
++						GenReturnSlot(block, return_slot, start_offset);
++					}
++					else
++						Br(x15);
++				}
++				else
++				{
++					GenBranch(arm64_exit_block);
++					if (block->BlockType == BET_DynamicCall)
++					{
++						for (int i = 1; i < 11; i++)
++							Nop();
++						// The block may be in the middle of its call
++						Label return_slot;
++						GenReturnSlot(block, return_slot, start_offset);
++					}
++					else
++						while (GetBuffer()->GetCursorOffset() - start_offset < (block->BlockType == BET_DynamicRet ? 13 : 6) * 4)
++							Nop();
++				}
++				verify(GetBuffer()->GetCursorOffset() - start_offset
++						== (block->BlockType == BET_DynamicCall ? 12 : block->BlockType == BET_DynamicRet ? 13 : 6) * 4);
++				return GetBuffer()->GetCursorOffset() - start_offset;
++
++			default:
++				break;
++			}
++		}
+ 		// The CpuRunning tests are needed when transitioning to disabled mmu
+ 		switch (block->BlockType)
+ 		{
+@@ -1340,11 +1593,11 @@ public:
+ 
+ 		if (!rewrite)
+ 		{
+-			block->code = GetBuffer()->GetStartAddress<DynarecCodeEntryPtr>();
+-			block->host_code_size = GetBuffer()->GetSizeInBytes();
++			block->code = (DynarecCodeEntryPtr)(GetBuffer()->GetStartAddress<u8 *>() + entry_offset);
++			block->host_code_size = GetBuffer()->GetSizeInBytes() - entry_offset;
+ 			block->host_opcodes = GetLabelAddress<u32*>(&code_end) - GetBuffer()->GetStartAddress<u32*>();
+ 
+-			codeBuffer.advance(block->host_code_size);
++			codeBuffer.advance(GetBuffer()->GetSizeInBytes());
+ 		}
+ 
+ 		// Flush and invalidate caches
+@@ -1395,6 +1648,7 @@ public:
+ 			Mov(w0, w29);
+ 			GenCallRuntime(rdv_FailedToFindBlock);
+ 		}
++		LoadCycles();
+ 		Br(x0);
+ 
+ 		//
+@@ -1459,8 +1713,10 @@ public:
+ 		{
+ 			// Use x28 as sh4 context pointer
+ 			Mov(x28, x0);
++			// and x27 as base of the guest memory
++			Add(x27, x28, sizeof(Sh4Context));
+ 		}
+-		Label do_interrupts;
++		Label do_interrupts, exit_block;
+ 
+ 		// w29 is next_pc
+ 		Ldr(w29, MemOperand(x28, offsetof(Sh4Context, pc)));
+@@ -1488,8 +1744,14 @@ public:
+ 			Mov(w0, w29);
+ 			GenCallRuntime(bm_GetCodeByVAddr);
+ 		}
++		LoadCycles();
+ 		Br(x0);
+ 
++		// From a block that isn't linked. next_pc must be in w29
++		Bind(&exit_block);
++		Str(w29, sh4_context_mem_operand(&sh4ctx.pc));
++		B(&no_update);
++
+ 		Bind(&end_mainloop);
+ 		if (mmu_enabled())
+ 			// Pop context
+@@ -1510,6 +1772,11 @@ public:
+ 		//
+ 		// int arm64_intc_sched(u32 pc, u32 cycle_counter)
+ 		//
++		// From the front of a block: the pc follows the call, then the entry of the block
++		arm64_intc_front = GetCursorAddress<DynaCode *>();
++		Ldr(w0, MemOperand(lr, 4, PostIndex));
++		Mov(w1, w14);
++
+ 		Bind(&intc_sched);	// w0 is pc, w1 is cycle_counter
+ 
+ 		Str(w0, sh4_context_mem_operand(&sh4ctx.pc));
+@@ -1519,10 +1786,14 @@ public:
+ 		Ldr(w0, sh4_context_mem_operand(&sh4ctx.CpuRunning));
+ 		Cbz(w0, &end_mainloop);
+ 		Mov(x29, lr);				// Save link register in case we return
+-		GenCallRuntime(UpdateSystem_INTC);
++		if (mmu_enabled())
++			GenCallRuntime(UpdateSystem_INTC);
++		else
++			GenCallRuntime(UpdateSystem_SkipIdle);
+ 		Cbnz(w0, &do_interrupts);
+ 		Mov(lr, x29);
+ 		Ldr(w0, sh4_context_mem_operand(&sh4ctx.cycle_counter));
++		Mov(w14, w0);
+ 		Ret();
+ 
+ 		Bind(&do_interrupts);
+@@ -1578,8 +1849,15 @@ public:
+ 			GenCallRuntime(bm_GetCodeByVAddr);
+ 			Bind(&jumpblockLabel);
+ 		}
++		LoadCycles();
+ 		Br(x0);
+ 
++		// Address in w0
++		arm64_sq_write = GetCursorAddress<DynaCode *>();
++		Mov(x1, x28);
++		Ldr(x9, sh4_context_mem_operand(&sh4ctx.doSqWrite));
++		Br(x9);
++
+ 		// Block linking stubs
+ 		linkBlockBranchStub = GetCursorAddress<DynaCode *>();
+ 		Label linkBlockShared;
+@@ -1596,6 +1874,7 @@ public:
+ 		Bind(&linkBlockShared);
+ 		Sub(x0, lr, 4);	// go before the call
+ 		GenCallRuntime(rdv_LinkBlock);	// returns an RX addr
++		LoadCycles();
+ 		Br(x0);
+ 
+ 		// Store Queue write handlers
+@@ -1624,6 +1903,7 @@ public:
+ 		verify(unwindSize <= 128);
+ 
+ 		arm64_no_update = GetLabelAddress<DynaCode *>(&no_update);
++		arm64_exit_block = GetLabelAddress<DynaCode *>(&exit_block);
+ 		handleException = (void (*)())CC_RW2RX(GetLabelAddress<uintptr_t>(&handleExceptionLabel));
+ 		blockCheckFail = GetLabelAddress<DynaCode *>(&blockCheckFailLabel);
+ 		writeStoreQueue32 = GetLabelAddress<DynaCode *>(&writeStoreQueue32Label);
+@@ -1653,6 +1933,7 @@ private:
+ 	template <typename R, typename... P>
+ 	void GenCallRuntime(R (*function)(P...))
+ 	{
++		callsMade = true;
+ 		ptrdiff_t offset = reinterpret_cast<uintptr_t>(function) - reinterpret_cast<uintptr_t>(CC_RW2RX(GetBuffer()->GetStartAddress<void*>()));
+ 		verify((offset & 3) == 0);
+ 		if (offset < -128 * 1024 * 1024 || offset > 128 * 1024 * 1024)
+@@ -1670,6 +1951,7 @@ private:
+ 
+ 	void GenCall(DynaCode *function)
+ 	{
++		callsMade = true;
+ 		ptrdiff_t offset = reinterpret_cast<uintptr_t>(function) - GetBuffer()->GetStartAddress<uintptr_t>();
+ 		verify(offset >= -128 * 1024 * 1024 && offset <= 128 * 1024 * 1024);
+ 		verify((offset & 3) == 0);
+@@ -1751,6 +2033,11 @@ private:
+ 		if (GenReadMemoryImmediate(op))
+ 			return;
+ 
++		if (optimise && !mmu_enabled() && addrspace::virtmemEnabled())
++		{
++			GenReadMemoryDirect(op);
++			return;
++		}
+ 		GenMemAddr(op, &w0);
+ 		genMmuLookup(op, 0);
+ 
+@@ -1763,6 +2050,232 @@ private:
+ 			host_reg_to_shil_param(op.rd, x0);
+ 	}
+ 
++	// Memory accesses without mmu: the address is masked into x1 (reads) or x7 (writes) and used with
++	// the memory base in x27, to or from the allocated register.
++	// If it isn't memory, rewrite() replaces the access by a branch to GenMemoryThunk(), which finds the registers
++	// in the instructions. So this code and rewrite() belong together.
++	void GenReadMemoryDirect(const shil_opcode& op)
++	{
++		const Register addr = GenMemAddr(op);
++
++		Ubfx(x1, addr.X(), 0, 29);
++		const MemOperand mem(x27, x1);
++		const bool alloc = regalloc.IsAllocAny(op.rd);
++		switch (op.size)
++		{
++		case 1:
++		case 2:
++			{
++				const Register rd = alloc && regalloc.IsAllocg(op.rd) ? regalloc.MapRegister(op.rd) : w0;
++				if (op.size == 1)
++					Ldrsb(rd, mem);
++				else
++					Ldrsh(rd, mem);
++				if (rd.Is(w0))
++					host_reg_to_shil_param(op.rd, w0);
++			}
++			break;
++
++		case 4:
++			if (alloc && regalloc.IsAllocg(op.rd))
++				Ldr(regalloc.MapRegister(op.rd), mem);
++			else if (alloc)
++				Ldr(regalloc.MapVRegister(op.rd), mem);
++			else
++			{
++				Ldr(w0, mem);
++				host_reg_to_shil_param(op.rd, w0);
++			}
++			break;
++
++		case 8:
++			if (alloc)
++			{
++				Add(x1, x27, x1);
++				Ldp(regalloc.MapVRegister(op.rd, 0), regalloc.MapVRegister(op.rd, 1), MemOperand(x1));
++			}
++			else
++			{
++				Ldr(x0, mem);
++				host_reg_to_shil_param(op.rd, x0);
++			}
++			break;
++
++		default:
++			die("1..8 bytes");
++			break;
++		}
++	}
++
++	void GenWriteMemoryDirect(const shil_opcode& op)
++	{
++		const Register addr = GenMemAddr(op);
++		const MemOperand mem(x27, x7);
++
++		if (regalloc.IsAllocf(op.rs2))
++		{
++			Ubfx(x7, addr.X(), 0, 29);
++			if (op.size == 8)
++			{
++				Add(x7, x27, x7);
++				Stp(regalloc.MapVRegister(op.rs2, 0), regalloc.MapVRegister(op.rs2, 1), MemOperand(x7));
++			}
++			else
++			{
++				verify(op.size == 4);
++				Str(regalloc.MapVRegister(op.rs2), mem);
++			}
++			return;
++		}
++		Register value = w1;
++		if (regalloc.IsAllocg(op.rs2))
++			value = regalloc.MapRegister(op.rs2);
++		else if (op.size == 8)
++		{
++			value = x1;
++			shil_param_to_host_reg(op.rs2, x1);
++		}
++		else
++			shil_param_to_host_reg(op.rs2, w1);
++		Ubfx(x7, addr.X(), 0, 29);	// must be next to the access
++		switch (op.size)
++		{
++		case 1:
++			Strb(value, mem);
++			break;
++
++		case 2:
++			Strh(value, mem);
++			break;
++
++		case 4:
++		case 8:
++			Str(value, mem);
++			break;
++
++		default:
++			die("1..8 bytes");
++			break;
++		}
++	}
++
++public:
++	struct MemAccess
++	{
++		bool read;
++		bool fp;	// single register or pair
++		u32 size;
++		int addr;	// host register with the guest address
++		int data;
++		int data2;	// for fp pairs
++	};
++
++	// Does what a direct access can't do, then returns to the next instruction
++	void GenMemoryThunk(const MemAccess& access, bool storeQueue, const u32 *next)
++	{
++		const Register addr = Register(access.addr, 32);
++
++		if (access.read)
++		{
++			Mov(w0, addr);
++			switch (access.size)
++			{
++			case 1:
++				GenCallRuntime(addrspace::read8SX32);
++				break;
++			case 2:
++				GenCallRuntime(addrspace::read16SX32);
++				break;
++			case 4:
++				GenCallRuntime(addrspace::read32);
++				break;
++			default:
++				GenCallRuntime(addrspace::read64);
++				break;
++			}
++			if (access.fp)
++			{
++				Fmov(VRegister(access.data, 32), w0);
++				if (access.size == 8)
++				{
++					Lsr(x0, x0, 32);
++					Fmov(VRegister(access.data2, 32), w0);
++				}
++			}
++			else if (access.size == 8)
++				Mov(Register(access.data, 64), x0);
++			else
++				Mov(Register(access.data, 32), w0);
++		}
++		else
++		{
++			Label not_sq;
++			if (storeQueue && access.size >= 4)
++			{
++				// Same as writeStoreQueue32/64
++				Lsr(w7, addr, 26);
++				Cmp(w7, 0x38);
++				B(&not_sq, ne);
++				Ubfx(x7, addr.X(), 0, 6);
++				if (access.fp && access.size == 8)
++				{
++					Add(x7, x28, x7);
++					Stp(VRegister(access.data, 32), VRegister(access.data2, 32), MemOperand(x7));
++				}
++				else if (access.fp)
++					Str(VRegister(access.data, 32), MemOperand(x28, x7));
++				else if (access.size == 8)
++					Str(Register(access.data, 64), MemOperand(x28, x7));
++				else
++					Str(Register(access.data, 32), MemOperand(x28, x7));
++				GenBranch((DynaCode *)next);
++				Bind(&not_sq);
++			}
++			// The value first: it can't be in w0
++			if (access.fp)
++			{
++				Fmov(w1, VRegister(access.data, 32));
++				if (access.size == 8)
++				{
++					Fmov(w2, VRegister(access.data2, 32));
++					Bfi(x1, x2, 32, 32);
++				}
++			}
++			else if (access.size == 8)
++				Mov(x1, Register(access.data, 64));
++			else if (access.size == 4)
++				Mov(w1, Register(access.data, 32));
++			else if (access.size == 2)
++				Uxth(w1, Register(access.data, 32));
++			else
++				Uxtb(w1, Register(access.data, 32));
++			Mov(w0, addr);
++			switch (access.size)
++			{
++			case 1:
++				GenCallRuntime(addrspace::write8);
++				break;
++			case 2:
++				GenCallRuntime(addrspace::write16);
++				break;
++			case 4:
++				GenCallRuntime(addrspace::write32);
++				break;
++			default:
++				GenCallRuntime(addrspace::write64);
++				break;
++			}
++		}
++		LoadCycles();
++		GenBranch((DynaCode *)next);
++	}
++
++	void GenBranchTo(void *code)
++	{
++		GenBranch((DynaCode *)code);
++	}
++
++private:
+ 	bool GenReadMemoryImmediate(const shil_opcode& op)
+ 	{
+ 		if (!op.rs1.is_imm())
+@@ -1933,6 +2446,11 @@ private:
+ 		if (GenWriteMemoryImmediate(op))
+ 			return;
+ 
++		if (optimise && !mmu_enabled() && addrspace::virtmemEnabled())
++		{
++			GenWriteMemoryDirect(op);
++			return;
++		}
+ 		GenMemAddr(op, &w0);
+ 		genMmuLookup(op, 1);
+ 
+@@ -2233,6 +2751,14 @@ private:
+ 	const int write_memory_rewrite_size = 5; // ubfx, add, str
+ 	Sh4Context& sh4ctx;
+ 	Sh4CodeBuffer& codeBuffer;
++	u32 entry_offset = 0;	// of the block in the code buffer
++	struct StoreQueueWrite
++	{
++		Label start, end;
++		Register addr;
++	};
++	std::deque<StoreQueueWrite> storeQueueWrites;
++	bool callsMade = false;	// w14 may be lost: reload it at the end of the block
+ };
+ 
+ class Arm64Dynarec : public Sh4Dynarec
+@@ -2379,6 +2905,8 @@ public:
+ 		if ((u8 *)code_ptr < (u8 *)codeBuffer->getBase()
+ 				|| (u8 *)code_ptr >= (u8 *)codeBuffer->getBase() + codeBuffer->getSize())
+ 			return false;
++		if (rewriteDirect(context, code_ptr))
++			return true;
+ 		jitWriteProtect(*codeBuffer, false);
+ 		u32 armv8_op = *code_ptr;
+ 		bool is_read = false;
+@@ -2415,6 +2943,61 @@ public:
+ 	}
+ 
+ private:
++	// See Arm64Assembler::GenReadMemoryDirect()
++	bool rewriteDirect(host_context_t &context, u32 *code_ptr)
++	{
++		const u32 op = *code_ptr;
++		const int base = (op >> 5) & 0x1f;
++		Arm64Assembler::MemAccess access{};
++		access.data = op & 0x1f;
++		const u32 *ubfx = code_ptr - 1;
++
++		if ((op & 0xFFBF8000) == 0x2D000000)			// Ldp / Stp s, no offset
++		{
++			access.read = (op & 0x00400000) != 0;
++			access.fp = true;
++			access.size = 8;
++			access.data2 = (op >> 10) & 0x1f;
++			ubfx--;		// skip the add
++			if (base != (access.read ? 1 : 7))
++				return false;
++		}
++		else if (base == 27 && (op & 0x3B200C00) == 0x38200800)	// register offset
++		{
++			access.size = 1 << (op >> 30);
++			access.fp = (op & 0x04000000) != 0;
++			access.read = (op & 0x00C00000) != 0;
++		}
++		else
++			return false;
++		// ubfx x1/x7, xn, #0, #29
++		if ((*ubfx & 0xFFFFFC00) != 0xD3407000 || (int)(*ubfx & 0x1f) != (access.read ? 1 : 7))
++			return false;
++		access.addr = (*ubfx >> 5) & 0x1f;
++		if (codeBuffer->getFreeSpace() < 256)
++		{
++			ERROR_LOG(DYNAREC, "Code buffer full in rewrite");
++			return false;
++		}
++
++		jitWriteProtect(*codeBuffer, false);
++		// The compiler can't be running: this is a fault in compiled code
++		Arm64Assembler thunk(*sh4ctx, *codeBuffer);
++		// Most writes that fault are to the store queues. The thunk checks each time.
++		thunk.GenMemoryThunk(access, !access.read, code_ptr + 1);
++		void *thunkCode = codeBuffer->get();
++		thunk.Finalize(true);
++		codeBuffer->advance(thunk.GetBuffer()->GetSizeInBytes());
++
++		Arm64Assembler patch(*sh4ctx, *codeBuffer, code_ptr);
++		patch.GenBranchTo(thunkCode);
++		patch.Finalize(true);
++		context.pc = (uintptr_t)CC_RW2RX(code_ptr);
++		jitWriteProtect(*codeBuffer, true);
++
++		return true;
++	}
++
+ 	Arm64Assembler* compiler = nullptr;
+ 	bool restarting = false;
+ 	Sh4Context *sh4ctx = nullptr;
+diff --git a/core/reios/reios.cpp b/core/reios/reios.cpp
+index 0ecde79..5dbba28 100644
+--- a/core/reios/reios.cpp
++++ b/core/reios/reios.cpp
+@@ -428,6 +428,7 @@ static void reios_setup_state(u32 boot_addr)
+ 	}
+ 
+ 	// Set up AICA interrupt masks
++	aica::sync();
+ 	aica::writeAicaReg(SCIEB_addr, (u16)0x48);
+ 	aica::writeAicaReg(SCILV0_addr, (u8)0x18);
+ 	aica::writeAicaReg(SCILV1_addr, (u8)0x50);
+diff --git a/core/rend/TexCache.cpp b/core/rend/TexCache.cpp
+index fbf4c58..58b0286 100644
+--- a/core/rend/TexCache.cpp
++++ b/core/rend/TexCache.cpp
+@@ -84,6 +84,9 @@ bool VramLockedWriteOffset(size_t offset)
+ 	if (offset >= VRAM_SIZE || VramLocks == nullptr)
+ 		return false;
+ 
++	// This texture may be needed by the last frame
++	rend_before_change();
++
+ 	size_t addr_hash = offset / PAGE_SIZE;
+ 	std::vector<vram_block *>& list = VramLocks[addr_hash];
+ 
+diff --git a/core/rend/TexCache.h b/core/rend/TexCache.h
+index 65f5ed9..97982c3 100644
+--- a/core/rend/TexCache.h
++++ b/core/rend/TexCache.h
+@@ -182,7 +182,7 @@ template<typename Texture>
+ class BaseTextureCache
+ {
+ public:
+-	Texture *getTextureCacheData(TSP tsp, TCW tcw, int area)
++	u64 getKey(TSP tsp, TCW tcw, int area) const
+ 	{
+ 		u64 key = tsp.full & TSPTextureCacheMask.full;
+ 		if (tcw.PixelFmt == PixelPal4 || tcw.PixelFmt == PixelPal8)
+@@ -200,6 +200,12 @@ public:
+ 		else
+ 			key |= (u64)(tcw.full & TCWTextureCacheMask.full) << 32;
+ 
++		return key;
++	}
++
++	Texture *getTextureCacheData(TSP tsp, TCW tcw, int area)
++	{
++		const u64 key = getKey(tsp, tcw, area);
+ 		auto it = cache.find(key);
+ 
+ 		Texture* texture;
+@@ -217,6 +223,15 @@ public:
+ 		return texture;
+ 	}
+ 
++	// Returns true if the texture exists and can be used as is
++	bool isUpToDate(TSP tsp, TCW tcw, int area)
++	{
++		auto it = cache.find(getKey(tsp, tcw, area));
++		return it != cache.end()
++				&& !it->second.NeedsUpdate()
++				&& !it->second.IsCustomTextureAvailable();
++	}
++
+ 	Texture *getRTTexture(u32 address, u32 fb_packmode, u32 width, u32 height)
+ 	{
+ 		// TexAddr : (address), StrideSel : 0, ScanOrder : 1
+diff --git a/core/rend/gl4/gldraw.cpp b/core/rend/gl4/gldraw.cpp
+index 9bb8a80..bb4dc79 100644
+--- a/core/rend/gl4/gldraw.cpp
++++ b/core/rend/gl4/gldraw.cpp
+@@ -22,6 +22,13 @@
+ 
+ #include <memory>
+ 
++// What the second volume uses
++#ifdef SMALL_VERTEX
++#define VERTEX2(second, first) offsetof(Vertex, first)
++#else
++#define VERTEX2(second, first) offsetof(Vertex, second)
++#endif
++
+ static gl4PipelineShader* CurrentShader;
+ GLuint geom_fbo[2];
+ GLuint stencilTexId;
+@@ -352,16 +359,18 @@ void Gl4MainVertexArray::defineVtxAttribs()
+ 	glVertexAttribPointer(VERTEX_UV_ARRAY, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex,u));
+ 
+ 	glEnableVertexAttribArray(VERTEX_COL_BASE1_ARRAY);
+-	glVertexAttribPointer(VERTEX_COL_BASE1_ARRAY, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*)offsetof(Vertex, col1));
++	glVertexAttribPointer(VERTEX_COL_BASE1_ARRAY, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*)VERTEX2(col1, col));
+ 
+ 	glEnableVertexAttribArray(VERTEX_COL_OFFS1_ARRAY);
+-	glVertexAttribPointer(VERTEX_COL_OFFS1_ARRAY, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*)offsetof(Vertex, spc1));
++	glVertexAttribPointer(VERTEX_COL_OFFS1_ARRAY, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*)VERTEX2(spc1, spc));
+ 
+ 	glEnableVertexAttribArray(VERTEX_UV1_ARRAY);
+-	glVertexAttribPointer(VERTEX_UV1_ARRAY, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, u1));
++	glVertexAttribPointer(VERTEX_UV1_ARRAY, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)VERTEX2(u1, u));
+ 
++#ifndef SMALL_VERTEX
+ 	glEnableVertexAttribArray(VERTEX_NORM_ARRAY);
+ 	glVertexAttribPointer(VERTEX_NORM_ARRAY, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, nx));
++#endif
+ }
+ 
+ void gl4SetupModvolVBO()
+diff --git a/core/rend/gles/gldraw.cpp b/core/rend/gles/gldraw.cpp
+index 76bb580..fcf10f3 100644
+--- a/core/rend/gles/gldraw.cpp
++++ b/core/rend/gles/gldraw.cpp
+@@ -469,8 +469,10 @@ void MainVertexArray::defineVtxAttribs()
+ 	glEnableVertexAttribArray(VERTEX_UV_ARRAY);
+ 	glVertexAttribPointer(VERTEX_UV_ARRAY, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex,u));
+ 
++#ifndef SMALL_VERTEX
+ 	glEnableVertexAttribArray(VERTEX_NORM_ARRAY);
+ 	glVertexAttribPointer(VERTEX_NORM_ARRAY, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, nx));
++#endif
+ }
+ 
+ void SetupMainVBO()
+diff --git a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
+index aaecb6c..a10a8fb 100644
+--- a/core/rend/gles/gles.cpp
++++ b/core/rend/gles/gles.cpp
+@@ -119,7 +119,12 @@ void main()
+ 	#if DIV_POS_Z != 1
+ 		vtx_uv.xy *= vpos.z;
+ 		vpos.w = 1.0;
+-		vpos.z = 0.0;
++		#if LINEAR_DEPTH == 1
++			// The scale only has to be big enough: this is a float and it doesn't cost any precision
++			vpos.z = clamp(vpos.z / 16777216.0, 0.0, 1.0);
++		#else
++			vpos.z = 0.0;
++		#endif
+ 	#endif
+ #endif
+ 	gl_Position = vpos;
+@@ -351,12 +356,14 @@ void main()
+ 
+ 	//color.rgb = vec3(vtx_uv.z * sp_FOG_DENSITY / 128.0);
+ #if TARGET_GL != GLES2
++#if LINEAR_DEPTH != 1
+ #if DIV_POS_Z == 1
+ 	highp float w = 100000.0 / vtx_uv.z;
+ #else
+ 	highp float w = 100000.0 * vtx_uv.z;
+ #endif
+ 	gl_FragDepth = log2(1.0 + max(w, -0.999999)) / 34.0;
++#endif
+ 
+ #if DITHERING == 1
+ 	mediump float ditherTable[16] = float[](
+@@ -382,7 +389,7 @@ in highp vec3 vtx_uv;
+ 
+ void main()
+ {
+-#if TARGET_GL != GLES2
++#if TARGET_GL != GLES2 && LINEAR_DEPTH != 1
+ #if DIV_POS_Z == 1
+ 	highp float w = 100000.0 / vtx_uv.z;
+ #else
+@@ -607,6 +614,24 @@ void findGLVersion()
+ 	NOTICE_LOG(RENDERER, "Vendor '%s' Renderer '%s' Version '%s'", vendor, renderer, glGetString(GL_VERSION));
+ 	while (glGetError() != GL_NO_ERROR)
+ 		;
++	gl.linearDepth = false;
++#if defined(LIBRETRO) && defined(GLES) && !defined(GLES2)
++	// The depth range must be 0 to 1: with -1 to 1 the precision of the small values, i.e. what is far away, is lost
++	const char *exts = (const char *)glGetString(GL_EXTENSIONS);
++	if (gl.is_gles && gl.gl_major >= 3 && !settings.platform.isNaomi2()
++			&& exts != nullptr && strstr(exts, "GL_EXT_clip_control") != nullptr)
++	{
++		glsm_ctx_proc_address_t proc {};
++		glsm_ctl(GLSM_CTL_PROC_ADDRESS_GET, &proc);
++		if (proc.addr != nullptr)
++		{
++			*(void **)&gl.clipControl = (void *)proc.addr("glClipControlEXT");
++			*(void **)&gl.invalidateFramebuffer = (void *)proc.addr("glInvalidateFramebuffer");
++		}
++		gl.linearDepth = gl.clipControl != nullptr;
++	}
++	NOTICE_LOG(RENDERER, "Depth: %s", gl.linearDepth ? "interpolated" : "computed for each pixel");
++#endif
+ 	gl.bogusBlitFramebuffer = true;	// not supported in GL/GLES 2
+ #ifndef GLES2
+ 	if (gl.gl_major >= 3)
+@@ -762,9 +787,10 @@ PipelineShader *GetProgram(bool cp_AlphaTest, bool pp_InsideClipping,
+ class VertexSource : public OpenGlSource
+ {
+ public:
+-	VertexSource(bool gouraud, bool divPosZ) : OpenGlSource() {
++	VertexSource(bool gouraud, bool divPosZ, bool linearDepth) : OpenGlSource() {
+ 		addConstant("pp_Gouraud", gouraud);
+ 		addConstant("DIV_POS_Z", divPosZ);
++		addConstant("LINEAR_DEPTH", linearDepth);
+ 
+ 		addSource(VertexCompatShader);
+ 		addSource(GouraudSource);
+@@ -791,6 +817,7 @@ public:
+ 		addConstant("pp_TriLinear", s->trilinear);
+ 		addConstant("pp_Palette", s->palette);
+ 		addConstant("DIV_POS_Z", s->divPosZ);
++		addConstant("LINEAR_DEPTH", gl.linearDepth && !s->divPosZ && !s->naomi2);
+ 		addConstant("DITHERING", s->dithering);
+ 
+ 		addSource(PixelCompatShader);
+@@ -805,7 +832,7 @@ bool CompilePipelineShader(PipelineShader* s)
+ 	if (s->naomi2)
+ 		vertexShader = N2VertexSource(s->pp_Gouraud, false, s->pp_Texture).generate();
+ 	else
+-		vertexShader = VertexSource(s->pp_Gouraud, s->divPosZ).generate();
++		vertexShader = VertexSource(s->pp_Gouraud, s->divPosZ, gl.linearDepth && !s->divPosZ).generate();
+ 	FragmentShaderSource fragmentSource(s);
+ 
+ 	s->program = gl_CompileAndLink(vertexShader.c_str(), fragmentSource.generate().c_str());
+@@ -875,11 +902,13 @@ static void create_modvol_shader()
+ {
+ 	if (gl.modvol_shader.program != 0)
+ 		return;
+-	VertexSource vertexShader(false, config::NativeDepthInterpolation);
++	const bool linearDepth = gl.linearDepth && !config::NativeDepthInterpolation;
++	VertexSource vertexShader(false, config::NativeDepthInterpolation, linearDepth);
+ 
+ 	OpenGlSource fragmentShader;
+ 	fragmentShader.addConstant("pp_Gouraud", 0)
+ 			.addConstant("DIV_POS_Z", config::NativeDepthInterpolation)
++			.addConstant("LINEAR_DEPTH", linearDepth)
+ 			.addSource(PixelCompatShader)
+ 			.addSource(GouraudSource)
+ 			.addSource(ModifierVolumeShader);
+@@ -893,6 +922,7 @@ static void create_modvol_shader()
+ 	{
+ 		N2VertexSource n2vertexShader(false, true, false);
+ 		fragmentShader.setConstant("DIV_POS_Z", false);
++		fragmentShader.setConstant("LINEAR_DEPTH", false);
+ 		gl.n2ModVolShader.program = gl_CompileAndLink(n2vertexShader.generate().c_str(), fragmentShader.generate().c_str());
+ 		gl.n2ModVolShader.ndcMat = glGetUniformLocation(gl.n2ModVolShader.program, "ndcMat");
+ 		gl.n2ModVolShader.sp_ShaderColor = glGetUniformLocation(gl.n2ModVolShader.program, "sp_ShaderColor");
+@@ -1273,7 +1303,20 @@ bool OpenGLRenderer::renderFrame(int width, int height)
+ 		glcache.Enable(GL_SCISSOR_TEST);
+ 	}
+ 
++	constexpr GLenum LOWER_LEFT = 0x8CA1;
++	constexpr GLenum NEGATIVE_ONE_TO_ONE = 0x935E;
++	constexpr GLenum ZERO_TO_ONE = 0x935F;
++	if (gl.linearDepth)
++		gl.clipControl(LOWER_LEFT, ZERO_TO_ONE);
+ 	DrawStrips();
++	if (gl.linearDepth)
++	{
++		gl.clipControl(LOWER_LEFT, NEGATIVE_ONE_TO_ONE);
++		// Not needed anymore: tile based gpus don't have to store it
++		const GLenum attachments[] { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
++		if (gl.invalidateFramebuffer != nullptr)
++			gl.invalidateFramebuffer(GL_FRAMEBUFFER, 2, attachments);
++	}
+ #ifdef LIBRETRO
+ 	if (!is_rtt && !config::EmulateFramebuffer)
+ 		postProcessor.render(glsm_get_current_framebuffer());
+diff --git a/core/rend/gles/gles.h b/core/rend/gles/gles.h
+index 9082a5d..44097e5 100755
+--- a/core/rend/gles/gles.h
++++ b/core/rend/gles/gles.h
+@@ -312,6 +312,10 @@ struct gl_ctx
+ 	bool prim_restart_supported;
+ 	bool prim_restart_fixed_supported;
+ 	bool bogusBlitFramebuffer;
++	// Let the gpu interpolate the depth (1/w in a float depth buffer) instead of writing it for each pixel
++	bool linearDepth;
++	void (*clipControl)(GLenum origin, GLenum depth);
++	void (*invalidateFramebuffer)(GLenum target, GLsizei count, const GLenum *attachments);
+ 	rend_context *rendContext = nullptr;
+ 	TransformMatrix matrices;
+ 
+@@ -515,6 +519,7 @@ struct OpenGLRenderer : Renderer
+ 	bool GetLastFrame(std::vector<u8>& data, int& width, int& height) override;
+ 
+ 	BaseTextureCacheData *GetTexture(TSP tsp, TCW tcw, int area) override;
++	bool HasTextures(const TA_context *ctx) override;
+ 
+ 	bool Present() override
+ 	{
+diff --git a/core/rend/gles/gltex.cpp b/core/rend/gles/gltex.cpp
+index cedf3c5..8f05c37 100644
+--- a/core/rend/gles/gltex.cpp
++++ b/core/rend/gles/gltex.cpp
+@@ -297,6 +297,31 @@ BaseTextureCacheData *OpenGLRenderer::GetTexture(TSP tsp, TCW tcw, int area)
+ 	return tf;
+ }
+ 
++bool OpenGLRenderer::HasTextures(const TA_context *ctx)
++{
++	if (resetTextureCache)
++		return false;
++	TSP tsp {};
++	TCW tcw {};
++	bool first = true;
++	for (const auto *list : { &ctx->rend.global_param_op, &ctx->rend.global_param_pt, &ctx->rend.global_param_tr })
++		for (const PolyParam& pp : *list)
++		{
++			if (pp.tsp1.full != (u32)-1)
++				return false;
++			if (!pp.pcw.Texture || pp.count == 0)
++				continue;
++			if (!first && pp.tcw.full == tcw.full && pp.tsp.full == tsp.full)
++				continue;
++			if (!TexCache.isUpToDate(pp.tsp, pp.tcw, 0))
++				return false;
++			tsp = pp.tsp;
++			tcw = pp.tcw;
++			first = false;
++		}
++	return true;
++}
++
+ void glReadFramebuffer(const FramebufferInfo& info)
+ {
+ 	PixelBuffer<u32> pb;
+@@ -394,6 +419,11 @@ void GlFramebuffer::makeFramebuffer(bool withDepth)
+ 		// glRenderbufferStorage will fix this and will allocate a depth buffer
+ 		if (gl.is_gles)
+ 		{
++#if defined(GL_DEPTH32F_STENCIL8)
++	        if (gl.linearDepth)
++	            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH32F_STENCIL8, width, height);
++	        else
++#endif
+ #if defined(GL_DEPTH24_STENCIL8)
+ 	        if (gl.gl_major >= 3)
+ 	            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
+index a4444c9..1b66c57 100644
+--- a/shell/libretro/libretro.cpp
++++ b/shell/libretro/libretro.cpp
+@@ -194,7 +194,17 @@ static retro_perf_callback perf_cb;
+ static retro_get_cpu_features_t perf_get_cpu_features_cb;
+ 
+ // Callbacks
+-static retro_log_printf_t         log_cb;
++// For frontends without a log interface: errors only
++static void fallback_log(enum retro_log_level level, const char *fmt, ...)
++{
++	if (level != RETRO_LOG_ERROR)
++		return;
++	va_list args;
++	va_start(args, fmt);
++	vfprintf(stderr, fmt, args);
++	va_end(args);
++}
++static retro_log_printf_t         log_cb = fallback_log;
+ static retro_video_refresh_t      video_cb;
+ static retro_input_poll_t         poll_cb;
+ static retro_input_state_t        input_cb;
+@@ -372,7 +382,7 @@ void retro_init()
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log))
+ 		log_cb = log.log;
+ 	else
+-		log_cb = NULL;
++		log_cb = fallback_log;
+ 	LogManager::Init((void *)log_cb);
+ 	INFO_LOG(BOOT, "retro_init");
+ 
+@@ -2479,7 +2489,9 @@ size_t retro_serialize_size()
+ 	if (!first_run)
+ 		emu.start();
+ 
+-	return ser.size();
++	// The emulator runs on until retro_serialize() is called, and the display lists that are being built can grow
++	constexpr size_t RESERVE = 2 * 1024 * 1024;
++	return ser.size() + RESERVE;
+ }
+ 
+ bool retro_serialize(void *data, size_t size)
+@@ -2498,6 +2510,7 @@ bool retro_serialize(void *data, size_t size)
+ 	try {
+ 		Serializer ser(data, size);
+ 		dc_serialize(ser);
++		memset((u8 *)data + ser.size(), 0, size - ser.size());
+ 		result = true;
+ 	} catch (const Serializer::Exception& e) {
+ 		ERROR_LOG(SAVESTATE, "Saving state failed: %s", e.what());

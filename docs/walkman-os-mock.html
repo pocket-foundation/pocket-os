@@ -1,0 +1,2143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PocketOS — TrimUI Brick Pro (3.95" 1024×768, 324 PPI) SDL2-Ready Mock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* =========================================================================
+     SDL2-TRANSLATABLE DESIGN TOKENS (TrimUI Brick Pro: 3.95" 1024x768 324 PPI)
+     - 3 official themes from "Walkman OS Theme Showcase.png":
+       1) Light Lime (Default)  2) Dark Lime  3) Dark Orange
+     - Every color maps 1:1 to core/theme.h SDL_Color
+     - Zero box-shadow, zero blur, zero complex CSS gradients
+     - Hard typography floor: 16px (titles 28px, headings 24px, primary 20-22px,
+       secondary 18px, metadata 16px)
+     - Explicit pixel geometry matching core/types.h (TOPBAR_H=70, HINTBAR_H=62)
+     ========================================================================= */
+  :root,
+  body.theme-light-lime {
+    --page-bg:       #DFDED9;
+    --bg:            #F4F3EF; /* Warm White */
+    --surface:       #FFFFFF; /* Flat Card */
+    --surface-2:     #E8E7E2; /* Inactive Pill / Well */
+    --border:        #D5D4D0; /* Silver 2px rule */
+    --ink:           #252629; /* Charcoal Primary Ink */
+    --muted:         #5C5E64; /* High-contrast secondary ink */
+    --accent:        #B8D82D; /* Lime Primary */
+    --accent-light:  #E8F9A7; /* Lime Light */
+    --accent-soft:   #E8F9A7; /* Subtle Focus Card Fill */
+    --accent-fg:     #252629; /* Ink on Accent */
+    --focus-border:  #252629; /* Focused 3px border */
+    --brand-wave:    #252629; /* Topbar Walkman W wave */
+    --hero-bg:       #252629; /* Home Now-Playing Hero Card */
+    --hero-border:   #252629;
+    --hero-ink:      #FFFFFF;
+    --hero-muted:    #C7C9CE;
+    --hero-track:    #44464C;
+    --warn:          #FF8A3D; /* Accent Orange (Alerts / Live Status) */
+    --warn-bg:       #FFF0E5;
+    --warn-fg:       #8A310A;
+    --lock-bg:       #252629;
+    --lock-card:     #323438;
+    --lock-border:   #4A4D55;
+    --lock-guard-bg: #333A1C;
+  }
+
+  body.theme-dark-lime {
+    --page-bg:       #16181C;
+    --bg:            #0E0F11; /* Dark Lime Background */
+    --surface:       #1B1D22; /* Surface 1 */
+    --surface-2:     #2A2E35; /* Surface 2 / Inactive Pill */
+    --border:        #2A2E35; /* Subtle dark rule */
+    --ink:           #F4F3EF; /* Primary Ink */
+    --muted:         #9BA0A8; /* Secondary Ink */
+    --accent:        #B8D82D; /* Lime Primary */
+    --accent-light:  #DFF872; /* Lime Light */
+    --accent-soft:   #232A14; /* Flat Dark Lime Focus Fill */
+    --accent-fg:     #0E0F11; /* Dark Ink on Lime */
+    --focus-border:  #B8D82D; /* High-contrast Lime Focus Ring */
+    --brand-wave:    #B8D82D; /* Lime W wave in dark mode */
+    --hero-bg:       #1B1D22;
+    --hero-border:   #2A2E35;
+    --hero-ink:      #F4F3EF;
+    --hero-muted:    #9BA0A8;
+    --hero-track:    #2A2E35;
+    --warn:          #FF8A3D;
+    --warn-bg:       #2C1B12;
+    --warn-fg:       #FFC08A;
+    --lock-bg:       #0E0F11;
+    --lock-card:     #1B1D22;
+    --lock-border:   #2A2E35;
+    --lock-guard-bg: #232A14;
+  }
+
+  body.theme-dark-orange {
+    --page-bg:       #17120E;
+    --bg:            #0E0B08; /* Dark Orange Background */
+    --surface:       #1A1411; /* Surface 1 */
+    --surface-2:     #2B1E17; /* Surface 2 / Inactive Pill */
+    --border:        #2B1E17; /* Warm dark rule */
+    --ink:           #F4F3EF; /* Primary Ink */
+    --muted:         #B3A396; /* Warm Secondary Ink */
+    --accent:        #FF8A3D; /* Orange Primary */
+    --accent-light:  #FFC08A; /* Orange Light */
+    --accent-soft:   #2F1D11; /* Flat Dark Orange Focus Fill */
+    --accent-fg:     #0E0B08; /* Dark Ink on Orange */
+    --focus-border:  #FF8A3D; /* High-contrast Orange Focus Ring */
+    --brand-wave:    #FF8A3D; /* Orange W wave in dark mode */
+    --hero-bg:       #1A1411;
+    --hero-border:   #2B1E17;
+    --hero-ink:      #F4F3EF;
+    --hero-muted:    #B3A396;
+    --hero-track:    #2B1E17;
+    --warn:          #FF6B4A;
+    --warn-bg:       #331814;
+    --warn-fg:       #FFB3A3;
+    --lock-bg:       #0E0B08;
+    --lock-card:     #1A1411;
+    --lock-border:   #2B1E17;
+    --lock-guard-bg: #2F1D11;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--page-bg);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 20px 36px;
+  }
+
+  /* External viewer toolbar (not part of the 1024x768 OS screen) */
+  .viewer-bar {
+    width: 100%;
+    max-width: 1120px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .viewer-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 15px;
+    color: var(--ink);
+  }
+  .viewer-badge {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .theme-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .theme-btn {
+    border: 1.5px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .theme-btn.active {
+    background: var(--accent);
+    border-color: var(--focus-border);
+    color: var(--accent-fg);
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    border: 1px solid rgba(0,0,0,0.35);
+    display: inline-block;
+  }
+  .viewer-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .viewer-nav button {
+    border: 1.5px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .viewer-nav button.active {
+    background: var(--accent);
+    border-color: var(--focus-border);
+    color: var(--accent-fg);
+  }
+  .viewer-nav button.mode-btn {
+    background: var(--surface-2);
+    border-color: var(--border);
+    color: var(--ink);
+  }
+  .viewer-nav button.mode-btn.active {
+    background: var(--warn);
+    border-color: var(--warn);
+    color: #0E0B08;
+  }
+
+  .bezel {
+    background: #141518;
+    padding: 18px 18px 26px;
+    border-radius: 26px;
+    border: 2px solid var(--border);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .bezel-label {
+    margin-top: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    color: #8B8E94;
+  }
+
+  /* =========================================================================
+     FIXED 1024x768 REFERENCE VIEWPORT (SDL2 1:1 COORDINATE SPACE)
+     TOPBAR_H = 70px | CONTENT_H = 636px | HINTBAR_H = 62px | Total = 768px
+     ========================================================================= */
+  .screen {
+    width: 1024px;
+    height: 768px;
+    background: var(--bg);
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+    display: none;
+    flex-direction: column;
+    color: var(--ink);
+    user-select: none;
+  }
+  .screen.active { display: flex; }
+
+  /* 3.95" Physical Size Preview (4:3 active area = 80.3mm x 60.2mm) */
+  body.phys-mode .bezel { padding: 8px 8px 14px; border-radius: 14px; }
+  body.phys-mode .slot-stage {
+    width: 80.3mm;
+    height: 60.2mm;
+    overflow: hidden;
+    position: relative;
+  }
+  body.phys-mode .screen.active {
+    transform-origin: top left;
+    position: absolute;
+    top: 0; left: 0;
+  }
+
+  /* Board Overview Mode */
+  body.board-mode .bezel {
+    background: transparent;
+    border: none;
+    padding: 0;
+    width: 100%;
+    max-width: 1440px;
+  }
+  body.board-mode .bezel-label { display: none; }
+  body.board-mode .screens-wrap {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(512px, 1fr));
+    gap: 20px;
+    width: 100%;
+  }
+  body.board-mode .screen-slot {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+    cursor: pointer;
+  }
+  body.board-mode .slot-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  body.board-mode .slot-label span { color: var(--muted); font-weight: 500; }
+  body.board-mode .slot-stage {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    position: relative;
+  }
+  body.board-mode .screen {
+    display: flex !important;
+    transform-origin: top left;
+    position: absolute;
+    top: 0; left: 0;
+  }
+  .slot-label { display: none; }
+
+  /* TOP BAR: exact 70px height (TOPBAR_H) */
+  .topbar {
+    width: 1024px;
+    height: 70px;
+    padding: 0 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2px solid var(--surface-2);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .tb-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 28px; /* Guideline: Screen titles 26-30px */
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .tb-right {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-size: 18px; /* Guideline: Secondary text 18px */
+    font-weight: 700;
+  }
+  .batt {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .batt-box {
+    width: 34px;
+    height: 18px;
+    border: 2px solid var(--ink);
+    border-radius: 4px;
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    position: relative;
+  }
+  .batt-box::after {
+    content: "";
+    position: absolute;
+    right: -5px;
+    width: 3px;
+    height: 8px;
+    background: var(--ink);
+    border-radius: 0 2px 2px 0;
+  }
+  .batt-fill {
+    width: 86%;
+    height: 100%;
+    background: var(--ink);
+  }
+
+  /* CONTENT AREA: exact 636px height */
+  .content {
+    width: 1024px;
+    height: 636px;
+    padding: 20px 32px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* BOTTOM HINT BAR: exact 62px height (HINTBAR_H) */
+  .hintbar {
+    width: 1024px;
+    height: 62px;
+    padding: 0 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 2px solid var(--surface-2);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .hints { display: flex; align-items: center; gap: 20px; }
+  .hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 18px; /* Secondary text 18px */
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .kcap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 16px; /* Metadata floor 16px */
+    font-weight: 800;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    color: var(--ink);
+  }
+  .kcap.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  .hint-meta {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  /* ICONS: Primary 36px, Secondary 24px minimum */
+  svg.ico { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  svg.ico.lg { width: 36px; height: 36px; }
+  svg.ico.md { width: 28px; height: 28px; }
+
+  /* FILTER PILLS: 48px height, 20px primary text */
+  .pills {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+    flex-shrink: 0;
+  }
+  .pill {
+    height: 48px;
+    padding: 0 20px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 20px;
+    font-weight: 700;
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .pill.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .pill-count {
+    margin-left: auto;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  /* FLAT DOTTED EQUALIZER (SDL2 draw_rrect grid) */
+  .eq-dots { display: flex; align-items: flex-end; gap: 8px; height: 48px; }
+  .eq-col { display: flex; flex-direction: column; gap: 6px; }
+  .eq-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--accent); }
+  .eq-dot.dim { background: var(--border); }
+
+  /* =========================================================================
+     HOME SCREEN
+     ========================================================================= */
+  .hero-now {
+    height: 152px;
+    background: var(--hero-bg);
+    border: 2px solid var(--hero-border);
+    color: var(--hero-ink);
+    border-radius: 20px;
+    padding: 18px 24px;
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    margin-bottom: 18px;
+    flex-shrink: 0;
+  }
+  /* Flat 2-tone cover block (represents SDL_Texture album art) */
+  .cover-box {
+    width: 116px;
+    height: 116px;
+    border-radius: 14px;
+    background: #3B2D5E;
+    border: 2px solid #53417E;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 10px;
+    flex-shrink: 0;
+  }
+  .cover-band { height: 22px; border-radius: 6px; background: var(--warn); margin-bottom: 6px; }
+  .cover-band-2 { height: 12px; width: 65%; border-radius: 4px; background: var(--accent); }
+
+  .hero-meta { flex: 1; min-width: 0; }
+  .hero-kicker {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .hero-title {
+    font-size: 26px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hero-artist {
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--hero-muted);
+    margin-bottom: 12px;
+  }
+  .scrub-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--hero-muted);
+  }
+  .bar-track {
+    flex: 1;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--hero-track);
+    position: relative;
+  }
+  .bar-track.light { background: var(--border); }
+  .bar-fill {
+    height: 100%;
+    border-radius: 5px;
+    background: var(--accent);
+    position: relative;
+  }
+  .bar-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: var(--accent);
+    border: 3px solid var(--hero-bg);
+    position: absolute;
+    right: -10px;
+    top: -5px;
+  }
+  .bar-thumb.light-ring { border-color: var(--bg); }
+  .play-ring {
+    width: 64px;
+    height: 64px;
+    border-radius: 32px;
+    border: 3px solid var(--hero-ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .app-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 308px);
+    grid-template-rows: repeat(2, 166px);
+    gap: 18px;
+    margin-bottom: 18px;
+  }
+  .app-tile {
+    width: 308px;
+    height: 166px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    font-size: 22px; /* Primary text 20-22px */
+    font-weight: 700;
+  }
+  .app-tile.focused {
+    background: var(--accent);
+    border: 3px solid var(--focus-border);
+    color: var(--accent-fg);
+  }
+  .settings-bar {
+    height: 58px; /* Buttons 48-56+px */
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  /* =========================================================================
+     MUSIC PLAYER
+     ========================================================================= */
+  .music-stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .art-hero-row {
+    display: flex;
+    align-items: center;
+    gap: 36px;
+  }
+  .art-hero {
+    width: 220px;
+    height: 220px;
+    border-radius: 20px;
+    background: #3B2D5E;
+    border: 2px solid #252629;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .music-meta { text-align: center; }
+  .music-meta h2 { font-size: 28px; font-weight: 800; line-height: 1.15; }
+  .music-meta p { font-size: 20px; font-weight: 500; color: var(--muted); margin-top: 4px; }
+  .music-scrub { width: 820px; }
+  .music-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .transport-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 44px;
+  }
+  .btn-play-lime {
+    width: 76px;
+    height: 76px;
+    border-radius: 38px;
+    background: var(--accent);
+    border: 3px solid var(--focus-border);
+    color: var(--accent-fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-play-silver {
+    width: 72px;
+    height: 72px;
+    border-radius: 36px;
+    background: var(--surface-2);
+    border: 2px solid var(--border);
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .action-dock {
+    width: 960px;
+    height: 78px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+  .action-dock.five {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .dock-btn {
+    height: 78px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 17px; /* Above 16px floor */
+    font-weight: 700;
+  }
+  .dock-btn.active {
+    background: var(--accent-soft);
+    border: 3px solid var(--focus-border);
+  }
+
+  /* =========================================================================
+     POSTER / ARTWORK GRIDS (3x2 = 6 generous cards, 306x254px each)
+     ========================================================================= */
+  .poster-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 306px);
+    grid-template-rows: repeat(2, 254px);
+    gap: 20px;
+  }
+  .poster-card {
+    width: 306px;
+    height: 254px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 16px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .poster-card.focused {
+    background: var(--accent-soft);
+    border: 3px solid var(--focus-border);
+  }
+  .poster-art {
+    height: 158px;
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .poster-resume-bar {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 6px;
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .poster-resume-fill {
+    height: 100%;
+    background: var(--accent);
+  }
+  .poster-badge {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    background: #1C1D20;
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    font-size: 16px; /* Hard 16px floor */
+    font-weight: 700;
+  }
+  .poster-title {
+    font-size: 20px; /* Primary text 20-22px */
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .poster-sub {
+    font-size: 16px; /* Metadata 16px */
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* =========================================================================
+     VIDEO PLAYER CONTROLS & FULLSCREEN VIDEO / VISUALIZER HUD
+     ========================================================================= */
+  .video-stage {
+    width: 960px;
+    height: 320px;
+    border-radius: 18px;
+    background: #1D1813;
+    border: 2px solid var(--border);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+    flex-shrink: 0;
+  }
+  .video-pill-top {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: #141518;
+    border: 1.5px solid #3A3D45;
+    color: #F4F3EF;
+    display: inline-flex;
+    align-items: center;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .video-fs-btn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+    background: #141518;
+    border: 2px solid var(--accent);
+    color: #F4F3EF;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .btn-fs-transport {
+    height: 54px;
+    padding: 0 18px;
+    border-radius: 14px;
+    background: var(--accent);
+    border: 3px solid var(--focus-border);
+    color: var(--accent-fg);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 18px;
+    font-weight: 800;
+  }
+  .video-caption {
+    position: absolute;
+    bottom: 16px;
+    padding: 8px 18px;
+    border-radius: 8px;
+    background: #141518;
+    color: #FFFFFF;
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  /* FULLSCREEN CINEMA & VISUALIZER OVERLAY (1024x768 EDGE-TO-EDGE) */
+  .fs-screen {
+    background: #0A0B0D;
+    color: #F4F3EF;
+    justify-content: space-between;
+  }
+  .fs-hud-top {
+    width: 1024px;
+    height: 64px;
+    padding: 0 28px;
+    background: rgba(14, 15, 17, 0.90);
+    border-bottom: 1.5px solid #2A2E35;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .fs-hud-bot {
+    width: 1024px;
+    padding: 16px 28px 18px;
+    background: rgba(14, 15, 17, 0.90);
+    border-top: 1.5px solid #2A2E35;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .fs-stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    padding: 24px;
+  }
+  .fs-quick-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .fs-chip {
+    height: 48px;
+    padding: 0 16px;
+    border-radius: 12px;
+    background: #1B1D22;
+    border: 2px solid #353942;
+    color: #F4F3EF;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .fs-chip.focused {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  /* Big Visualizer Canvas (SDL2 flat bars/dots) */
+  .viz-canvas {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 14px;
+    height: 300px;
+    padding: 0 32px;
+  }
+  .viz-bar {
+    width: 30px;
+    border-radius: 8px 8px 4px 4px;
+    background: var(--accent);
+    position: relative;
+  }
+  .viz-peak {
+    position: absolute;
+    top: -16px;
+    left: 0; right: 0;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--accent-light);
+  }
+  /* Compact D-Pad OSK Preview */
+  .osk-bar {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .osk-keys {
+    display: flex;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .osk-key {
+    width: 46px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1.5px solid var(--border);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 800;
+  }
+  .osk-key.focused {
+    background: var(--accent);
+    border: 2px solid var(--focus-border);
+    color: var(--accent-fg);
+  }
+  .unlock-bar {
+    width: 240px;
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.16);
+    overflow: hidden;
+    margin-left: 14px;
+  }
+  .unlock-fill {
+    width: 45%;
+    height: 100%;
+    background: var(--accent);
+  }
+
+  /* =========================================================================
+     LIST ITEMS: exact 72px height (Guideline: 60-72px), 12px gap, max 5-6 rows
+     ========================================================================= */
+  .list-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .list-row {
+    height: 72px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 14px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .list-row.focused {
+    background: var(--accent-soft);
+    border: 3px solid var(--focus-border);
+  }
+  .row-ico-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1.5px solid var(--border);
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .list-row.focused .row-ico-box {
+    background: var(--accent);
+    border-color: var(--focus-border);
+    color: var(--accent-fg);
+  }
+  .row-main { flex: 1; min-width: 0; }
+  .row-title {
+    font-size: 21px; /* Primary text 20-22px */
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub {
+    font-size: 16px; /* Metadata 16px */
+    font-weight: 600;
+    color: var(--muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-val {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .row-val.muted { color: var(--muted); }
+
+  /* SETTINGS TWO-PANE */
+  .split-2 {
+    display: grid;
+    grid-template-columns: 280px 660px;
+    gap: 20px;
+    height: 596px;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rail-item {
+    height: 64px;
+    padding: 0 18px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    font-size: 20px;
+    font-weight: 700;
+    background: var(--surface);
+    border: 2px solid var(--border);
+  }
+  .rail-item.active {
+    background: var(--accent);
+    border: 3px solid var(--focus-border);
+    color: var(--accent-fg);
+  }
+  .toggle-pill {
+    width: 60px;
+    height: 34px;
+    border-radius: 17px;
+    background: var(--border);
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .toggle-pill.on {
+    background: var(--accent);
+    border: 2px solid var(--focus-border);
+    padding: 2px;
+    justify-content: flex-end;
+  }
+  .toggle-knob {
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background: #FFFFFF;
+    border: 2px solid var(--accent-fg);
+  }
+
+  /* CONTROL CENTER TILES */
+  .cc-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 228px);
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .cc-tile {
+    height: 100px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 16px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+  .cc-tile.on { background: var(--accent); border: 2px solid var(--focus-border); color: var(--accent-fg); }
+  .cc-tile.warn { background: var(--warn-bg); border: 2px solid var(--warn); }
+  .cc-tile strong { font-size: 20px; font-weight: 800; }
+  .cc-tile span { font-size: 16px; font-weight: 600; color: var(--muted); }
+  .cc-tile.on span { color: var(--accent-fg); }
+  .cc-tile.warn span { color: var(--warn-fg); }
+
+  /* LOCK SCREEN */
+  .lock-screen { background: var(--lock-bg); color: #F4F3EF; }
+  .lock-screen .topbar,
+  .lock-screen .hintbar { background: var(--lock-bg); border-color: var(--lock-border); color: #F4F3EF; }
+  .lock-screen .tb-right { color: #F4F3EF; }
+  .lock-screen .batt-box { border-color: #F4F3EF; }
+  .lock-screen .batt-box::after, .lock-screen .batt-fill { background: #F4F3EF; }
+  .lock-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 24px 64px;
+  }
+  .lock-clock { font-size: 80px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+  .lock-date { font-size: 22px; font-weight: 600; color: var(--hero-muted); }
+  .lock-card {
+    width: 720px;
+    height: 136px;
+    background: var(--lock-card);
+    border: 2px solid var(--lock-border);
+    border-radius: 20px;
+    padding: 18px 24px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .lock-guard {
+    height: 52px;
+    padding: 0 24px;
+    border-radius: 14px;
+    background: var(--lock-guard-bg);
+    border: 2px solid var(--accent);
+    color: var(--accent-light);
+    display: inline-flex;
+    align-items: center;
+    font-size: 20px;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body class="theme-light-lime">
+
+<div class="viewer-bar">
+  <div class="viewer-title">
+    <svg width="28" height="18" viewBox="0 0 36 22" fill="none"><path d="M3 16L9 5L15 16L21 5L27 16L33 6" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    POCKET OS &mdash; TrimUI Brick Pro
+    <span class="viewer-badge">3.95" &middot; 1024&times;768 &middot; 324 PPI &middot; SDL2-Ready</span>
+  </div>
+  <div class="theme-group" id="themeGroup">
+    <button class="theme-btn active" data-theme="light-lime" data-label="Light Lime"><span class="swatch" style="background:#B8D82D"></span>Light Lime</button>
+    <button class="theme-btn" data-theme="dark-lime" data-label="Dark Lime"><span class="swatch" style="background:#0E0F11;box-shadow:inset 0 0 0 2px #B8D82D"></span>Dark Lime</button>
+    <button class="theme-btn" data-theme="dark-orange" data-label="Dark Orange"><span class="swatch" style="background:#0E0B08;box-shadow:inset 0 0 0 2px #FF8A3D"></span>Dark Orange</button>
+  </div>
+  <div class="viewer-nav" id="nav">
+    <button data-screen="home" class="active">1. Home</button>
+    <button data-screen="music">2. Music</button>
+    <button data-screen="music-viz">3. Music Viz</button>
+    <button data-screen="video">4. Videos</button>
+    <button data-screen="video-player">5. Video Controls</button>
+    <button data-screen="video-fs">6. Video Fullscreen</button>
+    <button data-screen="games">7. Games</button>
+    <button data-screen="photos">8. Photos</button>
+    <button data-screen="reader">9. Reader</button>
+    <button data-screen="files">10. Files</button>
+    <button data-screen="search">11. Search</button>
+    <button data-screen="settings">12. Settings</button>
+    <button data-screen="overlay">13. Control Center</button>
+    <button data-screen="lock">14. Lock</button>
+    <button id="physToggle" class="mode-btn">3.95" Physical</button>
+    <button id="boardToggle" class="mode-btn">Board</button>
+  </div>
+</div>
+
+<div class="bezel">
+  <div class="screens-wrap" id="screensWrap">
+
+    <!-- 1. HOME -->
+    <div class="screen-slot" data-jump="home">
+      <div class="slot-label">1. Home <span>§4.2 Active Media + 3×2 Launcher</span></div>
+      <div class="slot-stage">
+        <section class="screen active" id="scr-home">
+          <div class="topbar">
+            <div class="tb-title">
+              <svg width="32" height="20" viewBox="0 0 36 22" fill="none"><path d="M3 16L9 5L15 16L21 5L27 16L33 6" stroke="var(--brand-wave)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              POCKET OS
+            </div>
+            <div class="tb-right">
+              <span>18:42</span>
+              <svg class="ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1.4" fill="currentColor"/></svg>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="hero-now">
+              <div class="cover-box"><div class="cover-band"></div><div class="cover-band-2"></div></div>
+              <div class="hero-meta">
+                <div class="hero-kicker">&#9654; Now Playing &middot; Speaker &middot; Sleep 30m</div>
+                <div class="hero-title">Midnight City</div>
+                <div class="hero-artist">M83</div>
+                <div class="scrub-row">
+                  <span>02:14 / 04:03</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:55%"><span class="bar-thumb"></span></div></div>
+                </div>
+              </div>
+              <div class="play-ring">
+                <svg class="ico md" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>
+              </div>
+            </div>
+
+            <div class="app-grid">
+              <div class="app-tile focused">
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                Music
+              </div>
+              <div class="app-tile">
+                <svg class="ico lg" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/></svg>
+                Video
+              </div>
+              <div class="app-tile">
+                <svg class="ico lg" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4"/><circle cx="15.5" cy="11" r="1.2" fill="currentColor"/><circle cx="17.5" cy="13" r="1.2" fill="currentColor"/></svg>
+                Games
+              </div>
+              <div class="app-tile">
+                <svg class="ico lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-8 8"/></svg>
+                Photos
+              </div>
+              <div class="app-tile">
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2z"/><path d="M22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>
+                Reader
+              </div>
+              <div class="app-tile">
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                Files
+              </div>
+            </div>
+
+            <div class="settings-bar">
+              <svg class="ico md" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              Settings
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Open</span>
+              <span class="hint"><span class="kcap">SEL</span> Player</span>
+              <span class="hint"><span class="kcap">MENU</span> Quick</span>
+              <span class="hint"><span class="kcap">L3</span> Search</span>
+            </div>
+            <span class="hint-meta" id="themeHintLabel">Light Lime</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 2. MUSIC PLAYER -->
+    <div class="screen-slot" data-jump="music">
+      <div class="slot-label">2. Music Player <span>§7 Hi-Fi Playback + EQ + Visualizer</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-music">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Music</div>
+            <div class="tb-right">
+              <span>FLAC 24-bit</span>
+              <span>18:42</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="music-stage">
+              <div class="art-hero-row">
+                <div class="eq-dots">
+                  <div class="eq-col"><span class="eq-dot dim"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                  <div class="eq-col"><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                  <div class="eq-col"><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                  <div class="eq-col"><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                </div>
+                <div class="art-hero">
+                  <div class="cover-band" style="height:36px"></div>
+                  <div class="cover-band-2" style="height:18px"></div>
+                </div>
+                <div class="eq-dots">
+                  <div class="eq-col"><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                  <div class="eq-col"><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                  <div class="eq-col"><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                  <div class="eq-col"><span class="eq-dot dim"></span><span class="eq-dot"></span><span class="eq-dot"></span></div>
+                </div>
+              </div>
+
+              <div class="music-meta">
+                <h2>Midnight City</h2>
+                <p>M83 &middot; Hurry Up, We're Dreaming</p>
+              </div>
+
+              <div class="music-scrub">
+                <div class="bar-track light"><div class="bar-fill" style="width:55%"><span class="bar-thumb light-ring"></span></div></div>
+                <div class="music-times"><span>02:14</span><span>04:03</span></div>
+              </div>
+
+              <div class="transport-row">
+                <svg class="ico md" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8z" fill="currentColor"/><path d="M5 19V5"/></svg>
+                <div class="btn-play-lime">
+                  <svg class="ico lg" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>
+                </div>
+                <svg class="ico lg" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8z" fill="currentColor"/><path d="M19 5v14"/></svg>
+                <svg class="ico md" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+              </div>
+
+              <div class="action-dock">
+                <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>Equalizer</div>
+                <div class="dock-btn active"><svg class="ico md" viewBox="0 0 24 24"><path d="M4 18v-6M8 18V8M12 18V4M16 18v-8M20 18v-4"/></svg>Visualizer</div>
+                <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><path d="M3 6h14M3 12h14M3 18h8M17 16v5M14.5 18.5h5"/></svg>Playlist</div>
+                <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>More</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Play/Pause</span>
+              <span class="hint"><span class="kcap">L1/R1</span> Track</span>
+              <span class="hint"><span class="kcap">X</span> Full Viz</span>
+              <span class="hint"><span class="kcap">B</span> Back</span>
+            </div>
+            <span class="hint-meta">EQ: Warm &middot; Peaks</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 3. MUSIC FULLSCREEN VISUALIZER -->
+    <div class="screen-slot" data-jump="music-viz">
+      <div class="slot-label">3. Music Fullscreen Viz <span>15 Native SDL2 Visualizers + Auto-Hide HUD</span></div>
+      <div class="slot-stage">
+        <section class="screen fs-screen" id="scr-music-viz">
+          <div class="fs-hud-top">
+            <div style="display:flex;align-items:center;gap:14px">
+              <span style="font-size:22px;font-weight:800;color:var(--accent)">Peaks (4 / 15)</span>
+              <span style="font-size:17px;font-weight:600;color:#9BA0A8">FLAC 24-bit &middot; EQ: Warm</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:16px;font-size:18px;font-weight:700">
+              <span>18:42</span>
+              <span>86%</span>
+              <span class="kcap" style="background:#1B1D22;border-color:#353942;color:#F4F3EF">B / X Exit</span>
+            </div>
+          </div>
+
+          <div class="fs-stage">
+            <div class="viz-canvas">
+              <div class="viz-bar" style="height:110px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:190px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:245px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:165px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:275px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:220px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:145px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:260px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:290px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:200px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:150px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:230px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:175px"><div class="viz-peak"></div></div>
+              <div class="viz-bar" style="height:120px"><div class="viz-peak"></div></div>
+            </div>
+          </div>
+
+          <div class="fs-hud-bot">
+            <div style="display:flex;align-items:baseline;justify-content:space-between">
+              <div style="font-size:24px;font-weight:800">Midnight City <span style="font-size:18px;font-weight:600;color:#9BA0A8">&mdash; M83</span></div>
+              <div style="font-size:17px;font-weight:700;color:#9BA0A8">02:14 / 04:03</div>
+            </div>
+            <div class="bar-track" style="background:#2A2E35"><div class="bar-fill" style="width:55%"><span class="bar-thumb" style="border-color:#0E0F11"></span></div></div>
+            <div class="hints">
+              <span class="hint" style="color:#B8BBC2"><span class="kcap primary">A</span> Pause</span>
+              <span class="hint" style="color:#B8BBC2"><span class="kcap" style="background:#1B1D22;border-color:#353942;color:#F4F3EF">&larr;/&rarr;</span> Style (15)</span>
+              <span class="hint" style="color:#B8BBC2"><span class="kcap" style="background:#1B1D22;border-color:#353942;color:#F4F3EF">L1/R1</span> Track</span>
+              <span class="hint" style="color:#B8BBC2"><span class="kcap" style="background:#1B1D22;border-color:#353942;color:#F4F3EF">B/X</span> Exit</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 4. VIDEO LIBRARY -->
+    <div class="screen-slot" data-jump="video">
+      <div class="slot-label">4. Video Library <span>§8.1 3×2 Poster Grid + Resume Bars</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-video">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Video</div>
+            <div class="tb-right">
+              <span>18:42</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="pills">
+              <span class="pill active">All</span>
+              <span class="pill">Movies</span>
+              <span class="pill">Series</span>
+              <span class="pill">Continue</span>
+              <span class="pill">Folders</span>
+              <span class="pill-count">6 videos</span>
+            </div>
+            <div class="poster-grid">
+              <div class="poster-card focused">
+                <div class="poster-art" style="background:#8A5324">
+                  <span class="poster-badge">2:46:13</span>
+                  <div class="poster-resume-bar"><div class="poster-resume-fill" style="width:51%"></div></div>
+                </div>
+                <div class="poster-title">DUNE Part Two</div>
+                <div class="poster-sub">Resume 1:24:16</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#3A4A5E"><span class="poster-badge">2:49:04</span></div>
+                <div class="poster-title">Interstellar</div>
+                <div class="poster-sub">Movies &middot; MKV</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#9C4234"><span class="poster-badge">2:04:32</span></div>
+                <div class="poster-title">Spirited Away</div>
+                <div class="poster-sub">Dual Audio</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#3B4C96"><span class="poster-badge">1:46:36</span></div>
+                <div class="poster-title">Your Name.</div>
+                <div class="poster-sub">ASS Subtitles</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#416B7A"><span class="poster-badge">2:01:25</span></div>
+                <div class="poster-title">Suzume</div>
+                <div class="poster-sub">Movies &middot; MKV</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#5C1F1F"><span class="poster-badge">2:56:11</span></div>
+                <div class="poster-title">The Batman</div>
+                <div class="poster-sub">Movies &middot; MP4</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Watch</span>
+              <span class="hint"><span class="kcap">L1/R1</span> Filter</span>
+              <span class="hint"><span class="kcap">B</span> Home</span>
+            </div>
+            <span class="hint-meta">SD1 / videos</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 5. VIDEO PLAYER CONTROLS (EXPLICIT FULLSCREEN BUTTON + 5-BTN DOCK) -->
+    <div class="screen-slot" data-jump="video-player">
+      <div class="slot-label">5. Video Controls <span>§3.2 Embedded Preview + Explicit Fullscreen Button</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-video-player">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; DUNE Part Two</div>
+            <div class="tb-right">
+              <span class="kcap primary">CC</span>
+              <span>18:42</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="video-stage">
+              <div class="video-pill-top">Ch 4 / 12 &middot; Arrakis Desert</div>
+              <div class="video-fs-btn">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                Fullscreen
+                <span class="kcap" style="height:26px;min-width:26px;padding:0 6px;font-size:14px;background:#2A2E35;border-color:#4A4D55;color:#F4F3EF">X</span>
+              </div>
+              <div class="video-caption">&ldquo;Long live the fighters.&rdquo;</div>
+            </div>
+
+            <div style="margin-bottom:14px">
+              <div class="bar-track light"><div class="bar-fill" style="width:51%"><span class="bar-thumb light-ring"></span></div></div>
+              <div class="music-times"><span>1:24:16 / 2:46:13</span><span>-1:21:57 left</span></div>
+            </div>
+
+            <div class="transport-row" style="gap:24px;margin-bottom:14px">
+              <span class="kcap" style="height:48px;padding:0 14px">-10s</span>
+              <svg class="ico md" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8z" fill="currentColor"/><path d="M5 19V5"/></svg>
+              <div class="btn-play-silver">
+                <svg class="ico lg" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></svg>
+              </div>
+              <svg class="ico md" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8z" fill="currentColor"/><path d="M19 5v14"/></svg>
+              <span class="kcap" style="height:48px;padding:0 14px">+10s</span>
+              <div class="btn-fs-transport">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                Fullscreen
+              </div>
+            </div>
+
+            <div class="action-dock five">
+              <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Chapters</div>
+              <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>Audio: EN</div>
+              <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>Subs: EN</div>
+              <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 9h2v2M16 15h-2v-2"/></svg>Aspect: Fit</div>
+              <div class="dock-btn"><svg class="ico md" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>More</div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Select</span>
+              <span class="hint"><span class="kcap">X</span> Fullscreen</span>
+              <span class="hint"><span class="kcap">L2/R2</span> Chapter</span>
+              <span class="hint"><span class="kcap">B</span> Library</span>
+            </div>
+            <span class="hint-meta">libmpv SW</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 6. FULLSCREEN VIDEO PLAYBACK (1024x768 EDGE-TO-EDGE + AUTO-HIDE HUD) -->
+    <div class="screen-slot" data-jump="video-fs">
+      <div class="slot-label">6. Video Fullscreen <span>§3.3 1024×768 Cinema + Auto-Hide HUD</span></div>
+      <div class="slot-stage">
+        <section class="screen fs-screen" id="scr-video-fs" style="background:#241C14">
+          <div class="fs-hud-top">
+            <div style="display:flex;align-items:center;gap:14px">
+              <span style="font-size:22px;font-weight:800">DUNE Part Two</span>
+              <span style="font-size:16px;font-weight:600;color:#B3A396">Ch 4 / 12 &middot; Arrakis Desert</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:16px;font-size:18px;font-weight:700">
+              <span>18:42</span>
+              <span>86%</span>
+              <span class="kcap" style="background:#1B1D22;border-color:#353942;color:#F4F3EF">B / X Controls</span>
+            </div>
+          </div>
+
+          <div class="fs-stage">
+            <div style="font-size:18px;font-weight:600;color:rgba(255,255,255,0.45);letter-spacing:0.12em">1024 &times; 768 FULLSCREEN VIDEO CANVAS (HUD AUTO-HIDES AFTER 3.0s)</div>
+            <div class="video-caption" style="bottom:20px;font-size:24px;padding:10px 24px">&ldquo;Long live the fighters.&rdquo;</div>
+          </div>
+
+          <div class="fs-hud-bot">
+            <div style="display:flex;align-items:center;gap:16px;font-size:18px;font-weight:700">
+              <span>1:24:16</span>
+              <div class="bar-track" style="background:#2A2E35"><div class="bar-fill" style="width:51%"><span class="bar-thumb" style="border-color:#0E0F11"></span></div></div>
+              <span style="color:#9BA0A8">-1:21:57</span>
+            </div>
+            <div class="fs-quick-row">
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="fs-chip">-10s</span>
+                <span class="fs-chip focused">&#10074;&#10074; Pause</span>
+                <span class="fs-chip">+10s</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="fs-chip">Subs: EN</span>
+                <span class="fs-chip">Audio: EN</span>
+                <span class="fs-chip">Aspect: Fit</span>
+                <span class="fs-chip" style="border-color:var(--accent);color:var(--accent)">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+                  Exit Full
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 5. GAMES -->
+    <div class="screen-slot" data-jump="games">
+      <div class="slot-label">5. Games <span>§6 3×2 Box Art Grid</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-games">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Games</div>
+            <div class="tb-right">
+              <span>18:42</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="pills">
+              <span class="pill active">All</span>
+              <span class="pill">Favorites</span>
+              <span class="pill">Console</span>
+              <span class="pill">Recent</span>
+              <span class="pill-count">6 games</span>
+            </div>
+            <div class="poster-grid">
+              <div class="poster-card focused">
+                <div class="poster-art" style="background:#1F7A43"><span class="poster-badge">2:10:28</span></div>
+                <div class="poster-title">Pok&eacute;mon Emerald</div>
+                <div class="poster-sub">GBA &middot; mGBA</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#38499E"><span class="poster-badge">2:50:32</span></div>
+                <div class="poster-title">Final Fantasy VI</div>
+                <div class="poster-sub">SNES &middot; SNES9x</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#A6631B"><span class="poster-badge">1:45:10</span></div>
+                <div class="poster-title">Chrono Trigger</div>
+                <div class="poster-sub">SNES &middot; Favorite</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#9C2B2B"><span class="poster-badge">0:37:15</span></div>
+                <div class="poster-title">Metal Slug X</div>
+                <div class="poster-sub">Neo Geo</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#37326B"><span class="poster-badge">2:56:11</span></div>
+                <div class="poster-title">Castlevania SotN</div>
+                <div class="poster-sub">PS1 &middot; CHD</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#1E5F9E"><span class="poster-badge">1:12:40</span></div>
+                <div class="poster-title">Mega Man X</div>
+                <div class="poster-sub">SNES &middot; 60 FPS</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Launch</span>
+              <span class="hint"><span class="kcap">L1/R1</span> Filter</span>
+              <span class="hint"><span class="kcap">X</span> Options</span>
+              <span class="hint"><span class="kcap">B</span> Home</span>
+            </div>
+            <span class="hint-meta">Music Allowed</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 6. PHOTOS -->
+    <div class="screen-slot" data-jump="photos">
+      <div class="slot-label">6. Photos <span>§10 Gallery + Slideshow</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-photos">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Photos</div>
+            <div class="tb-right">
+              <span>18:42</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="pills">
+              <span class="pill active">All</span>
+              <span class="pill">Albums</span>
+              <span class="pill">Shots</span>
+              <span class="pill">Favorites</span>
+              <span class="pill-count">148 photos</span>
+            </div>
+            <div class="poster-grid">
+              <div class="poster-card focused">
+                <div class="poster-art" style="background:#B84A6A"><span class="poster-badge">JPG</span></div>
+                <div class="poster-title">Shibuya Dusk</div>
+                <div class="poster-sub">Dec 2026</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#1F7D5C"><span class="poster-badge">PNG</span></div>
+                <div class="poster-title">Kyoto Bamboo</div>
+                <div class="poster-sub">Nov 2026</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#2A72A6"><span class="poster-badge">SHOT</span></div>
+                <div class="poster-title">Emerald Elite 4</div>
+                <div class="poster-sub">Screenshot</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#B57A24"><span class="poster-badge">JPG</span></div>
+                <div class="poster-title">Coffee Desk</div>
+                <div class="poster-sub">Oct 2026</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#5C3D99"><span class="poster-badge">JPG</span></div>
+                <div class="poster-title">Neon Arcade</div>
+                <div class="poster-sub">Oct 2026</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#4B5B6E"><span class="poster-badge">JPG</span></div>
+                <div class="poster-title">Mt Fuji Train</div>
+                <div class="poster-sub">Sep 2026</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> View</span>
+              <span class="hint"><span class="kcap">X</span> Slideshow</span>
+              <span class="hint"><span class="kcap">B</span> Home</span>
+            </div>
+            <span class="hint-meta">SD1 / photos</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 7. READER -->
+    <div class="screen-slot" data-jump="reader">
+      <div class="slot-label">7. Reader <span>§9 Books, PDF &amp; Manga</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-reader">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Reader</div>
+            <div class="tb-right">
+              <span>18:42</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="pills">
+              <span class="pill active">Reading</span>
+              <span class="pill">Books</span>
+              <span class="pill">Manga</span>
+              <span class="pill">PDF</span>
+              <span class="pill-count">12 titles</span>
+            </div>
+            <div class="poster-grid">
+              <div class="poster-card focused">
+                <div class="poster-art" style="background:#9A5B1F"><span class="poster-badge">64%</span></div>
+                <div class="poster-title">Dune</div>
+                <div class="poster-sub">Frank Herbert &middot; EPUB</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#992626"><span class="poster-badge">42%</span></div>
+                <div class="poster-title">Akira Vol. 1</div>
+                <div class="poster-sub">Manga (RTL) &middot; CBZ</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#176B63"><span class="poster-badge">18%</span></div>
+                <div class="poster-title">Neuromancer</div>
+                <div class="poster-sub">EPUB</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#3B378C"><span class="poster-badge">81%</span></div>
+                <div class="poster-title">Everyday Things</div>
+                <div class="poster-sub">Don Norman &middot; PDF</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#2B3440"><span class="poster-badge">12%</span></div>
+                <div class="poster-title">Berserk Vol. 1</div>
+                <div class="poster-sub">Manga (RTL) &middot; CBZ</div>
+              </div>
+              <div class="poster-card">
+                <div class="poster-art" style="background:#4E731D"><span class="poster-badge">5%</span></div>
+                <div class="poster-title">Sapiens</div>
+                <div class="poster-sub">EPUB</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Read</span>
+              <span class="hint"><span class="kcap">L1/R1</span> Shelf</span>
+              <span class="hint"><span class="kcap">B</span> Home</span>
+            </div>
+            <span class="hint-meta">Warm Paper</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 8. FILES (5 generous 72px rows) -->
+    <div class="screen-slot" data-jump="files">
+      <div class="slot-label">8. Files &amp; Web <span>§12 Explorer + §15 LAN Companion</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-files">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Files <span style="color:var(--muted);font-weight:600">/ SD1</span></div>
+            <div class="tb-right">
+              <span style="color:var(--warn)">192.168.1.42:8080</span>
+              <span>18:42</span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="pills">
+              <span class="pill active">SD1</span>
+              <span class="pill">SD2</span>
+              <span class="pill">SMB / FTP</span>
+              <span class="pill">Web UI</span>
+              <span class="pill-count">41.2 GB free</span>
+            </div>
+            <div class="list-stack">
+              <div class="list-row focused">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+                <div class="row-main"><div class="row-title">musics</div><div class="row-sub">Folder &middot; 124 audio files</div></div>
+                <div class="row-val muted">&rsaquo;</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+                <div class="row-main"><div class="row-title">videos</div><div class="row-sub">Folder &middot; 6 videos</div></div>
+                <div class="row-val muted">&rsaquo;</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+                <div class="row-main"><div class="row-title">roms</div><div class="row-sub">Folder &middot; GBA, SNES, PS1</div></div>
+                <div class="row-val muted">&rsaquo;</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+                <div class="row-main"><div class="row-title">01 - Midnight City.flac</div><div class="row-sub">FLAC Audio &middot; 24-bit</div></div>
+                <div class="row-val muted">44.8 MB</div>
+              </div>
+              <div class="list-row" style="background:var(--warn-bg);border-color:var(--warn)">
+                <div class="row-ico-box" style="background:var(--warn);border-color:var(--warn);color:#0E0B08"><svg class="ico" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 20h16"/></svg></div>
+                <div class="row-main"><div class="row-title">Web Companion &middot; PIN 482-916</div><div class="row-sub">LAN upload &amp; manage &middot; 60s QR token</div></div>
+                <div class="row-val" style="color:var(--ink)">QR &rsaquo;</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Open</span>
+              <span class="hint"><span class="kcap">Y</span> Select</span>
+              <span class="hint"><span class="kcap">X</span> Ops</span>
+              <span class="hint"><span class="kcap">B</span> Up</span>
+            </div>
+            <span class="hint-meta">exFAT</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 9. UNIVERSAL SEARCH -->
+    <div class="screen-slot" data-jump="search">
+      <div class="slot-label">9. Search <span>§13 Cross-Library Instant Search</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-search">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Search</div>
+            <div class="tb-right"><span>18:42</span></div>
+          </div>
+          <div class="content">
+            <div class="list-row" style="margin-bottom:12px;border:3px solid var(--focus-border)">
+              <svg class="ico md" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <div class="row-main"><div class="row-title" style="font-size:24px">dune<span style="color:var(--accent)">|</span></div></div>
+              <div class="row-val muted">4 results</div>
+            </div>
+            <div class="osk-bar">
+              <div class="osk-keys">
+                <span class="osk-key">Q</span><span class="osk-key">W</span><span class="osk-key focused">E</span><span class="osk-key">R</span><span class="osk-key">T</span><span class="osk-key">Y</span><span class="osk-key">U</span><span class="osk-key">I</span><span class="osk-key">O</span><span class="osk-key">P</span>
+              </div>
+              <span class="hint-meta">Y: Full OSK &middot; START: Go</span>
+            </div>
+            <div class="pills" style="margin-bottom:12px">
+              <span class="pill active">All (4)</span>
+              <span class="pill">Videos (1)</span>
+              <span class="pill">Books (2)</span>
+              <span class="pill">Music (1)</span>
+            </div>
+            <div class="list-stack">
+              <div class="list-row focused">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/></svg></div>
+                <div class="row-main"><div class="row-title">DUNE Part Two</div><div class="row-sub">Video &middot; 2:46:13</div></div>
+                <div class="row-val">Resume &rsaquo;</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12H2zM22 5h-7a3 3 0 0 0-3 3v12h10z"/></svg></div>
+                <div class="row-main"><div class="row-title">Dune (1965)</div><div class="row-sub">Book &middot; 64% read</div></div>
+                <div class="row-val muted">Read &rsaquo;</div>
+              </div>
+              <div class="list-row">
+                <div class="row-ico-box"><svg class="ico" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+                <div class="row-main"><div class="row-title">Paul's Dream &mdash; Hans Zimmer</div><div class="row-sub">Music &middot; 07:03</div></div>
+                <div class="row-val muted">Play &rsaquo;</div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Open</span>
+              <span class="hint"><span class="kcap">Y</span> Edit Query</span>
+              <span class="hint"><span class="kcap">B</span> Back</span>
+            </div>
+            <span class="hint-meta">Offline Index</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 10. SETTINGS (Clean 5-row right pane, 64px left rail) -->
+    <div class="screen-slot" data-jump="settings">
+      <div class="slot-label">10. Settings <span>§5 Power, Audio-Only &amp; OTA</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-settings">
+          <div class="topbar">
+            <div class="tb-title">&lsaquo; Settings</div>
+            <div class="tb-right"><span>v1.1</span><span>18:42</span></div>
+          </div>
+          <div class="content">
+            <div class="split-2">
+              <div class="rail">
+                <div class="rail-item">Network</div>
+                <div class="rail-item">Display</div>
+                <div class="rail-item">Audio</div>
+                <div class="rail-item active">Power &amp; Sleep</div>
+                <div class="rail-item">Controls</div>
+                <div class="rail-item">Storage</div>
+                <div class="rail-item">Updates</div>
+              </div>
+              <div class="list-stack">
+                <div class="list-row focused">
+                  <div class="row-main"><div class="row-title">Power Short Press</div><div class="row-sub">Panel off while audio keeps playing</div></div>
+                  <div class="row-val">Audio-Only</div>
+                </div>
+                <div class="list-row">
+                  <div class="row-main"><div class="row-title">Pocket Protection</div><div class="row-sub">Block stray keys when locked</div></div>
+                  <span class="toggle-pill on"><span class="toggle-knob"></span></span>
+                </div>
+                <div class="list-row">
+                  <div class="row-main"><div class="row-title">Sleep Timer</div><div class="row-sub">Fade out audio, then suspend</div></div>
+                  <div class="row-val">30 min</div>
+                </div>
+                <div class="list-row">
+                  <div class="row-main"><div class="row-title">Auto Suspend</div><div class="row-sub">Skipped during active audio</div></div>
+                  <div class="row-val">10 min</div>
+                </div>
+                <div class="list-row">
+                  <div class="row-main"><div class="row-title">Boot Slot (A/B)</div><div class="row-sub">Atomic OTA rollback ready</div></div>
+                  <div class="row-val muted">Slot A &rsaquo;</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Change</span>
+              <span class="hint"><span class="kcap">L1/R1</span> Category</span>
+              <span class="hint"><span class="kcap">B</span> Back</span>
+            </div>
+            <span class="hint-meta">Brick Pro</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 11. CONTROL CENTER -->
+    <div class="screen-slot" data-jump="overlay">
+      <div class="slot-label">11. Control Center <span>§4.4 Quick Controls + Power</span></div>
+      <div class="slot-stage">
+        <section class="screen" id="scr-overlay">
+          <div class="topbar">
+            <div class="tb-title">Control Center</div>
+            <div class="tb-right">
+              <span>86%</span>
+              <span class="batt"><span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="hero-now" style="height:108px;padding:14px 20px;margin-bottom:18px">
+              <div class="cover-box" style="width:76px;height:76px;padding:6px"><div class="cover-band" style="height:14px"></div><div class="cover-band-2" style="height:8px"></div></div>
+              <div class="hero-meta">
+                <div class="hero-kicker">&#9654; Handheld &middot; Sleep 24m</div>
+                <div class="hero-title" style="font-size:22px">Midnight City &mdash; M83</div>
+              </div>
+              <div style="display:flex;gap:12px;align-items:center">
+                <span class="kcap" style="background:var(--hero-track);border-color:var(--lock-border);color:var(--hero-ink)">&lsaquo;&lsaquo;</span>
+                <span class="kcap primary" style="width:48px;height:48px;border-radius:24px">&#10074;&#10074;</span>
+                <span class="kcap" style="background:var(--hero-track);border-color:var(--lock-border);color:var(--hero-ink)">&rsaquo;&rsaquo;</span>
+              </div>
+            </div>
+
+            <div class="cc-grid">
+              <div class="cc-tile on"><strong>Wi-Fi</strong><span>Home-5G</span></div>
+              <div class="cc-tile on"><strong>Bluetooth</strong><span>XM5</span></div>
+              <div class="cc-tile"><strong>Display Off</strong><span>Audio-Only</span></div>
+              <div class="cc-tile warn"><strong>Lock</strong><span>Pocket On</span></div>
+            </div>
+
+            <div class="list-stack">
+              <div class="list-row focused">
+                <div class="row-main"><div class="row-title">Volume</div></div>
+                <div class="bar-track light" style="width:460px;flex:none"><div class="bar-fill" style="width:72%"><span class="bar-thumb light-ring"></span></div></div>
+                <div class="row-val" style="width:64px;text-align:right">72%</div>
+              </div>
+              <div class="list-row">
+                <div class="row-main"><div class="row-title">Brightness</div></div>
+                <div class="bar-track light" style="width:460px;flex:none"><div class="bar-fill" style="width:80%"><span class="bar-thumb light-ring"></span></div></div>
+                <div class="row-val" style="width:64px;text-align:right">80%</div>
+              </div>
+              <div class="list-row">
+                <div class="row-main"><div class="row-title">Power</div></div>
+                <div style="display:flex;gap:12px">
+                  <span class="pill active">Suspend</span>
+                  <span class="pill">Restart</span>
+                  <span class="pill" style="background:var(--warn-bg);color:var(--warn-fg);border:1.5px solid var(--warn)">Shutdown</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint"><span class="kcap primary">A</span> Select</span>
+              <span class="hint"><span class="kcap">&larr;/&rarr;</span> Adjust</span>
+              <span class="hint"><span class="kcap">B / MENU</span> Close</span>
+            </div>
+            <span class="hint-meta">Balanced</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 12. LOCK SCREEN -->
+    <div class="screen-slot" data-jump="lock">
+      <div class="slot-label">12. Lock Screen <span>§4.6 Pocket Protection</span></div>
+      <div class="slot-stage">
+        <section class="screen lock-screen" id="scr-lock">
+          <div class="topbar">
+            <div class="tb-title" style="color:var(--accent)">
+              <svg width="28" height="18" viewBox="0 0 36 22" fill="none"><path d="M3 16L9 5L15 16L21 5L27 16L33 6" stroke="var(--accent)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              POCKET OS &middot; LOCKED
+            </div>
+            <div class="tb-right">
+              <span style="color:var(--hero-muted)">Sleep 24m</span>
+              <span class="batt">86% <span class="batt-box"><span class="batt-fill"></span></span></span>
+            </div>
+          </div>
+          <div class="lock-center">
+            <div class="lock-clock">18:42</div>
+            <div class="lock-date">Saturday, December 5</div>
+            <div class="lock-card">
+              <div class="cover-box" style="width:96px;height:96px"><div class="cover-band" style="height:18px"></div><div class="cover-band-2"></div></div>
+              <div class="hero-meta">
+                <div class="hero-kicker">&#9654; Audio-Only &middot; WH-1000XM5</div>
+                <div class="hero-title" style="font-size:24px">Midnight City &mdash; M83</div>
+                <div class="scrub-row" style="margin-top:10px">
+                  <span>02:14</span>
+                  <div class="bar-track"><div class="bar-fill" style="width:55%"></div></div>
+                  <span>04:03</span>
+                </div>
+              </div>
+            </div>
+            <div class="lock-guard">
+              Hold L1 + R1 (1.0s) to Unlock
+              <span class="unlock-bar"><span class="unlock-fill"></span></span>
+            </div>
+          </div>
+          <div class="hintbar">
+            <div class="hints">
+              <span class="hint" style="color:var(--hero-muted)"><span class="kcap" style="background:var(--lock-card);border-color:var(--lock-border);color:#F4F3EF">Vol</span> Volume</span>
+              <span class="hint" style="color:var(--hero-muted)"><span class="kcap" style="background:var(--lock-card);border-color:var(--lock-border);color:#F4F3EF">L1+R1</span> Unlock</span>
+              <span class="hint" style="color:var(--hero-muted)"><span class="kcap" style="background:var(--lock-card);border-color:var(--lock-border);color:#F4F3EF">Power</span> Screen Off</span>
+            </div>
+            <span class="hint-meta" style="color:var(--hero-muted)">Library Hidden</span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+  </div>
+  <div class="bezel-label">TRIMUI BRICK PRO &middot; 3.95" 1024&times;768</div>
+</div>
+
+<script>
+  const nav = document.getElementById('nav');
+  const buttons = [...nav.querySelectorAll('button[data-screen]')];
+  const themeButtons = [...document.querySelectorAll('#themeGroup button[data-theme]')];
+  const themeHintLabel = document.getElementById('themeHintLabel');
+  const screens = [...document.querySelectorAll('.screen')];
+  const boardBtn = document.getElementById('boardToggle');
+  const physBtn = document.getElementById('physToggle');
+  const slots = [...document.querySelectorAll('.screen-slot')];
+
+  function selectTheme(name) {
+    document.body.classList.remove('theme-light-lime', 'theme-dark-lime', 'theme-dark-orange');
+    document.body.classList.add('theme-' + name);
+    themeButtons.forEach(b => {
+      const on = b.dataset.theme === name;
+      b.classList.toggle('active', on);
+      if (on && themeHintLabel) themeHintLabel.textContent = b.dataset.label;
+    });
+  }
+
+  themeButtons.forEach(b => b.addEventListener('click', () => selectTheme(b.dataset.theme)));
+
+  function applyScale() {
+    if (document.body.classList.contains('board-mode')) {
+      slots.forEach(slot => {
+        const st = slot.querySelector('.slot-stage');
+        const sc = slot.querySelector('.screen');
+        sc.style.transform = `scale(${st.clientWidth / 1024})`;
+      });
+    } else if (document.body.classList.contains('phys-mode')) {
+      const active = document.querySelector('.screen.active');
+      if (active) {
+        const st = active.closest('.slot-stage');
+        active.style.transform = `scale(${st.clientWidth / 1024})`;
+      }
+    } else {
+      screens.forEach(s => { s.style.transform = ''; });
+    }
+  }
+
+  function selectScreen(id) {
+    document.body.classList.remove('board-mode');
+    boardBtn.classList.remove('active');
+    buttons.forEach(b => b.classList.toggle('active', b.dataset.screen === id));
+    screens.forEach(s => s.classList.toggle('active', s.id === 'scr-' + id));
+    applyScale();
+  }
+
+  buttons.forEach(b => b.addEventListener('click', () => selectScreen(b.dataset.screen)));
+  slots.forEach(slot => slot.addEventListener('click', () => {
+    if (document.body.classList.contains('board-mode')) selectScreen(slot.dataset.jump);
+  }));
+  physBtn.addEventListener('click', () => {
+    document.body.classList.remove('board-mode');
+    boardBtn.classList.remove('active');
+    const on = document.body.classList.toggle('phys-mode');
+    physBtn.classList.toggle('active', on);
+    applyScale();
+  });
+  boardBtn.addEventListener('click', () => {
+    document.body.classList.remove('phys-mode');
+    physBtn.classList.remove('active');
+    const on = document.body.classList.toggle('board-mode');
+    boardBtn.classList.toggle('active', on);
+    applyScale();
+  });
+  window.addEventListener('resize', applyScale);
+  window.addEventListener('keydown', e => {
+    if (e.key === 't' || e.key === 'T') {
+      const tIdx = themeButtons.findIndex(b => b.classList.contains('active'));
+      selectTheme(themeButtons[(tIdx + 1) % themeButtons.length].dataset.theme);
+      return;
+    }
+    if (document.body.classList.contains('board-mode')) return;
+    const idx = buttons.findIndex(b => b.classList.contains('active'));
+    if (e.key === 'ArrowRight') selectScreen(buttons[(idx + 1) % buttons.length].dataset.screen);
+    if (e.key === 'ArrowLeft')  selectScreen(buttons[(idx + buttons.length - 1) % buttons.length].dataset.screen);
+  });
+</script>
+</body>
+</html>

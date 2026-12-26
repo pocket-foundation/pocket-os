@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_SNES9X
+	bool "libretro-snes9x"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: SNES / Super Famicom (Snes9x).
+	  Installs /usr/lib/libretro/snes9x_libretro.so for the PocketOS
+	  in-process libretro host. Systems: snes, sfc. NOTE: non-commercial licence (personal use only).
+
+	  https://github.com/libretro/snes9x
+
+comment "libretro-snes9x needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

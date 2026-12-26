@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "pocket-webd"
+version = "0.1.0"
+edition = "2021"
+# Buildroot 2024.02.9 ships host-rust(-bin) 1.74.1: keep the crate and Cargo.lock buildable with it.
+rust-version = "1.74"
+license = "AGPL-3.0-only"
+description = "PocketOS LAN Web Companion daemon"
+publish = false
+
+[dependencies]
+axum = { version = "0.7", default-features = false, features = ["tokio", "http1", "json", "query"] }
+http-body-util = "0.1"
+libc = "0.2"
+qrcodegen = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "fs", "io-util", "sync", "signal", "macros", "process"] }
+tokio-util = { version = "0.7", default-features = false, features = ["io"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

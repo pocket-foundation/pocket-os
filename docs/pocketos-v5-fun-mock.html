@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PocketOS V5 · Console UI, a bit more fun · mock</title>
+<style>
+/* ==========================================================================
+   PocketOS V5 "Console UI, a bit more fun": a PROPOSAL (not built), an alternative
+   to docs/pocketos-v4-large-mock.html ("Roomy"), which stays the reference.
+   Same screens, menus, sizes, controller grammar and themes as V4; adds springy
+   focus, per-app colour families (pale tints), flat 1-bit patterns, stickers, a
+   greeting, a playful top band and illustrated empty states. The V5 layer is the
+   last block of this stylesheet; section 00 of the page lists every change.
+   Base V4 notes follow.
+   PocketOS V4 "Console UI" (was "Roomy"): large type, large targets, complete menus
+   (common options first, the rest further down the same list), cheap motion.
+   30 screens, 1024x768, flat SDL2-mappable primitives only (no blur, no
+   shadow, no gradient). One of two interfaces: the shipping V3 "Keybed" look
+   is "Modern UI"; first boot asks which one, Console UI is the default.
+
+   COLOUR RULE: this stylesheet contains no colour literal. Every colour is a
+   theme token (var(--token)) resolved from the THEMES table in the script
+   block below; icons use currentColor. Add a theme = add one THEMES entry.
+
+   URL params: ?s=<screen-id> (single device) &sh=<sheet, e.g. more> &t=<theme> &k=1|1.15|1.3
+               &z=<zoom> &d=1 (handheld shell) &m=0|1|2 (motion on / reduced / off) &c=HH:MM (V5 clock)
+   Fonts: Inter + Literata are read from the repo (frontend/assets/fonts),
+   with system fallbacks. No network.
+   ========================================================================== */
+@font-face{font-family:"Inter";src:url("../frontend/assets/fonts/Inter-Regular.ttf") format("truetype");font-weight:100 900}
+@font-face{font-family:"Literata";src:url("../frontend/assets/fonts/Literata-Regular.ttf") format("truetype");font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html{--ui:"Inter","Noto Sans","Helvetica Neue","Segoe UI","DejaVu Sans",Arial,sans-serif;--serif:"Literata","Noto Serif",Georgia,serif;
+  --mono:"JetBrains Mono","Noto Sans Mono","DejaVu Sans Mono",monospace;background:var(--bg,Canvas);color:CanvasText}
+body{background:var(--bg);color:var(--text);font:16px/1.55 var(--ui);padding:0 0 90px}
+
+/* ------------------------------ doc chrome ------------------------------ */
+.doc{max-width:1080px;margin:0 auto;padding:40px 28px 4px}
+.doc h1{font:650 50px/1.05 var(--ui);letter-spacing:-2px}
+.doc h1 small{display:block;font:700 14px var(--ui);letter-spacing:2px;color:var(--accent_ink);margin-bottom:10px;text-transform:uppercase}
+.doc .lead{font-size:20px;line-height:1.45;max-width:860px;margin-top:14px}
+.doc h2{font:750 22px var(--ui);margin:38px 0 12px;display:flex;gap:12px;align-items:baseline}
+.doc h2 i{font:700 14px var(--mono);font-style:normal;color:var(--muted)}
+.doc p,.doc li{max-width:900px}
+.doc p+p{margin-top:8px}
+.doc ul,.doc ol{padding-left:22px}.doc li{margin:5px 0}
+.doc code,.doc pre{font:13px/1.5 var(--mono);background:var(--surface);border-radius:6px}
+.doc code{padding:1px 6px}
+.doc pre{padding:14px 16px;overflow:auto;margin:10px 0;border-radius:12px}
+.doc table{border-collapse:separate;border-spacing:0 3px;margin:8px 0;font-size:14.5px;width:100%}
+.doc th,.doc td{padding:7px 11px;text-align:left;vertical-align:top;background:var(--surface)}
+.doc th{background:var(--surface_2);font:700 13px var(--ui)}
+.doc td:first-child,.doc th:first-child{border-radius:8px 0 0 8px}.doc td:last-child,.doc th:last-child{border-radius:0 8px 8px 0}
+.doc td.n{font-family:var(--mono);white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+.cards div{background:var(--surface);border-radius:16px;padding:16px 18px}
+.cards b{display:block;font:700 17px/1.25 var(--ui);margin-bottom:4px}
+.cards i{font:700 13px var(--mono);font-style:normal;color:var(--accent_ink);display:block;margin-bottom:6px}
+.sw{display:inline-block;width:16px;height:16px;border-radius:5px;vertical-align:-3px;margin-right:7px;outline:1px solid var(--control)}
+.ok{color:var(--esc_ink);font-weight:700}.no{color:var(--danger_ink);font-weight:700}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.doc kbd{font:700 13px var(--mono);background:var(--surface_2);border-radius:6px;padding:2px 8px;margin-right:4px}
+.bar{position:sticky;top:0;z-index:9;background:var(--surface);padding:9px 18px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.bar b{font:700 12px var(--ui);letter-spacing:1.5px;color:var(--muted);margin:0 2px 0 12px;text-transform:uppercase}
+.bar button,.bar a{font:650 14px var(--ui);color:var(--text);background:var(--surface_2);border:0;border-radius:9px;padding:6px 11px;cursor:pointer;text-decoration:none}
+.bar a{background:var(--track)}
+.bar .sel{background:var(--focus_fill);color:var(--focus_fg)}
+.bar input{width:90px;accent-color:var(--accent)}
+.shot{margin:46px auto 0;width:1024px}
+.shot h3{font:750 22px var(--ui);display:flex;gap:10px;align-items:baseline}
+.shot h3 i{font:700 14px var(--mono);font-style:normal;color:var(--accent_ink)}
+.shot .cap{font-size:15px;color:var(--muted);margin:2px 0 4px;max-width:960px}
+.shot .tier{font-size:15px;margin:0 0 16px;max-width:960px}
+.shot .tier b{background:var(--surface_2);border-radius:6px;padding:1px 7px;margin-right:4px;font-weight:700}
+.frame{width:1024px;height:768px;outline:2px solid var(--track);outline-offset:6px}
+.shot.act .frame{outline:3px solid var(--focus_ring)}
+.ctl{display:none}
+body.device .dev{position:relative;width:1186px;height:1500px;background:var(--surface);border-radius:76px;padding:60px 0 0 59px;outline:3px solid var(--track)}
+body.device .frame{outline:0!important;box-sizing:content-box;border:22px solid var(--display_bg);border-radius:20px;overflow:hidden}
+body.device .ctl{display:block;position:absolute;left:0;top:900px;width:1186px;height:560px}
+.ctl i{position:absolute;display:grid;place-items:center;background:var(--surface_2);color:var(--muted);font:800 34px var(--ui);font-style:normal;border-radius:50%}
+body.solo .shot{display:none}body.solo .shot.act{display:block}
+body.bare{padding:0}body.bare .doc,body.bare .bar,body.bare .shot h3,body.bare .shot .cap,body.bare .shot .tier{display:none}
+body.bare .shot{margin:0}body.bare .frame{outline:0!important}body.bare.device .shot{margin:24px}
+
+/* ============================ device UI (1024x768) ============================
+   FLAT. Hierarchy = tonal fill steps. Strokes (border budget, unchanged from
+   Keybed): focus ring, 2 px `control` edge on overlay panels, video preview frame.
+   --k is the text-size step (1 / 1.15 / 1.3). Type scales; chrome geometry does not. */
+.scr{--k:1;position:relative;width:1024px;height:768px;background:var(--bg);color:var(--text);font:500 calc(28px*var(--k))/1.2 var(--ui);
+  overflow:hidden;display:flex;flex-direction:column;font-feature-settings:"tnum" 1,"ss01" 1,"cv11" 1;cursor:default;user-select:none}
+.scr svg{display:block;flex:none}
+.el{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mu{color:var(--muted)}
+.tD{font:650 calc(52px*var(--k))/1.05 var(--ui);letter-spacing:-1.6px}     /* display */
+.tH{font:650 calc(40px*var(--k))/1.1 var(--ui);letter-spacing:-1.1px}      /* title */
+.tP{font:600 calc(28px*var(--k))/1.2 var(--ui);letter-spacing:-.4px}       /* primary */
+.tS{font:500 calc(24px*var(--k))/1.25 var(--ui);letter-spacing:-.2px}      /* secondary */
+.tM{font:550 calc(20px*var(--k))/1.25 var(--ui)}                           /* meta: the floor */
+
+/* top band 76 / hint bar 72 */
+.top{flex:none;height:76px;background:var(--band);display:flex;align-items:center;padding:0 32px;gap:12px;white-space:nowrap}
+.top .cr{font:500 calc(24px*var(--k))/1 var(--ui);color:var(--muted);display:flex;align-items:center;gap:10px}
+.top h1{font:650 calc(32px*var(--k))/1.2 var(--ui);letter-spacing:-.9px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.top h1 em{font-style:normal;color:var(--accent_ink)}
+.top .r{margin-left:auto;display:flex;align-items:center;gap:14px;font:600 calc(24px*var(--k))/1 var(--ui);padding-left:16px}
+.hint{flex:none;height:72px;background:var(--bg);display:flex;align-items:center;padding:0 32px;gap:20px;white-space:nowrap;overflow:hidden;position:relative;z-index:3}
+.hk{display:flex;align-items:center;gap:10px;font:550 calc(24px*var(--k))/1 var(--ui)}
+.kc{min-width:44px;height:44px;padding:0 10px;border-radius:22px;background:var(--surface_2);color:var(--text);font:750 22px/1 var(--ui);display:grid;place-items:center}
+.kc.A{background:var(--accent);color:var(--accent_fg)}.kc.B{background:var(--esc);color:var(--esc_fg)}
+.kc.w{border-radius:12px;font-size:20px}
+.hint .meta{margin-left:auto;display:flex;align-items:center;gap:8px;font:550 20px/1 var(--ui);color:var(--muted)}
+.body{flex:1;min-height:0;position:relative;padding:18px 32px 6px;display:flex;flex-direction:column;gap:12px}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}.rw{display:flex;gap:14px;min-width:0;min-height:0}
+.g1{flex:1;min-width:0;min-height:0}
+
+/* list + rows: one flat rounded fill per row */
+.list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:10px;position:relative}
+.row{flex:none;height:calc(100px*var(--k));border-radius:22px;background:var(--surface);display:flex;align-items:center;gap:20px;padding:0 26px 0 24px;position:relative}
+.row .ri{width:60px;height:60px;border-radius:16px;background:var(--surface_2);display:grid;place-items:center;flex:none}
+.row .rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.row .rt b{font:600 calc(28px*var(--k))/1.15 var(--ui);letter-spacing:-.4px}
+.row .rt s{text-decoration:none;font:500 calc(22px*var(--k))/1.2 var(--ui);color:var(--muted);display:flex;align-items:center;gap:7px}
+.row .rv{flex:none;max-width:46%;font:600 calc(26px*var(--k))/1 var(--ui);display:flex;align-items:center;gap:8px;color:var(--muted)}
+.row .rv svg.ch{opacity:0}.row.on .rv svg.ch{opacity:1}
+.row.sm{height:calc(84px*var(--k))}
+.row.cp{height:calc(76px*var(--k));border-radius:20px}   /* compact: rows further down a list, under "more options" */
+.grp{flex:none;padding:10px 8px 0;font:650 calc(20px*var(--k))/1.2 var(--ui);color:var(--muted)}   /* group label: words only, no rule */
+.row.dg .ri{background:var(--danger);color:var(--danger_fg)}
+/* focus form 1 (text controls: rows, cells, tiles): inverse fill */
+.row.on,.cell.on{color:var(--focus_fg)!important}
+/* the focus fill is a plate under the row's content, so it can slide between rows (motion: focus move) */
+.row.on::before,.cell.on::before{content:"";position:absolute;left:0;top:0;width:100%;height:100%;border-radius:inherit;background:var(--focus_fill);z-index:1;pointer-events:none}
+.row>*,.cell>*{position:relative;z-index:2}
+.on .mu,.row.on .rt s,.row.on .rv{color:var(--focus_muted)}
+.row.on .rv{color:var(--focus_fg)}
+.row.on .ri,.cell.on .ri{background:var(--focus_fg);color:var(--focus_fill)}
+/* focus form 2 (keys, pictures, sliders): 5 px ring, 4 px gap */
+.key.on,.pic.on,.sl.on,.seg.on{outline:5px solid var(--focus_ring);outline-offset:4px}
+
+.cell{border-radius:24px;background:var(--surface);padding:22px 24px;display:flex;flex-direction:column;justify-content:space-between;position:relative;min-width:0;overflow:hidden}
+.cell .ri{width:64px;height:64px;border-radius:18px;background:var(--surface_2);display:grid;place-items:center}
+.key{flex:none;height:calc(84px*var(--k));border-radius:22px;background:var(--surface);display:flex;align-items:center;justify-content:center;gap:12px;padding:0 30px;font:600 calc(28px*var(--k))/1 var(--ui);letter-spacing:-.3px;white-space:nowrap}
+.key.pri{background:var(--accent);color:var(--accent_fg)}.key.ply{background:var(--play);color:var(--play_fg)}
+.key.dng{background:var(--danger);color:var(--danger_fg)}.key.mod{background:var(--surface_2)}
+.key.sq{width:112px;height:112px;padding:0;border-radius:28px}
+.pic{border-radius:18px;overflow:hidden;flex:none;background:var(--surface_2);position:relative}
+.art{width:100%;height:100%;display:block}
+/* toggle: position + check mark + word, never colour alone */
+.tg{width:88px;height:50px;border-radius:25px;background:var(--control);position:relative;flex:none}
+.tg i{position:absolute;left:5px;top:5px;width:40px;height:40px;border-radius:20px;background:var(--bg);color:var(--text);display:grid;place-items:center}
+.tg.y{background:var(--accent)}.tg.y i{left:43px;background:var(--accent_fg);color:var(--accent)}
+/* segmented control */
+.seg{flex:none;display:flex;gap:6px;padding:6px;border-radius:22px;background:var(--track);height:calc(84px*var(--k))}
+.seg span{flex:1;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:8px;font:600 calc(24px*var(--k))/1 var(--ui);color:var(--muted);white-space:nowrap}
+.seg span.y{background:var(--accent);color:var(--accent_fg)}
+/* slider / progress: track + fill, no knob */
+.tr{height:18px;border-radius:9px;background:var(--track);position:relative;overflow:hidden;flex:1;min-width:40px}
+.tr i{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:var(--text)}
+.cell .tr,.row .tr,.sl .tr{background:var(--surface_2)}
+.tr.p i{background:var(--play)}.tr.a i{background:var(--accent)}.tr.v i{background:var(--danger)}
+.row.on .tr,.cell.on .tr{background:var(--focus_muted)}.row.on .tr i,.cell.on .tr i{background:var(--focus_fg)}
+.col>.tr,.rt>.tr{flex:none;align-self:stretch}
+.sl{flex:none;height:calc(84px*var(--k));border-radius:22px;background:var(--surface);display:flex;align-items:center;gap:18px;padding:0 24px}
+.sl b{font:650 calc(28px*var(--k))/1 var(--ui);min-width:74px;text-align:right}
+.chip{color:var(--text);display:inline-flex;align-items:center;gap:8px;height:calc(40px*var(--k));padding:0 14px;border-radius:12px;background:var(--surface_2);font:550 calc(20px*var(--k))/1 var(--ui);white-space:nowrap;flex:none}
+.help{flex:none;min-height:calc(62px*var(--k));display:flex;gap:12px;align-items:flex-start;font:500 calc(22px*var(--k))/1.28 var(--ui);color:var(--muted);padding:2px 6px 0}
+.help svg{margin-top:2px}
+/* dark display window (status, lock, photo, game) */
+.disp{background:var(--display_bg);color:var(--display_ink);border-radius:24px}
+.disp .mu{color:var(--display_muted)}.disp .tr{background:var(--display_line)}.disp .tr i{background:var(--display_ink)}.disp .cell .tr,.row .tr,.sl .tr{background:var(--surface_2)}
+.tr.p i{background:var(--play)}
+/* overlays: veil + panel with the 2 px control edge */
+.veil{position:absolute;inset:0 0 72px 0;background:var(--veil);z-index:2}
+.sheet{position:absolute;left:56px;right:56px;bottom:72px;max-height:620px;z-index:3;background:var(--bg);border:2px solid var(--control);border-bottom:0;border-radius:30px 30px 0 0;padding:22px 24px 14px;display:flex;flex-direction:column;gap:12px}
+.sheet.dlg{left:132px;right:132px;bottom:auto;top:50%;transform:translateY(-58%);border-bottom:2px solid var(--control);border-radius:30px;padding:30px}
+.sheet .sh{display:flex;align-items:baseline;gap:14px;padding:0 6px;flex:none}
+.sheet .list{flex:0 1 auto}
+.toast{position:absolute;left:50%;top:92px;transform:translateX(-50%);z-index:5;background:var(--bg);border:2px solid var(--control);border-radius:20px;height:calc(68px*var(--k));padding:0 24px;display:flex;align-items:center;gap:12px;font:600 calc(24px*var(--k))/1 var(--ui);white-space:nowrap}
+.toast .ri{width:40px;height:40px;border-radius:12px;background:var(--esc);color:var(--esc_fg);display:grid;place-items:center}
+.dots{display:flex;gap:8px;align-items:center}.dots i{width:14px;height:14px;border-radius:7px;background:var(--control)}.dots i.y{width:36px;background:var(--text)}
+.scroll{scroll-behavior:auto}
+.tiles{display:flex;gap:14px;overflow:hidden;flex:none;position:relative}
+.grid{display:grid;gap:14px;flex:1;min-height:0;overflow:hidden;position:relative}
+.page{font:400 calc(var(--rs)*1px)/1.5 var(--serif);background:var(--surface);border-radius:0;flex:1;min-height:0;overflow:hidden;padding:26px 56px}
+.page.sans{font-family:var(--ui)}
+.page h4{font:600 calc(22px*var(--k))/1 var(--ui);color:var(--muted);margin-bottom:14px}
+.stick{width:150px;height:150px;border-radius:75px;background:var(--track);position:relative;flex:none}
+.stick i{position:absolute;left:47px;top:47px;width:56px;height:56px;border-radius:28px;background:var(--text)}
+.tabs{display:flex;gap:6px;align-items:center;flex:none}.tb{height:calc(54px*var(--k));padding:0 18px;border-radius:16px;display:flex;align-items:center;font:600 calc(24px*var(--k))/1 var(--ui);color:var(--muted);white-space:nowrap}.tb.y{background:var(--surface_2);color:var(--text)}
+.key.sm{height:calc(68px*var(--k))}.key.y{background:var(--accent);color:var(--accent_fg)}
+.swl{display:flex;gap:8px;align-items:center}.swl i{width:34px;height:34px;border-radius:10px;display:block}
+.key{position:relative}
+.cell.y:not(.on){background:var(--accent);color:var(--accent_fg)}.cell.y:not(.on) .mu{color:inherit}
+.swl i.y{outline:4px solid var(--text);outline-offset:2px}.on .swl i.y{outline-color:var(--focus_fg)}
+.sheet.nv{bottom:72px}
+/* console icons (games › systems) */
+.sysi{width:88px;height:88px;border-radius:24px}
+.cr svg{display:inline-block}
+/* first boot: interface previews */
+.pv{flex:1;min-height:0;border-radius:16px;overflow:hidden;background:var(--bg);display:grid;place-items:center}
+.pv svg{width:100%;height:100%}
+/* doc: console icon sheet */
+.sysg{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:8px}
+.sysg div{background:var(--surface);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.sysg span{display:flex;gap:14px;align-items:flex-end}.sysg b{font:700 14px var(--ui)}.sysg i{font:12px var(--mono);font-style:normal;color:var(--muted)}
+
+/* ============================ V5 "a bit more fun" layer ============================
+   Everything below is new in V5. Still tokens only (the one keyword is `transparent`,
+   used for the gaps of the 1-bit patterns). No shadows, no ramps, no lips, no loops. */
+/* rounder, chunkier shapes (sizes unchanged) */
+.row{border-radius:26px}.row.cp{border-radius:24px}.row .ri{border-radius:20px}
+.cell{border-radius:30px}.cell .ri{border-radius:22px}.sysi{border-radius:28px}
+.key{border-radius:26px;font-weight:700}.key.sq{border-radius:34px}.key.sm{border-radius:24px}
+.kc,.kc.w{border-radius:15px;font-weight:800}          /* squircle keycaps, still 44 px */
+.sheet{border-radius:34px 34px 0 0}.sheet.dlg{border-radius:34px}.toast{border-radius:22px}
+/* focus: the v4 inverse plate + a "sticker cut" inner line (part of focus, border budget: focus) */
+.row.on::before,.cell.on::before{box-shadow:inset 0 0 0 5px var(--focus_fill),inset 0 0 0 8px var(--focus_fg)}
+/* lift + tilt: the focused tile in a grid or a strip rises 4 px and tilts 1 deg, alternating */
+.grid,.tiles{padding:8px;margin:-8px}
+.grid>.cell.on,.tiles>.cell.on,.tiles>.pic.on{transform:translateY(-4px) rotate(-1deg)}
+.grid>.cell.on:nth-child(even),.tiles>.cell.on:nth-child(even),.tiles>.pic.on:nth-child(even){transform:translateY(-4px) rotate(1deg)}
+/* colour families: a = blue, p = yellow, e = green, d = red, n = grey. Decoration uses the pale
+   tint / deeper tint only, never the solid accent, so it can't be read as focus or a button. */
+.fa{--tn:var(--tint_a);--dp:var(--deep_a);--pt:var(--pat_a)}.fp{--tn:var(--tint_p);--dp:var(--deep_p);--pt:var(--pat_p)}
+.fe{--tn:var(--tint_e);--dp:var(--deep_e);--pt:var(--pat_e)}.fd{--tn:var(--tint_d);--dp:var(--deep_d);--pt:var(--pat_d)}
+.fn{--tn:var(--tint_n);--dp:var(--deep_n);--pt:var(--pat_n)}
+.cell.tn:not(.on){background-color:var(--tn)}
+.cell:not(.on) .ri.dp,.cell.tn:not(.on) .ri{background:var(--dp);color:var(--text)}
+.blob{display:grid;place-items:center;flex:none;background:var(--dp);color:var(--text)}
+/* flat 1-bit patterns (C: one cached 32x32 alpha tile each, tinted like a glyph) */
+.pd{background-image:radial-gradient(circle,var(--pt) 3px,transparent 3.5px);background-size:26px 26px;background-position:13px 13px}
+.ps{background-image:repeating-linear-gradient(-45deg,var(--pt) 0 7px,transparent 7px 21px)}
+.pg{background-image:linear-gradient(var(--pt) 2px,transparent 2px),linear-gradient(90deg,var(--pt) 2px,transparent 2px);background-size:28px 28px}
+.pr{background-image:repeating-radial-gradient(circle at 100% 0,var(--pt) 0 4px,transparent 4px 18px)}
+/* stickers: tinted label, tilted, never blue */
+.stk{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;border-radius:12px;background:var(--dp);color:var(--text);
+  font:750 20px/1 var(--ui);letter-spacing:-.2px;white-space:nowrap;flex:none;transform:rotate(-3deg)}
+.stk.r{transform:rotate(3deg)}.stk.abs{position:absolute;top:12px;left:12px;z-index:3}
+.stk svg{flex:none}
+/* home */
+.greet{flex:none;display:flex;align-items:center;gap:16px;padding:0 6px;height:54px;min-width:0}
+.cover{border-radius:16px;overflow:hidden;flex:none;transform:rotate(-3deg);background:var(--surface_2)}
+.cell.on .cover{transform:rotate(-5deg) scale(1.03)}
+/* playful top band */
+.clk{font-weight:750;letter-spacing:-.3px}
+.batw{display:flex;align-items:center;gap:3px;flex:none}.batw::after{content:"";width:5px;height:14px;border-radius:3px;background:var(--surface_2)}
+.bat{position:relative;width:76px;height:38px;border-radius:13px;background:var(--surface_2);display:grid;place-items:center;overflow:hidden}
+.bat i{position:absolute;left:0;top:0;bottom:0;background:var(--deep_e)}.bat.lo i{background:var(--deep_d)}
+.bat b{position:relative;font:800 20px/1 var(--ui);color:var(--text)}
+/* doc: illustration sheet */
+.ills{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:8px}
+.ills div{background:var(--surface);border-radius:16px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.ills b{font:700 14px var(--ui)}
+.bar [data-clk].sel{background:var(--focus_fill);color:var(--focus_fg)}
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1><small>design proposal, not built · december 2026 · alternative to v4 “roomy”</small>PocketOS V5 · Console UI, a bit more fun</h1>
+  <p class="lead">Big type, big keys, few things per screen, and <b>every option within reach</b>. PocketOS ships two interfaces over the same system: <b>Console UI</b> (this page) and <b>Modern UI</b> (the V3 “Keybed” look, <code>docs/pocketos-v3-te-mock.html</code>). First boot asks which one you want, with Console UI pre-selected; you can switch any time in <i>settings › display › interface</i>. Nothing is hidden behind modes or doors: common options come first, the rest sit further down the same list.</p>
+  <p class="lead" style="font-size:17px">This page is <b>V5, a proposal, not built</b>: the same Console UI with more personality. <code>docs/pocketos-v4-large-mock.html</code> stays the reference; open both side by side. Everything below section 00 is the V4 text, still true for V5.</p>
+
+  <h2><i>00</i>what's different from v4</h2>
+  <p><b>Same bones:</b> the same 30 screens and complete menus (nothing behind “advanced”), the same controller grammar (A confirm, B back, X secondary, Y more, MENU control center, L1 / R1), the same sizes (28 / 24 / 20 px type, 100 px rows, 76 / 72 px bands, 44 px keycaps, nothing under 20 px), the same three themes (frost by default, onyx, smoke, plus make-your-own) and the same four accent jobs. <b>Decoration only ever uses a pale tint of an accent, never its solid fill</b>, so nothing decorative can be read as focus or as a button; the inverse plate stays the one focus on rows and tiles. Every animation starts from a press, lasts 250 ms or less and ends in a complete state; nothing moves when idle, nothing loops, and <i>motion: reduced / off</i> work as in V4.</p>
+  <table>
+    <tr><th>fun change</th><th>what you see</th><th>where</th><th>motion: on</th><th>reduced / off</th><th>C notes</th></tr>
+    <tr><td>springy focus</td><td>the inverse plate slides to the next row or tile and overshoots about 6 % before it settles</td><td>every list and grid</td><td class="n">160 ms<br>(.3, 1.35, .6, 1)</td><td>jump</td><td>same <code>motion_follow</code> tween, back-out easing instead of cubic-out</td></tr>
+    <tr><td>sticker-cut focus</td><td>the plate gets a 3 px inner line in <code>focus_fg</code>, 5 px in from its edge, like a die-cut sticker</td><td>rows, tiles, cards</td><td>static</td><td>same</td><td>one inset rrect stroke on the focused item only</td></tr>
+    <tr><td>lift and tilt</td><td>the focused tile rises 4 px and tilts 1° (left / right alternating)</td><td>home apps, systems, covers, albums, videos, settings, control center</td><td class="n">220 ms<br>(.34, 1.56, .64, 1)</td><td>final pose, no movement</td><td>y offset; tilt = <code>SDL_RenderCopyEx</code> of the tile (see below)</td></tr>
+    <tr><td>staggered entry</td><td>the first six visible items rise 10 px and fade in, 18 ms apart</td><td>screen push, L1 / R1 tab, sheet open</td><td class="n">160 ms each, all done by 250 ms</td><td>v4 fade 100 ms / none</td><td>one tween, per-item delay i × 18 ms, alpha + y</td></tr>
+    <tr><td>toggle bounce</td><td>the knob travels with a small overshoot, the pill swells to 108 % half way</td><td>every toggle; control center tiles swell 105 %</td><td class="n">220 ms</td><td>jump</td><td>knob x on a back-out tween; pill rrect inflated 4 px at the peak</td></tr>
+    <tr><td>confirm pop</td><td>A on something that stays on screen: it dips to 95 % and springs back while a ring grows 2 → 16 px and fades</td><td>rows, tiles, keys</td><td class="n">200 ms</td><td>none</td><td>inset rect; ring = existing ring sprites at a growing inset, falling alpha</td></tr>
+    <tr><td>toast pop</td><td>drops 12 px and scales 92 → 100 %</td><td>toasts</td><td class="n">200 ms in, v4 fade out</td><td>v4 fade</td><td>as v4 plus an inset</td></tr>
+    <tr><td>app colour families</td><td>each home tile has a pale tint of one family: games and files blue, music and reader yellow, video red, photos green, search and settings grey; the icon sits on a deeper blob of the same family</td><td>home; icon blobs on systems and settings tiles (never blue there)</td><td>static</td><td>static</td><td>derived tokens <code>tint_*</code>, <code>deep_*</code>, <code>pat_*</code> in <code>resolve()</code>, contrast checked (section 06)</td></tr>
+    <tr><td>flat patterns</td><td>grid, dots, stripes or rings at low contrast on family cards</td><td>home cards</td><td>static</td><td>static</td><td>one 32 × 32 alpha tile per pattern, cached, tinted</td></tr>
+    <tr><td>stickers</td><td>small tinted labels tilted ±3°: “saved 12 min ago”, “86 games”, “3 new”, “most played”, “3 need files”, “new” on unplayed covers</td><td>home, systems, wall</td><td>enter with their card</td><td>static</td><td>text rendered once into a small texture, rotated once</td></tr>
+    <tr><td>rounder, chunkier</td><td>cells 30 px radius (v4 24), rows 26 (22), keys 26 (22), sheets 34 (30); keycaps are squircles at the same 44 px with heavier letters</td><td>everywhere</td><td>–</td><td>–</td><td>radii only</td></tr>
+    <tr><td>greeting</td><td>“good morning / afternoon / evening / night” with a sun or moon blob (try the <i>time</i> buttons in the bar)</td><td>home</td><td>static; read when home is entered, never ticks</td><td>–</td><td><code>localtime()</code> hour on screen entry</td></tr>
+    <tr><td>playful top band</td><td>the battery is a chunky pill with the number inside (green-family fill, red family under 20 %); the clock is bold</td><td>every screen</td><td>static</td><td>–</td><td>two rrects and cached digits</td></tr>
+    <tr><td>illustrated empty states</td><td>small original drawings in the theme tints: an open crate with notes, a sleeping wi-fi, an empty cartridge, an empty frame</td><td>empty states, error dialogs</td><td>static</td><td>–</td><td>baked sprites per theme, or circles + rrects</td></tr>
+    <tr><td>duotone app icons</td><td>chunky outline with a 28 % body fill in the tile's ink: cute but modern</td><td>home tiles</td><td>–</td><td>–</td><td>baked into <code>sprite_appicon</code></td></tr>
+    <tr><td>continue card cover</td><td>the real cover (game box, album art or video thumbnail) leans −3°; focused it leans −5° at 103 %</td><td>home</td><td class="n">220 ms spring</td><td>final pose</td><td>cached cover texture, <code>SDL_RenderCopyEx</code></td></tr>
+  </table>
+  <p style="margin-top:12px"><b>Where V5 bends the flat rule, and why.</b></p>
+  <ul>
+    <li><b>Patterns</b> are hard-edged two-colour tiles, not ramps: CSS writes them as hard-stop gradients, C draws a cached 1-bit tile. They only sit on cards that already have a family tint, at low contrast, and the focus plate covers them.</li>
+    <li><b>Tilt</b> needs a rotated blit (<code>SDL_RenderCopyEx</code>). Stickers and the cover are static, so each is rendered once into a small texture. The focused tile is the only per-frame rotated blit, and only for 220 ms. If that is too slow on the A133P, keep the 4 px lift and drop the tilt; nothing is lost.</li>
+    <li><b>The sticker cut</b> inside the focus plate is part of the focus treatment (border budget: focus), not a new outline on unfocused things.</li>
+    <li><b>Still none of:</b> shadows, glows, lips, blur, gradient ramps, loops, idle animation, mascots, characters, console logos or wordmarks.</li>
+  </ul>
+  <p style="margin-top:8px"><b>Illustrations</b> (original, flat shapes in theme tints, no characters):</p>
+  <div class="ills" id="ills"></div>
+
+  <h2><i>01</i>principles</h2>
+  <div class="cards">
+    <div><i>1</i><b>read it at arm's length</b>Primary text is 28 px, titles 40 px, nothing under 20 px (today: 20 / 28 / 16). On the 80 mm wide panel 28 px is 2.2 mm tall.</div>
+    <div><i>2</i><b>three to five things</b>Rows are 100 px, tiles about 230 px. A screen shows 3 to 5 choices instead of 6 to 8; the rest scrolls, with a position counter in the hint bar.</div>
+    <div><i>3</i><b>one primary action</b>Each screen has one blue thing: the action most people came for. Everything else is neutral. <span class="keys"><kbd>A</kbd></span> always does the obvious.</div>
+    <div><i>4</i><b>state without reading</b>Values sit on the row in words (“on · home-5g”). Toggles show position, a check mark and a word. Progress is a bar plus a sentence.</div>
+    <div><i>5</i><b>everything in reach</b>Complete menus, no doors. Each list starts with what most people need; the rest follows further down the same list under a plain “more options” label, a touch denser. The <span class="keys"><kbd>Y</kbd></span> “more” sheet works the same way.</div>
+    <div><i>6</i><b>themes are data</b>Every colour is a token. A theme is nine colours in one table entry or one text file; the rest is derived and contrast-checked at load.</div>
+  </div>
+
+  <h2><i>02</i>two interfaces, complete menus</h2>
+  <div class="two">
+    <div>
+      <p><b>Console UI and Modern UI.</b> Both are complete PocketOS front ends over the same domains, settings tables, media session and themes; they differ in scale, density and kit. <i>Console UI</i> is this proposal: large type, 100 px rows, inverse-fill focus. <i>Modern UI</i> is the shipping Keybed look: compact keys, 3 px focus ring, more on screen. First boot asks “how do you want PocketOS to look?” with two preview cards; Console UI is pre-focused and filled blue as the default. <kbd>A</kbd> picks one and goes on to text size. Later: <i>settings › display › interface</i>, values <i>console</i> / <i>modern</i>; the change applies at once and returns you to the same settings row.</p>
+      <p><b>Complete menus, nothing parked.</b> There is no simple / advanced switch and no “advanced” row or sub-page. Every option a feature has is in that feature's own list or <kbd>Y</kbd> sheet.</p>
+      <p><b>In settings: one list per category.</b> The everyday rows come first at 100 px. Below them a non-focusable label, <i>“more options”</i>, starts the rest of the rows at the compact height (76 px), text still at or above the 20 px floor. The d-pad simply keeps scrolling; the position counter in the hint bar shows how much is left. Every row keeps its plain-words help line.</p>
+      <p><b>In players and apps: one “more” sheet.</b> <kbd>Y</kbd> opens “more” with the everyday actions on top and the expert ones grouped lower in the same sheet under the same label. <kbd>B</kbd> always closes the sheet; there is no second level to step back from.</p>
+    </div>
+    <div>
+      <table>
+        <tr><th>feature</th><th>first in the list</th><th>further down (“more options”)</th><th>where</th></tr>
+        <tr><td>network</td><td>wi-fi, choose network, other network, bluetooth, phone companion</td><td>power saving, ssh, address, dns, forget networks</td><td>settings › network</td></tr>
+        <tr><td>controls</td><td>calibrate sticks, confirm button, ui sounds</td><td>remap per button, hotkeys, deadzone, stick range, raw values</td><td>settings › controls</td></tr>
+        <tr><td>display</td><td>brightness, text size, theme, interface, motion, screen off</td><td>reader typeface, video at screen off, cpu profile</td><td>settings › display</td></tr>
+        <tr><td>system</td><td>updates, storage, backup &amp; restore</td><td>previous system (slots), address, logs, developer, reset</td><td>settings › system</td></tr>
+        <tr><td>game (pause)</td><td>resume, save, load, music, quit</td><td>game volume mix, emulator settings, native RetroArch</td><td>pause list</td></tr>
+        <tr><td>music</td><td>library, full player, up next, playlists, lyrics, sleep timer, play through</td><td>equaliser, ReplayGain, crossfade, format, file</td><td>Y more</td></tr>
+        <tr><td>video</td><td>library, resume, ±10 s, fullscreen, playlist, subtitle track and size, audio track</td><td>subtitle delay and position, audio delay, speed, aspect / zoom, codec details</td><td>Y more</td></tr>
+        <tr><td>files, photos, reader, game art</td><td>open, copy, move, rename, delete; slideshow; text size, page colour</td><td>hidden files, sizes and dates, paths; interval; typeface, margins; checksum, region</td><td>Y more / reader menu</td></tr>
+        <tr><td>control center</td><td>volume, brightness, 8 tiles, all settings</td><td>nothing</td><td>all settings leads to the pages above</td></tr>
+      </table>
+      <p>Every row in today's <code>settings_data.c</code> lands in one of the two columns; none is dropped. Under each screen below, the <b>further down</b> line is generated from the rows that screen lists under “more options”.</p>
+    </div>
+  </div>
+
+  <h2><i>03</i>try it</h2>
+  <p class="keys">Click a screen (or hover) to make it the active one, then use the keyboard as the handheld:
+  <kbd>arrows</kbd>d-pad <kbd>Enter</kbd>A confirm <kbd>Esc</kbd>B back <kbd>Y</kbd>more <kbd>X</kbd>secondary <kbd>M</kbd>MENU (control center) <kbd>Q</kbd><kbd>E</kbd>L1 R1 <kbd>T</kbd>next theme <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>text size. Transitions follow the <b>motion</b> buttons in the bar (on / reduced / off; defaults to reduced if your system asks for less motion).
+  Left and right change the value of a focused stepper, slider or segmented control. Rows that lead somewhere jump to that screen. “Single device” in the bar turns the page into one handheld you can walk through.</p>
+  <p id="selfcheck" style="margin-top:8px"></p>
+</div>
+
+<div class="bar">
+  <b>theme</b><span id="thb" style="display:contents"></span>
+  <b>text</b><button data-k="1">standard</button><button data-k="1.15">large</button><button data-k="1.3">extra large</button>
+  <b>size</b><button data-z="1">1024 px</button><button data-z="0.5">50%</button><button data-z="0.3">physical</button><input id="zr" type="range" min="0.2" max="0.45" step="0.005" value="0.3" title="fine-tune physical size: the screen should measure 80 mm wide">
+  <b>motion</b><button data-mo="0">on</button><button data-mo="1">reduced</button><button data-mo="2">off</button>
+  <b>time</b><button data-clk="08:20">morning</button><button data-clk="14:05">afternoon</button><button data-clk="19:42">evening</button><button data-clk="23:30">night</button>
+  <b>view</b><button id="devbtn">handheld shell</button><button id="solobtn">single device</button>
+  <b>screens</b><span id="jump" style="display:contents"></span>
+</div>
+<div id="screens"></div>
+
+<div class="doc">
+  <h2><i>04</i>type and target scale (1024×768 canvas)</h2>
+  <table>
+    <tr><th>role</th><th>Modern UI (Keybed)</th><th>Console UI · standard</th><th>large</th><th>extra large</th><th>physical (standard)</th></tr>
+    <tr><td>display (lock clock, counts)</td><td class="n">80</td><td class="n">52 / clock 176</td><td class="n">60</td><td class="n">68</td><td class="n">4.1 mm</td></tr>
+    <tr><td>title</td><td class="n">26–30</td><td class="n">40</td><td class="n">46</td><td class="n">52</td><td class="n">3.1 mm</td></tr>
+    <tr><td>top-bar title</td><td class="n">28</td><td class="n">32</td><td class="n">37</td><td class="n">42</td><td class="n">2.5 mm</td></tr>
+    <tr><td>primary (rows, keys)</td><td class="n">20–22</td><td class="n">28</td><td class="n">32</td><td class="n">36</td><td class="n">2.2 mm</td></tr>
+    <tr><td>secondary (sub-labels, hints)</td><td class="n">18</td><td class="n">22–24</td><td class="n">26–28</td><td class="n">29–31</td><td class="n">1.8 mm</td></tr>
+    <tr><td>meta (floor)</td><td class="n">16</td><td class="n">20</td><td class="n">23</td><td class="n">26</td><td class="n">1.6 mm</td></tr>
+    <tr><td>list row height</td><td class="n">60–72</td><td class="n">100</td><td class="n">115</td><td class="n">130</td><td class="n">7.8 mm</td></tr>
+    <tr><td>rows visible in a list</td><td class="n">6–8</td><td class="n">4–5</td><td class="n">4</td><td class="n">3–4</td><td></td></tr>
+    <tr><td>key height / hint keycap</td><td class="n">48–56 / 36</td><td class="n">84 / 44</td><td class="n">97 / 44</td><td class="n">109 / 44</td><td class="n">6.6 mm</td></tr>
+    <tr><td>top band / hint bar</td><td class="n">70 / 62</td><td class="n">76 / 72</td><td class="n">76 / 72</td><td class="n">76 / 72</td><td></td></tr>
+    <tr><td>focus</td><td>3 px ring</td><td colspan="3">inverse fill on rows and tiles; 5 px ring with a 4 px gap on keys, pictures, sliders</td><td class="n">0.4 mm ring</td></tr>
+  </table>
+
+  <h2><i>05</i>themes are one table</h2>
+  <p>Each theme below is <b>one entry of nine colours</b> plus <code>base</code>. Everything else (on-colours, coloured text, focus, tracks, the dark display window, the veil, placeholder art) is derived by <code>resolve()</code> and checked for contrast. A token an author does supply is used as given, then checked. The stylesheet and every icon in this file read only these tokens. Use the theme buttons in the bar, or the “make your own theme” screen to build one from a base and an accent.</p>
+  <pre id="themesrc"></pre>
+  <div id="tokens"></div>
+
+  <h2><i>06</i>accessibility</h2>
+  <ul>
+    <li><b>Contrast, computed live for the theme you are looking at.</b> Body text pairs must reach 4.5:1 (WCAG AA); large text, state fills and the focus ring 3:1. The loader fixes a derived token that falls short and reports a supplied one.</li>
+  </ul>
+  <div id="contrast"></div>
+  <ul>
+    <li><b>Low vision: text size has three steps</b> (settings › display › text size, bar above, keys 1 2 3): standard 28 px, large 32 px, extra large 36 px primary. Type and row heights scale; the top band, hint bar, margins and pictures do not, so layouts stay put and lists simply show one row fewer. V5 shows the three keybed themes (frost, onyx, smoke) plus make-your-own; the V4 <i>sand</i> and <i>contrast</i> themes work unchanged with the same table and are left out here only to keep the comparison to three. The V5 family tints are pushed until body text and sub-labels reach 4.5:1 on them (pairs at the end of the table above).</li>
+    <li><b>Colour is never the only signal.</b> On/off = knob position + check mark + the word. Focus = inverse fill or a thick ring (a luminance change, not a hue). Destructive rows = a red icon tile <i>and</i> a verb (“delete”). Playback = yellow <i>and</i> a play / pause glyph. Hint keycaps carry letters; blue A and green B also differ in position and letter.</li>
+    <li><b>Colour-blind safe accents.</b> The four roles (blue confirm, green back, yellow playback, red volume / destructive) are kept, and the pairs that collapse under protanopia and deuteranopia (green vs red, green vs yellow) never appear as the sole difference between two neighbouring controls. The custom-theme screen refuses an accent whose hue is within 30° of green, yellow or red, because it would blur a role.</li>
+    <li><b>Plain words.</b> Every settings row has a one-sentence explanation shown under the list for the focused row, written for someone who does not know what DNS is. Chrome stays lowercase.</li>
+    <li><b>Motion is never the only signal, and it can be turned off.</b> Every animation ends in a state that is complete on its own (focus fill, open sheet, new value), so nothing is lost with motion off. <i>settings › display › motion</i>: <i>on</i>, <i>reduced</i> (no sliding, short fades only) or <i>off</i> (every change in one frame). Nothing moves on its own except a toast fading out; nothing flashes or loops.</li>
+  </ul>
+
+  <h2><i>07</i>how it maps to code</h2>
+  <div class="two">
+    <div>
+      <p><b>Sizes (<code>core/types.h</code>, <code>core/kb.h</code>).</b> <code>TOPBAR_H</code> 70 → 76, <code>HINTBAR_H</code> 62 → 72, live box 960 × 620. New <code>ui_scale_t</code> with three steps stored in prefs; a single <code>kb_px(int px)</code> rounds <code>px × k</code> (k = 1.00 / 1.15 / 1.30) for type and row heights. Rows per page = <code>list_h / (kb_px(100) + 10)</code>, so no screen hard-codes a row count.</p>
+      <p><b>Two interfaces, one shell.</b> A pref <code>ui.interface</code> (<code>console</code> | <code>modern</code>, default <code>console</code>) is asked once by the first-boot flow and shown in <i>settings › display › interface</i>. Domains, settings tables, the media session and themes are shared; the shell selects a kit at startup (<code>kb_style_t</code>: metrics, focus form, row builders) and screens draw through it. Switching re-creates the glyph and sprite caches for the new sizes and repaints on the event; no restart, no second binary. Modern UI is today's code path unchanged.</p>
+      <p><b>Complete menus, no doors.</b> No <code>ui.advanced</code> pref, no tier column and no “advanced” sub-page. In settings, each row in <code>settings_item_t</code> gets one flag, <code>SET_MORE</code>; the list builder emits the unflagged rows at <code>kb_px(100)</code>, then a non-focusable group label “more options”, then the flagged rows at <code>kb_px(76)</code>. The cursor skips the label; <code>shell_back()</code> is unchanged because there is no extra level. In apps, the “more” sheet builder takes <code>everyday[]</code> and <code>more[]</code> and concatenates them with the same label. Domain import rules are unchanged.</p>
+      <p><b>Motion (section 08).</b> A small <code>core/motion.h</code>: a tween is <code>{from, to, t0, dur}</code> sampled with ease-out cubic; the shell keeps redrawing while any tween is alive and goes back to zero idle redraws the frame it ends.</p>
+      <p><b>New kit pieces (<code>core/kb.h</code>), all built from existing <code>draw_rrect</code> + cached glyphs:</b></p>
+      <ul>
+        <li><code>kb_big_row()</code>: 100 px row, icon tile, title, sub-label, value slot.</li>
+        <li><code>kb_tile()</code>: large tile (icon tile, title, state line).</li>
+        <li><code>kb_focus_inverse()</code>: fill with <code>focus_fill</code>, draw children with <code>focus_fg</code> / <code>focus_muted</code>.</li>
+        <li><code>kb_segmented()</code>: track + n segments, selected = accent fill + check.</li>
+        <li><code>kb_stepper()</code>: value between two chevrons; left / right change it.</li>
+        <li><code>kb_help_line()</code>: wrapped two-line explanation under a list.</li>
+        <li><code>kb_keychip()</code> grows to 44 px; <code>kb_toggle()</code> to 88 × 50 with a check sprite; <code>kb_slider()</code> to an 18 px track.</li>
+      </ul>
+      <p><b>Cost on the A133P (no GPU).</b> Fewer, larger rounded rects per frame than today (4 to 5 rows instead of 6 to 8), no new blend modes, no alpha beyond the existing veil. Inverse focus is one fill and a text tint, cheaper than fill + ring. Larger glyphs mean a bigger glyph cache: about 3 extra sizes per style at up to 52 px; budget +1.5 MB worst case and keep the existing bound and flush. Text-size changes are a full redraw on the event only; idle frames stay at zero redraws. The focus ring corner sprites are regenerated once per theme change, as now.</p>
+    </div>
+    <div>
+      <p><b>Themes without code changes.</b> <code>core/theme.h</code> keeps <code>theme_t</code> but the table becomes data:</p>
+<pre># /usr/share/pocketos/themes/frost.theme   (built in, read-only)
+# /mnt/SD1/.pocketos/themes/*.theme        (user, wins on same name)
+name      = frost
+base      = light        # light | dark: picks the fallback rules
+bg        = #E8EAE9      # required from here ...
+surface   = #FFFFFF
+surface_2 = #C4CCC8
+text      = #1C201F
+muted     = #4A504E
+accent    = #2F62D0
+esc       = #4CAC45
+play      = #F5C400
+danger    = #D23227      # ... to here
+# optional: any other token, e.g.
+# focus_fill = #FFD21F</pre>
+<pre>#define THEME_TOKENS(X) \
+  X(bg) X(band) X(surface) X(surface_2) X(track) X(control) \
+  X(text) X(muted) X(focus_fill) X(focus_fg) X(focus_muted) \
+  X(focus_ring) X(accent) X(accent_fg) X(accent_ink) X(esc) \
+  X(esc_fg) X(esc_ink) X(play) X(play_fg) X(danger) \
+  X(danger_fg) X(danger_ink) X(display_bg) X(display_ink) \
+  X(display_muted) X(display_line) X(veil) /* ... */
+typedef enum { #define X(n) TK_##n, THEME_TOKENS(X) TK_COUNT } tk_t;
+typedef struct {
+    char      name[24];
+    Uint8     dark;            /* base */
+    SDL_Color c[TK_COUNT];
+    Uint64    given;           /* bit per token present in the file */
+} theme_t;
+int  theme_load_dir(const char *dir);   /* parse, max 16 themes */
+void theme_resolve(theme_t *t);         /* fill what is not given */
+int  theme_check(theme_t *t, char *why, size_t n);</pre>
+      <ul>
+        <li>The X-macro generates the enum, the name table the parser matches against, and <code>th-&gt;c[TK_accent]</code> accessors, so adding a token is one line. Existing <code>th-&gt;accent</code> call sites can be kept with a union or migrated by script.</li>
+        <li><b>Fallback rules</b> (same as <code>resolve()</code> in this file): <code>band</code> = surface; <code>track</code> = bg mixed 12% to text; <code>control</code> = bg mixed 50% to text, pushed to 3:1; <code>*_fg</code> = whichever ink (lightest or darkest neutral) contrasts more, pushed to 4.5:1; <code>*_ink</code> = the colour mixed towards text until 4.5:1 on bg and surface; <code>focus_fill</code> = text (light) or a soft grey two thirds of the way from surface to text (dark), never pure white in a dark base; <code>focus_muted</code> = fill mixed towards <code>focus_fg</code> until 4.5:1; display tokens from bg / text; legacy aliases as today.</li>
+        <li><b>Check at load:</b> missing required token, unparsable value or body text under 4.5:1 → the theme is skipped and customization lists it as “can't use: text too faint on surface”. A bad file can never leave the device unreadable; <code>frost</code> is compiled in as the last resort.</li>
+        <li><b>When it runs:</b> once at boot and when customization opens (two small directories, no background scan). The chosen theme name is stored in prefs; if the file is gone, fall back to frost.</li>
+        <li><b>Make your own (customization screen)</b> writes <code>my-theme.theme</code> with <code>base</code>, the neutral set of that base and the picked <code>accent</code>; the same loader reads it back.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2><i>08</i>motion</h2>
+  <p><b>V5:</b> the table below is the V4 baseline and still drives scroll, push / pop, sheets and tabs. V5 changes the focus move to 160 ms with a back-out spring and adds lift (220), toggle (220), press (200), enter (160 + 18 ms stagger) and a springier toast (200); see section 00. Same rules: time-based, input never waits, zero idle redraws.</p>
+  <p>Motion says where things went: the focus fill travels to the next row, a sheet comes up from the bottom, a pushed screen arrives from the right. It is drawn with the primitives the frame already has (rounded rects, cached glyphs, the veil alpha) on the A133P with no GPU. Rules: <b>animate only during a transition</b>, then stop redrawing; <b>time-based, not frame-based</b>, so a slow frame shortens the animation instead of stretching it; <b>input never waits</b>: a new press jumps the running tween to its end state and starts the next one from there. Try it in the mock: the motion buttons in the bar, or <i>settings › display › motion</i>.</p>
+  <table>
+    <tr><th>what</th><th>duration</th><th>easing</th><th>distance</th><th>how to draw it in C</th><th>reduced</th></tr>
+    <tr><td>focus move (rows, tiles)</td><td class="n">110 ms</td><td class="n">ease-out</td><td>old focus rect → new focus rect (x, y, w, h)</td><td>Interpolate the focus rect; per frame draw the row fills, then the <code>focus_fill</code> plate at the tween rect, then the text. The target row uses focus ink from the first frame. Clipped to the list rect.</td><td>jump</td></tr>
+    <tr><td>focus ring (keys, pictures)</td><td class="n">90 ms</td><td class="n">ease-out</td><td>ring gap 10 → 4 px</td><td>Draw the existing ring sprites at an inset that shrinks to the final gap. No new sprite.</td><td>jump</td></tr>
+    <tr><td>list scroll</td><td class="n">140 ms</td><td class="n">ease-out</td><td>whole rows (row height + 10 px gap)</td><td>Each list keeps a float <code>scroll_y</code>; tween it and render rows at <code>y − scroll_y</code> straight into the frame under the list clip rect. No off-screen buffer, nothing new cached; rows outside the clip are skipped.</td><td>jump</td></tr>
+    <tr><td>screen push / pop</td><td class="n">170 / 160 ms</td><td class="n">ease-out</td><td>24 px from the right (pop: from the left) + fade in</td><td>Only the new screen is drawn: body at <code>x + offset</code> with alpha via <code>SDL_SetTextureAlphaMod</code> on glyphs and alpha on <code>draw_rrect</code>. The top band and hint bar do not move; the title swaps on the first frame.</td><td>fade 100 ms</td></tr>
+    <tr><td>sheet open / close</td><td class="n">180 / 140 ms</td><td class="n">ease-out / ease-in</td><td>panel height, from behind the hint bar</td><td>Tween the panel y and the veil alpha (0 → 0.88). The screen underneath is drawn once per frame with focus suppressed, as now. Dialogs rise 24 px and fade instead.</td><td>fade 100 ms</td></tr>
+    <tr><td>tab switch (L1 / R1)</td><td class="n">140 ms</td><td class="n">ease-out</td><td>48 px towards the side pressed + fade</td><td>Draw the content area of the new tab with an x offset and alpha; the tab pill jumps. The old tab is not drawn.</td><td>fade 100 ms</td></tr>
+    <tr><td>toast</td><td class="n">160 ms in, 160 ms out</td><td class="n">ease-out</td><td>drops 12 px + fade; leaves by fading after 2.4 s</td><td>Tween y and alpha of one panel. The out tween is the only motion that starts without a press, and it ends with a single last frame.</td><td>fade</td></tr>
+    <tr><td>stepper value</td><td class="n">80 ms</td><td class="n">ease-out</td><td>8 px in the direction pressed</td><td>Offset only the value text of the focused row; nothing else redraws differently.</td><td>jump</td></tr>
+  </table>
+  <ul>
+    <li><b>Tokens</b> (the <code>MOTION</code> table in the script; <code>core/motion.h</code> in C): <code>focus 110</code>, <code>ring 90</code>, <code>scroll 140</code>, <code>push 170</code>, <code>pop 160</code>, <code>sheet_in 180</code>, <code>sheet_out 140</code>, <code>tab 140</code>, <code>toast 160</code>, <code>nudge 80</code>, <code>fade 100</code> ms. Ease-out = cubic <code>1 − (1 − t)³</code>; ease-in = <code>t³</code>.</li>
+    <li><b>Frame budget.</b> Target 60 fps (16.7 ms). Each tween samples <code>SDL_GetTicks()</code>, so if a frame takes more than 16 ms the next one simply lands further along: fewer frames, same duration. If three frames in a row take more than 33 ms, the shell treats motion as <i>reduced</i> until the next screen change. While a tween is alive the loop uses <code>SDL_WaitEventTimeout(…, 16)</code>; the frame a tween ends, the dirty flag clears and the loop goes back to <code>SDL_WaitEvent()</code>: zero idle redraws, as today.</li>
+    <li><b>Cost.</b> No new blend modes, no render targets, no new caches: alpha is the existing veil path, offsets are integer adds. One screen is drawn per frame, never two (push, pop and tab switch fade the new content in over the band colour instead of cross-fading).</li>
+    <li><b>Settings.</b> <i>settings › display › motion</i>: <i>on</i> / <i>reduced</i> / <i>off</i>. Reduced keeps only short fades for screens, sheets, tabs and toasts and no movement at all; off makes every duration 0. The desktop build follows <code>prefers-reduced-motion</code> for its default, like this page does.</li>
+  </ul>
+
+  <h2><i>09</i>console icons</h2>
+  <p>One icon per system, shown large on the <i>games › systems</i> tiles (64 px in an 88 px tile), next to the system name in the wall breadcrumb, the pause menu and the game art rows. They are <b>original drawings of each system's general hardware shape</b> (a pad, a handheld outline, a console with a disc lid or a cartridge slot), simplified to a few strokes. They are deliberately <b>not</b> logos, wordmarks, mascots or characters, and do not trace any product's detailed design: PocketOS is redistributed, and those belong to their owners. Same grammar as the other icons: a 24-unit grid, 2-unit round strokes in <code>currentColor</code>, at most one filled detail, no accent colour.</p>
+  <div class="sysg" id="sysicons"></div>
+
+  <p style="margin-top:14px">Status: proposal, not built. V5 is an alternative to the V4 Console UI mock; V4 remains the Console UI reference. Modern UI (V3 Keybed) remains the shipping source of truth until this is accepted; Console UI keeps its border budget, accent roles, lowercase chrome and controller grammar, and becomes the first-boot default once it is built.</p>
+</div>
+<script>
+/* =====================================================================================
+   THEMES: the ONLY place in this file where a colour is written.
+   A theme = base + nine colours. Optional: any derived token to override it.
+   To add a theme, add one entry. Nothing else in the file needs to change.
+   ===================================================================================== */
+const THEMES={
+  frost:   {base:'light',bg:'#E8EAE9',surface:'#FFFFFF',surface_2:'#C4CCC8',text:'#1C201F',muted:'#4A504E',accent:'#2F62D0',esc:'#4CAC45',play:'#F5C400',danger:'#D23227'},
+  onyx:    {base:'dark', bg:'#18181A',surface:'#2D2D2F',surface_2:'#414143',text:'#D2D2CE',muted:'#9A9A97',accent:'#2F5EC0',esc:'#46A040',play:'#E0B400',danger:'#B8302A'},
+  smoke:   {base:'dark', bg:'#353535',surface:'#474747',surface_2:'#595959',text:'#D4D4D0',muted:'#B8B8B5',accent:'#2F5EC0',esc:'#46A040',play:'#E0B400',danger:'#B8302A'},
+};
+const ACCENTS={blue:'#2F62D0',sky:'#2488C8',teal:'#0F7C84',steel:'#3E6C8E',indigo:'#4F48C4',violet:'#7A42C0',magenta:'#B03A8C',graphite:'#59626B'};   /* palette offered by "make your own" */
+const TINTS={cool:'#5A7FB0',neutral:null,warm:'#B09A5A'};                                                      /* neutral tint, mixed in at 7% */
+const LIMIT={black:'#000000',white:'#FFFFFF'};                                                                  /* mixing end points */
+/* ============================== end of colour literals ============================== */
+
+const h2r=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),r2h=r=>'#'+r.map(v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0')).join('').toUpperCase();
+const mix=(a,b,t)=>{const x=h2r(a),y=h2r(b);return r2h(x.map((v,i)=>v+(y[i]-v)*t))};
+const lum=h=>{const[r,g,b]=h2r(h).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*r+.7152*g+.0722*b};
+const cr=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+const hsl=h=>{const[r,g,b]=h2r(h).map(v=>v/255),M=Math.max(r,g,b),m=Math.min(r,g,b),d=M-m,l=(M+m)/2;let H=0;if(d){H=M===r?((g-b)/d)%6:M===g?(b-r)/d+2:(r-g)/d+4}return[(H*60+360)%360,d?d/(1-Math.abs(2*l-1)):0,l]};
+const hsl2h=(H,s,l)=>{const f=n=>{const k=(n+H/30)%12;return 255*(l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1)))};return r2h([f(0),f(8),f(4)])};
+const hueGap=(a,b)=>{const d=Math.abs(hsl(a)[0]-hsl(b)[0]);return Math.min(d,360-d)};
+
+/* resolve(): fill every token the entry does not give. The C loader (theme_resolve) follows the same rules. */
+function resolve(src){
+  const t={...src},D=src.base==='dark',g=(k,v)=>{if(!t[k])t[k]=v()};
+  const light=D?mix(t.text,LIMIT.white,.45):mix(t.surface,LIMIT.white,.5),dark=D?mix(t.bg,LIMIT.black,.35):t.text;   /* the two inks; no pure white in a dark base */
+  const on=f=>{let i=cr(light,f)>=cr(dark,f)?light:dark;const end=i===light?(D?mix(light,LIMIT.white,.5):LIMIT.white):LIMIT.black;for(let n=0;n<6&&cr(i,f)<4.5;n++)i=mix(i,end,.3);return i};
+  const ink=c=>{for(let k=0;k<=1;k+=.05){const x=mix(c,t.text,k);if(Math.min(cr(x,t.bg),cr(x,t.surface))>=4.5)return x}return t.text};
+  g('band',()=>t.surface);g('track',()=>mix(t.bg,t.text,.12));
+  g('control',()=>{let c=mix(t.bg,t.text,.5);for(let n=0;n<8&&Math.min(cr(c,t.bg),cr(c,t.surface))<3;n++)c=mix(c,t.text,.15);return c});
+  g('focus_fill',()=>D?mix(t.surface,t.text,.66):t.text);g('focus_fg',()=>on(t.focus_fill));g('focus_muted',()=>{let k=.74,c;do{c=mix(t.focus_fill,t.focus_fg,k);k+=.05}while(cr(c,t.focus_fill)<4.5&&k<=1.01);return c});
+  g('focus_ring',()=>D?mix(t.bg,t.text,.92):t.text);
+  ['accent','esc','play','danger'].forEach(k=>{g(k+'_fg',()=>on(t[k]));g(k+'_ink',()=>ink(t[k]))});
+  g('display_bg',()=>D?mix(t.bg,LIMIT.black,.6):mix(t.text,LIMIT.black,.25));g('display_ink',()=>D?t.text:mix(t.surface,t.display_bg,.05));
+  g('display_muted',()=>mix(t.display_bg,t.display_ink,.62));g('display_line',()=>mix(t.display_bg,t.display_ink,.18));
+  g('veil',()=>`rgba(${h2r(D?t.display_bg:t.surface).join(',')},.88)`);
+  g('art_a',()=>mix(t.surface_2,t.accent,.42));g('art_b',()=>mix(t.surface_2,t.play,.5));g('art_c',()=>mix(t.surface_2,t.esc,.42));g('art_d',()=>mix(t.surface_2,t.danger,.38));
+  g('art_ink',()=>mix(t.surface_2,t.text,.5));g('art_lite',()=>mix(t.surface_2,t.surface,.6));
+  /* V5 colour families: tint_* = pale tile fill, deep_* = sticker / icon blob, pat_* = pattern ink.
+     Pushed (lighter on a light base, darker on a dark one) until text (and muted, on tiles) reach 4.5:1. */
+  const fit=(c,mu)=>{for(let n=0;n<14&&Math.min(cr(t.text,c),mu?cr(t.muted,c):99)<4.5;n++)c=mix(c,D?t.bg:LIMIT.white,.18);return c};
+  [['a','accent'],['p','play'],['e','esc'],['d','danger']].forEach(([f,k])=>{g('tint_'+f,()=>fit(mix(t.surface,t[k],D?.2:.2),1));g('deep_'+f,()=>fit(mix(t.surface,t[k],D?.42:.4),0));g('pat_'+f,()=>mix(t['tint_'+f],t[k],D?.16:.2))});
+  g('tint_n',()=>t.surface);g('deep_n',()=>t.surface_2);g('pat_n',()=>mix(t.surface,t.surface_2,.7));
+  return t;
+}
+/* contrast pairs checked at load: [foreground, background, required ratio, what it is] */
+const FAM={a:'blue',p:'yellow',e:'green',d:'red',n:'grey'};
+const PAIRS=[['text','bg',4.5,'body text on the case'],['text','surface',4.5,'body text on a row'],['text','surface_2',4.5,'text on a chip'],['muted','bg',4.5,'sub-label on the case'],['muted','surface',4.5,'sub-label on a row'],
+  ['focus_fg','focus_fill',4.5,'text on the focused row'],['focus_muted','focus_fill',4.5,'sub-label on the focused row'],['focus_fill','bg',3,'focused row against the case'],['focus_fill','surface',3,'focused row against its neighbours'],['focus_ring','bg',3,'focus ring'],
+  ['accent_fg','accent',4.5,'label on the primary key'],['esc_fg','esc',4.5,'B keycap'],['play_fg','play',4.5,'play key'],['danger_fg','danger',4.5,'destructive key'],
+  ['accent_ink','surface',4.5,'blue as text'],['esc_ink','surface',4.5,'green as text'],['danger_ink','surface',4.5,'red as text'],['display_ink','display_bg',4.5,'display window text'],['display_muted','display_bg',4.5,'display window sub-label'],['control','bg',3,'toggle-off pill, panel edge'],
+  ...Object.entries(FAM).flatMap(([f,n])=>[['text','tint_'+f,4.5,n+' family tile'],['muted','tint_'+f,4.5,'sub-label on a '+n+' tile'],['text','deep_'+f,4.5,n+' sticker / icon blob']])];
+const check=t=>PAIRS.map(([f,b,need,what])=>({f,b,need,what,r:cr(t[f],t[b])}));
+
+/* ------------------------------ icons: currentColor only ------------------------------ */
+const IC={games:'M6 8h12a4 4 0 0 1 4 4v1a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4v-1a4 4 0 0 1 4-4zM7 11v3M5.5 12.5h3M16 11.5h.01M18 13.5h.01',music:'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',video:'M3 6h18v12H3zM10 9.5v5l4.5-2.5z',
+photos:'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01',layout:'M3 4h18v16H3zM3 9h18M9 9v11',motion:'M4 12h9M7 7h10M7 17h7M17 12h3',reader:'M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13',files:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',file:'M6 3h8l4 4v14H6zM14 3v4h4',
+search:'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM16 16l5 5',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',eq:'M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 7h4',
+wifi:'M2.5 9.5a14 14 0 0 1 19 0M5.5 13a9.5 9.5 0 0 1 13 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01',bt:'M7 7l10 10-5 4V3l5 4L7 17',vol:'M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
+sun:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5',moon:'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',timer:'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M9 2h6',
+cam:'M3 8h4l2-3h6l2 3h4v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',quiet:'M6 16v-5a6 6 0 0 1 9-5.2M18 11v5l2 2H8M10 21h4M3 3l18 18',lock:'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',power:'M12 3v9M6.3 6.5a8 8 0 1 0 11.4 0',
+play:'M7 4.5v15l12-7.5z',pause:'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',prev:'M6 5v14M19 5.5v13L9 12z',next:'M18 5v14M5 5.5v13L15 12z',full:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',subs:'M3 5h18v14H3zM7 11h4M14 11h3M7 15h2M12 15h5',
+chev:'M9 5l7 7-7 7',chevl:'M15 5l-7 7 7 7',check:'M4.5 12.5l5 5L20 7',save:'M5 3h11l4 4v14H5zM8 3v6h7V3M8 21v-7h8v7',load:'M12 3v12M7 10l5 5 5-5M4 20h16',exit:'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
+wand:'M4 20L15 9M17 3v4M15 5h4M20 11v2M19 12h2M9 3v2M8 4h2',copy:'M9 9h11v11H9zM5 15H4V4h11v1',sticks:'M12 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 14v4M6 21h12M12 9h.01',swap:'M4 8h14l-3-3M20 16H6l3 3',bolt:'M13 2L5 14h6l-1 8 8-12h-6z',
+palette:'M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.4.3-3 2-3H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',chip:'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+sd:'M8 3h10v18H6V7zM11 6v3M14 6v3',update:'M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5',backup:'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3zM4 6c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+dia:'M12 3l9 9-9 9-9-9z',warn:'M12 3l10 18H2zM12 10v5M12 18h.01',aa:'M3 19l5-13 5 13M5 15h6M15 19l3-8 3 8M16 17h4',shield:'M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z',heart:'M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z',
+list:'M4 6h16M4 12h16M4 18h10',trash:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',phone:'M7 2h10v20H7zM11 18h2',info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',plus:'M12 5v14M5 12h14',leds:'M12 4v2M5 7l1.5 1.5M19 7l-1.5 1.5M8 14a4 4 0 1 1 8 0c0 1.5-1 2-1 4H9c0-2-1-2.5-1-4zM10 21h4'};
+const FILL={play:1,pause:1,dia:1,bolt:1};
+const ic=(n,s=28,w=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${FILL[n]?'currentColor':'none'}" stroke="currentColor" stroke-width="${FILL[n]?1:w}" stroke-linecap="round" stroke-linejoin="round"><path d="${IC[n]}"/></svg>`;
+/* console icons: ORIGINAL drawings of each system's general hardware shape (pad, handheld, console, cabinet).
+   Never a logo, wordmark, mascot or character. 24-unit grid, 2-unit round strokes, currentColor, one or two filled details (f). */
+const dot=(x,y,r)=>`M${x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0z`;
+const SIC={
+  nes:{n:'nes',d:'M1.5 7h21v10h-21zM6.3 10.2v3.6M4.5 12h3.6M10.6 13h1.8',f:'M14.05 13a1.35 1.35 0 1 0 2.7 0a1.35 1.35 0 1 0 -2.7 0zM17.65 13a1.35 1.35 0 1 0 2.7 0a1.35 1.35 0 1 0 -2.7 0z'},   /* flat square-cornered pad: d-pad, select dash, two round buttons */
+  snes:{n:'snes',d:'M10.77 8H13.23A5.5 5.5 0 1 1 13.23 16H10.77A5.5 5.5 0 1 1 10.77 8zM7 10v4M5 12h4M17 9.6h.01M19.4 12h.01M14.6 12h.01M17 14.4h.01'},   /* dog-bone pad: two round lobes, pinched waist, four-button diamond */
+  gb:{n:'gb',d:'M4 1.5h16v16a5 5 0 0 1-5 5H4zM7 4h10v6.5H7zM8.5 14.1v3.4M6.8 15.8h3.4M14.4 17.8h.01M16.8 15.6h.01'},   /* tall portrait handheld, one big round corner, two angled buttons */
+  gbc:{n:'gbc',d:'M5 4h14v11.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 15.5zM9 13.6v3M7.5 15.1h3M14.2 16.4h.01M16.2 14.6h.01',f:'M8 6.5h8v4.5H8z'},   /* shorter portrait handheld, round bottom, lit screen */
+  gba:{n:'gba',d:'M6.5 7.5h11a4.5 4.5 0 0 1 4.5 4.5v1.5a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 13.5V12a4.5 4.5 0 0 1 4.5-4.5zM9 10.2h6v5.1H9zM5.2 11.7v2.2M4.1 12.8h2.2M18.3 14.2h.01M19.9 11.9h.01M3.5 4.5h4M16.5 4.5h4'},   /* landscape handheld, round ends, centre screen, shoulder buttons */
+  md:{n:'md',d:'M6 8A16 16 0 0 1 18 8A4.5 4.5 0 0 1 18 17A9 9 0 0 0 6 17A4.5 4.5 0 0 1 6 8zM6 10.4v3.6M4.2 12.2h3.6M14.4 12.9h.01M17 11.7h.01M19.6 10.5h.01'},   /* crescent three-button pad: arched top, two round grips, three buttons on a slant */
+  sms:{n:'sms',d:'M2 18.5V12h9.5l3-4H22v10.5zM15.5 11h4M4.5 15.2h.01M7.5 15.2h.01'},   /* angular console: low left deck, ramp up to a high right deck, two buttons */
+  gg:{n:'gg',d:'M7 6.5h10a5.5 5.5 0 0 1 0 11H7a5.5 5.5 0 0 1 0-11zM5 10.8v2.4M3.8 12h2.4M18.3 13.4h.01M20.1 11.2h.01',f:'M8.5 8.5h7v7h-7z'},   /* wide pill handheld, big lit screen */
+  mcd:{n:'mega-cd',d:'M2 15.5h20v5H2zM5 18h4M9.6 15.5A6 6 0 1 1 14.4 15.5',f:'M10.5 10a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z'},   /* a disc rising out of a slim console */
+  s32x:{n:'32x',d:'M3.5 10A8.5 6 0 0 1 20.5 10zM10 10v3.5M14 10v3.5M2 13.5h20v6.5H2zM5 16.8h4'},   /* mushroom add-on standing on a console */
+  pce:{n:'pce',d:'M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v13h-17V5a1.5 1.5 0 0 1 1.5-1.5zM7 7v3M10.3 7v3M13.7 7v3M17 7v3M3.5 14h17',f:'M8.5 12.5h7v10h-7z'},   /* small square console from above: vent slits, a card pushed into the front slot */
+  ps1:{n:'ps1',d:'M3.5 4.5h17a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-17a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2zM5.5 8.5h.01M5.5 12h.01M4.5 16h3M10 12a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0z',f:'M13.2 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0z'},   /* flat grey console from above: big round disc lid, two small buttons */
+  ngp:{n:'ngp',d:'M6.5 4h11A4.5 4.5 0 0 1 22 8.5v7a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 15.5v-7A4.5 4.5 0 0 1 6.5 4zM8.5 6.8h7v5.7h-7zM16.8 16.6h.01M19 14.6h.01M4 15.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z'},   /* rounded handheld, round clicky stick, A/B pair */
+  ngpc:{n:'ngpc',d:'M6.5 4h11A4.5 4.5 0 0 1 22 8.5v7a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 15.5v-7A4.5 4.5 0 0 1 6.5 4zM16.8 16.6h.01M19 14.6h.01M4 15.5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z',f:'M8 6.3h8v6.7H8z'},   /* same, lit screen */
+  ws:{n:'ws',d:'M2.5 6.5h19a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-19a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM8 9h9v6H8zM4.6 10.5h.01M4.6 13.5h.01M19.8 10.5h.01M19.8 13.5h.01'},   /* thin square-cornered slab, button pairs both sides */
+  a2600:{n:'2600',d:'M4.5 14.5h15a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19v-3a1.5 1.5 0 0 1 1.5-1.5zM12 14.5V8M5.8 14.5v-1.6h3.4v1.6',f:'M9.4 5.6a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z'},   /* joystick: ball-top stick on a square base, one button */
+  a7800:{n:'7800',d:'M2 19l3-8h14l3 8zM5 15.5h14',f:'M8.5 4.5h7v6.5h-7z'},   /* low wedge console, a cartridge in the top slot */
+  lynx:{n:'lynx',d:'M1.5 10l3.5-3.5h14l3.5 3.5v4l-3.5 3.5H5L1.5 14zM8 9h8v6H8zM4.7 10.8v2.4M3.5 12h2.4M19.4 10.5h.01M19.4 13.5h.01'},   /* very long handheld with cut corners */
+  arcade:{n:'arcade',d:'M6 1.5h9.5v4l-4 1.5 2 5.5h5.5v2.5L15 17v5.5H6zM17.5 12.5v-2.2',f:'M15.9 9a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z'},   /* upright cabinet in profile: marquee, recessed screen, jutting control panel with a stick */
+  ports:{n:'ports',d:'M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5zM3.5 7.25L12 12l8.5-4.75M12 12v9.5'},   /* a box (packaged ports) */
+  neogeo:{n:'neo geo',d:'M3.5 6.5h17a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-17a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM11.6 14.2h.01M14.4 12.4h.01M17.2 11.4h.01M20 11.4h.01M3.9 12a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0z',f:'M5.4 12a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0z'}   /* wide arcade stick from above: ball stick, four buttons on a rising arc */
+};
+const sic=(n,s=28)=>{const c=SIC[n];return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${c.d}"/>${c.f?`<path d="${c.f}" fill="currentColor" stroke="none"/>`:''}</svg>`};
+const batt=(n=86)=>`<span class="batw"><span class="bat${n<20?' lo':''}"><i style="width:${n}%"></i><b>${n}%</b></span></span>`;   /* V5: chunky pill, number inside */
+/* V5 clock + greeting (the mock's clock; C reads localtime() when home is entered, never ticks) */
+let CLOCK='19:42';
+const DAY=()=>{const h=+CLOCK.slice(0,2);return h<5?{g:'good night',i:'moon'}:h<12?{g:'good morning',i:'sun'}:h<18?{g:'good afternoon',i:'sun'}:h<22?{g:'good evening',i:'moon'}:{g:'good night',i:'moon'}};
+/* V5 duotone app icons: b = body at 28 % fill, d = 2-unit outline, f = solid detail. currentColor only. */
+const FIC={
+  games:{b:'M7 7h10a5 5 0 0 1 5 5v1a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5v-1a5 5 0 0 1 5-5z',d:'M7 7h10a5 5 0 0 1 5 5v1a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5v-1a5 5 0 0 1 5-5zM7 10.5v4M5 12.5h4',f:dot(16,11.2,1.3)+dot(18.6,13.8,1.3)},
+  music:{b:'M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',d:'M9 18V5.5l12-2.5v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM9 9.5l12-2.5'},
+  video:{b:'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',d:'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',f:'M10 9.2v5.6l4.8-2.8z'},
+  photos:{b:'M3 17l5-5 4 4 3-3 6 6v1H3z',d:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 17l5-5 4 4 3-3 6 6',f:dot(15.5,8.5,1.8)},
+  reader:{b:'M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5z',d:'M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13M15 9h2.5M15 12h2.5'},
+  files:{b:'M3 9h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',d:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
+  search:{b:'M11 17a6 6 0 1 1 0-12 6 6 0 0 1 0 12z',d:'M11 17a6 6 0 1 1 0-12 6 6 0 0 1 0 12zM15.5 15.5l5 5M20 2.5v3M18.5 4h3'},
+  settings:{d:'M4 7h16M4 17h16',f:dot(15,7,3)+dot(9,17,3)}};
+const fic=(n,s=40)=>{const c=FIC[n];return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">${c.b?`<path d="${c.b}" fill="currentColor" fill-opacity=".28" stroke="none"/>`:''}<path d="${c.d}" fill="none" stroke="currentColor" stroke-width="2"/>${c.f?`<path d="${c.f}" fill="currentColor" stroke="none"/>`:''}</svg>`};
+/* V5 sticker: text, family (p e d n; never a: blue is for confirm and focus-like things), icon, tilt right, absolute, raw svg */
+const stk=(t,f='n',i='',r=0,abs=0,raw='')=>`<span class="stk f${f}${r?' r':''}${abs?' abs':''}">${raw||(i?ic(i,22,2.5):'')}${t}</span>`;
+/* V5 illustrations: original flat drawings in theme tokens, no characters */
+const ILL={
+  music:(w=280)=>`<svg width="${w}" height="${w*170/240}" viewBox="0 0 240 170"><rect x="24" y="152" width="192" height="10" rx="5" fill="var(--track)"/>
+    <path d="M58 84L36 60h58l22 24zM182 84l22-24h-58l-22 24z" fill="var(--tint_p)"/><path d="M58 84h124v58a10 10 0 0 1-10 10H68a10 10 0 0 1-10-10z" fill="var(--deep_p)"/>
+    <rect x="98" y="108" width="44" height="20" rx="7" fill="var(--surface)"/>
+    <circle cx="100" cy="54" r="9" fill="var(--text)"/><path d="M108 54V22q9 3 13 13" fill="none" stroke="var(--text)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="140" cy="44" r="8" fill="var(--text)"/><circle cx="166" cy="38" r="8" fill="var(--text)"/><path d="M147 44V16l26-6v28" fill="none" stroke="var(--text)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M68 24l3 7 7 3-7 3-3 7-3-7-7-3 7-3zM192 70l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="var(--deep_e)"/></svg>`,
+  wifi:(w=112)=>`<svg width="${w}" height="${w}" viewBox="0 0 120 120"><circle cx="60" cy="62" r="54" fill="var(--deep_d)"/>
+    <path d="M26 60a48 48 0 0 1 68 0M40 74a28 28 0 0 1 40 0" fill="none" stroke="var(--text)" stroke-width="8" stroke-linecap="round"/><circle cx="60" cy="90" r="7" fill="var(--text)"/>
+    <path d="M84 20h13L84 33h13M102 6h9l-9 9h9" fill="none" stroke="var(--text)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  games:(w=200)=>`<svg width="${w}" height="${w*170/240}" viewBox="0 0 240 170"><rect x="24" y="152" width="192" height="10" rx="5" fill="var(--track)"/>
+    <path d="M78 22h84a8 8 0 0 1 8 8v122H70V30a8 8 0 0 1 8-8z" fill="var(--deep_e)"/><rect x="86" y="40" width="68" height="52" rx="8" fill="var(--surface)"/>
+    <path d="M96 128h48M96 140h30" stroke="var(--text)" stroke-width="6" stroke-linecap="round"/><path d="M120 54v24M108 66h24" stroke="var(--muted)" stroke-width="5" stroke-linecap="round"/>
+    <path d="M190 40l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="var(--deep_p)"/></svg>`,
+  photos:(w=200)=>`<svg width="${w}" height="${w*170/240}" viewBox="0 0 240 170"><rect x="24" y="152" width="192" height="10" rx="5" fill="var(--track)"/>
+    <rect x="52" y="30" width="136" height="110" rx="14" fill="var(--deep_n)" transform="rotate(-4 120 85)"/><rect x="64" y="42" width="112" height="86" rx="8" fill="var(--surface)" transform="rotate(-4 120 85)"/>
+    <path d="M70 120l30-30 22 22 16-16 34 30z" fill="var(--tint_e)" transform="rotate(-4 120 85)"/><circle cx="150" cy="66" r="10" fill="var(--deep_p)"/></svg>`};
+
+/* placeholder art: flat shapes in art_* tokens (stands in for covers, album art, photos) */
+function art(s,w=100,h=100){const F=['a','b','c','d'],p=F[s%4],q=F[(s+1+(s>>2))%4],v=s%5;let o=`<rect width="${w}" height="${h}" fill="var(--art_${p})"/>`;
+  if(v===0)o+=`<circle cx="${w*.72}" cy="${h*.7}" r="${h*.42}" fill="var(--art_${q})"/><circle cx="${w*.28}" cy="${h*.3}" r="${h*.1}" fill="var(--art_ink)"/>`;
+  if(v===1)o+=`<path d="M0 ${h*.75}L${w} ${h*.2}V${h*.55}L0 ${h}z" fill="var(--art_${q})"/><rect x="${w*.12}" y="${h*.12}" width="${w*.22}" height="${h*.22}" rx="4" fill="var(--art_lite)"/>`;
+  if(v===2)o+=`<rect x="${w*.14}" y="${h*.5}" width="${w*.18}" height="${h*.5}" fill="var(--art_ink)"/><rect x="${w*.41}" y="${h*.28}" width="${w*.18}" height="${h*.72}" fill="var(--art_${q})"/><rect x="${w*.68}" y="${h*.62}" width="${w*.18}" height="${h*.38}" fill="var(--art_lite)"/>`;
+  if(v===3)o+=`<circle cx="${w/2}" cy="${h/2}" r="${h*.38}" fill="var(--art_lite)"/><circle cx="${w/2}" cy="${h/2}" r="${h*.24}" fill="var(--art_${q})"/><circle cx="${w/2}" cy="${h/2}" r="${h*.07}" fill="var(--art_ink)"/>`;
+  if(v===4)o+=`<circle cx="${w*.74}" cy="${h*.28}" r="${h*.13}" fill="var(--art_b)"/><path d="M0 ${h*.7}L${w*.3} ${h*.42}L${w*.55} ${h*.66}L${w*.78} ${h*.5}L${w} ${h*.68}V${h}H0z" fill="var(--art_ink)"/><path d="M0 ${h*.84}L${w*.4} ${h*.66}L${w} ${h*.86}V${h}H0z" fill="var(--art_c)"/>`;
+  return `<svg class="art" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice">${o}</svg>`}
+
+/* ------------------------------ state ------------------------------ */
+const OPT={theme:[],ts:['standard','large','extra large'],cbase:['light','dark'],cacc:Object.keys(ACCENTS),ctint:Object.keys(TINTS),repeat:['all','one','off'],sleep:['off','15 min','30 min','60 min'],
+  eq:['flat','warm','bass boost','vocal','custom'],rg:['off','track','album'],xf:['off','2 s','4 s','8 s'],ssize:['small','medium','large'],atrack:['english 5.1','commentary'],speed:['1.0×','1.25×','1.5×','0.75×'],
+  what:['covers','covers + screenshots','everything'],region:['usa, europe, japan','europe, usa, japan','japan, usa, europe'],psize:['small','medium','large'],slot:['slot 1','slot 2','slot 3'],
+  face:['serif','sans'],lsp:['normal','roomy','tight'],marg:['normal','wide','narrow'],pcol:['paper','sepia','night'],sort:['name a-z','recent','size'],ival:['3 s','5 s','10 s'],fit:['fit','fill','1:1'],
+  addr:['automatic','manual'],dns:['automatic','1.1.1.1','custom'],confirm:['east (nintendo)','south (xbox)'],sfx:['off','subtle','crisp'],range:['auto','wide','narrow'],soff:['30 s','1 min','5 min','never'],
+  vso:['pause','keep audio'],out:['speaker','headphones','bluetooth'],spos:['bottom','higher','top'],aspect:['fit','fill','stretch','4:3','zoom 1.5×'],mvol:['as system','80%','60%','40%'],msort:['name a-z','recently added','most played'],vres:['ask','continue','start over'],cpu:['balanced','powersave','turbo'],iface:['console','modern'],motion:['on','reduced','off'],lights:['aurora','ember','mono','follow theme','off']};
+const NUM={vol:[0,100,5,'%'],bri:[10,100,10,'%'],gvol:[0,100,10,'%'],sdelay:[-2,2,.1,' s'],dead:[0,30,2,'%'],rs:[26,38,4,' px'],bass:[-6,6,1,' dB'],mid:[-6,6,1,' dB'],treb:[-6,6,1,' dB'],adelay:[-1,1,.1,' s'],lyoff:[-2,2,.1,' s'],chue:[-15,345,15,'°']};
+const V={fdet:0,theme:0,ts:0,cbase:0,cacc:0,ctint:1,chue:-15,wifi:1,bt:0,ssh:0,psave:1,quiet:0,shuf:0,just:1,slide:0,hidden:0,serif:1,play:1,subs:1,ph:4,vol:60,bri:70,gvol:40,sdelay:0,dead:8,rs:30,
+  mtab:1,vtab:0,like:0,ly:2,autonext:1,vrep:0,q:[0,1,2,3,4,5],bass:2,mid:0,treb:1,adelay:0,lyoff:0,out:0,spos:0,aspect:0,mvol:0,msort:0,vres:0,repeat:0,sleep:0,eq:1,rg:2,xf:0,ssize:1,atrack:0,speed:0,what:0,region:0,psize:1,slot:0,face:0,lsp:0,marg:0,pcol:0,sort:0,ival:1,fit:0,addr:0,dns:0,confirm:0,sfx:1,range:0,soff:0,vso:0,cpu:0,lights:0,iface:0,motion:0};
+const S={k:1,toast:null},SG={sdelay:2,adelay:2,lyoff:2,bass:1,mid:1,treb:1};
+
+const cur=k=>OPT[k]?OPT[k][V[k]]:k==='chue'&&V.chue<0?'from palette':(SG[k]?(V[k]>0?'+':'')+V[k].toFixed(SG[k]-1):V[k])+NUM[k][3];
+function chg(k,d,wrap){if(OPT[k]){const n=OPT[k].length;V[k]=wrap?(V[k]+d+n)%n:Math.max(0,Math.min(n-1,V[k]+d))}else{const[a,b,s]=NUM[k];let v=Math.round((V[k]+d*s)*10)/10;V[k]=v>b?(wrap?a:b):v<a?(wrap?b:a):v}after(k)}
+function customTheme(){const b=THEMES[V.cbase?'onyx':'frost'],tint=TINTS[OPT.ctint[V.ctint]],n=c=>tint?mix(c,tint,.07):c,pal=ACCENTS[OPT.cacc[V.cacc]];
+  return{base:b.base,bg:n(b.bg),surface:V.cbase?n(b.surface):b.surface,surface_2:n(b.surface_2),text:b.text,muted:b.muted,accent:V.chue<0?pal:hsl2h(V.chue,.62,V.cbase?.47:.45),esc:b.esc,play:b.play,danger:b.danger}}
+const clash=t=>hsl(t.accent)[1]<.22?null:[['esc','green (back)'],['play','yellow (playback)'],['danger','red (volume, delete)']].find(([k])=>hueGap(t.accent,t[k])<30);
+let TH;   /* the resolved theme in use */
+function setTheme(){THEMES.custom=customTheme();OPT.theme=Object.keys(THEMES);const name=OPT.theme[V.theme];TH=resolve(THEMES[name]);
+  for(const k in TH)if(k!=='base')document.documentElement.style.setProperty('--'+k,TH[k]);document.documentElement.dataset.theme=name;if(window.docTables)docTables()}
+function after(k){if(['cbase','cacc','ctint','chue'].includes(k)){if(k==='cacc')V.chue=-15;V.theme=OPT.theme.indexOf('custom')}
+  if(['theme','cbase','cacc','ctint','chue'].includes(k))setTheme();if(k==='ts')S.k=[1,1.15,1.3][V.ts];if(k==='speed'&&(V.speed===1||V.speed===2)&&window.toast)toast('this video may stutter at '+cur('speed'));
+  if(k==='iface'&&V.iface===1&&window.toast)toast('modern ui is drawn in pocketos-v3-te-mock.html');if(window.syncBar)syncBar()}
+
+/* ------------------------------ kit ------------------------------ */
+const q=s=>String(s).replace(/"/g,'&quot;');
+const at=o=>['go','gs','sheet','tog','cyc','step','set','toast','act','h','dt','ds'].map(k=>o[k]!=null?` data-${k}="${q(o[k])}"`:'').join('')+(o.close?' data-close':'');
+const tg=on=>`<span class="tg${on?' y':''}"><i>${on?ic('check',24,3):''}</i></span>`;
+/* big row. o: i icon, t title, s sub-label, v value, tog/step/cyc/set/go/sheet/toast, dg destructive, sm small, h help sentence */
+function R(o){let v='';
+  if(o.tog)v=`<span class="rv">${V[o.tog]?'on':'off'}</span>${tg(V[o.tog])}`;
+  else if(o.step)v=`<span class="rv">${ic('chevl',26,3).replace('<svg','<svg class="ch"')}<span class="el">${cur(o.step)}</span>${ic('chev',26,3).replace('<svg','<svg class="ch"')}</span>`;
+  else if(o.cyc)v=`<span class="rv"><span class="el">${cur(o.cyc)}</span></span>`;
+  else if(o.set){const[k,x]=o.set.split('=');v=V[k]==x?`<span class="rv">${ic('check',34,3)}</span>`:''}
+  else v=`<span class="rv">${o.v?`<span class="el">${o.v}</span>`:''}${o.go||o.sheet?ic('chev',26,3):''}</span>`;
+  return `<div class="row f${o.dg?' dg':''}${o.sm?' sm':''}${o.cp?' cp':''}"${at(o)}>${o.si?`<span class="ri">${sic(o.si,40)}</span>`:o.pic!=null?`<span class="ri" style="overflow:hidden">${art(o.pic)}</span>`:o.num?`<span class="ri tS">${o.num}</span>`:o.i?`<span class="ri">${ic(o.i,32)}</span>`:''}<span class="rt"><b class="el">${o.t}</b>${o.s?`<s><span class="el">${o.s}</span></s>`:''}</span>${v}</div>`}
+/* complete menus: X() rows render inline, at the compact height, further down the same list.
+   LS() puts one non-focusable "more options" label before the first of them. XT feeds the "further down" line under each screen. */
+let XT=[];const XM='<!--x-->',X=o=>{XT.push(o.t);return XM+R({...o,sm:0,cp:1})};
+const GRP=`<div class="grp">more options</div>`;
+const chip=(t,i)=>`<span class="chip">${i?ic(i,20):''}${t}</span>`;
+const key=(t,o={})=>`<div class="key f ${o.c||''}"${at(o)}${o.st?` style="${o.st}"`:''}>${o.i?ic(o.i,o.is||30):''}${t}</div>`;
+const bar=(pct,c='')=>`<span class="tr ${c}"><i style="width:${pct}%"></i></span>`;
+const SH=(title,sub,inner,cls='',st='')=>`${cls.includes('nv')?'':'<div class="veil"></div>'}<div class="sheet ${cls}" style="${st}"><div class="sh"><b class="tH">${title}</b><span class="tS mu el">${sub||''}</span></div>${inner}</div>`;
+const LS=rows=>`<div class="list scroll">${rows.replace(XM,GRP)}</div>`;
+const MORE=(st,sub,rows)=>st.sheet==='more'?SH('more',sub,LS(rows)):'';
+const help=()=>`<div class="help">${ic('info',26)}<span class="ht"></span></div>`;
+const KW={L1:1,R1:1,L2:1,R2:1,MENU:1,'L1 R1':1};
+const H=(a,full)=>`<div class="hint">${a.map(([k,l])=>`<span class="hk"><span class="kc ${k==='A'||k==='B'?k:''}${KW[k]?' w':''}">${k==='<>'?ic('chevl',18,3):k}</span>${k==='<>'?`<span class="kc" style="margin-left:-4px">${ic('chev',18,3)}</span>`:''}${l}</span>`).join('')}<span class="meta"><span class="pos"></span></span></div>`;
+function T(r){const c=r.c||[];return `<div class="top">${r.home?`<h1>Pocket<em>OS</em></h1>`:`<span class="cr">${c.slice(0,-1).map(x=>x+ic('chev',20,2.5)).join('')}</span><h1>${c[c.length-1]}</h1>`}<span class="r">${r.tr||''}${V.wifi?ic('wifi',30):''}${V.bt?ic('bt',28):''}<span class="clk">${CLOCK}</span>${batt(86)}</span></div>`}
+const NA='not drawn in this mock: same row pattern';
+const DOTS=n=>`<span class="dots">${[0,1,2,3,4].map(i=>`<i class="${i===n?'y':''}"></i>`).join('')}</span>`;   /* first-boot step */
+/* first boot: tiny flat drawings of each interface, theme tokens only (128 x 96) */
+const pvR=(x,y,w,h,r,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="var(--${c})"/>`;
+const PV_CONSOLE=()=>`<svg viewBox="0 0 128 96" preserveAspectRatio="xMidYMid meet">${pvR(0,0,128,96,0,'bg')}${pvR(0,0,128,11,0,'band')}${pvR(8,4,30,3,1.5,'muted')}
+  ${[0,1,2].map(i=>pvR(8,17+i*22,112,19,5,i?'surface':'focus_fill')+pvR(12,20.5+i*22,12,12,3,i?'surface_2':'focus_fg')+pvR(29,23.5+i*22,i?44:52,5,2.5,i?'text':'focus_fg')+pvR(29,30+i*22,28,3,1.5,i?'muted':'focus_muted')).join('')}
+  ${pvR(8,85,9,7,3.5,'accent')}${pvR(20,85,9,7,3.5,'esc')}${pvR(108,86,12,4,2,'muted')}</svg>`;
+const PV_MODERN=()=>`<svg viewBox="0 0 128 96" preserveAspectRatio="xMidYMid meet">${pvR(0,0,128,96,0,'bg')}${pvR(0,0,128,9,0,'band')}${pvR(6,3,22,3,1.5,'muted')}
+  ${[0,1,2,3].map(i=>pvR(6+i*24,13,21,6,3,i?'surface':'surface_2')).join('')}
+  ${[0,1,2,3,4,5,6,7].map(i=>pvR(6+(i%4)*30,24+Math.floor(i/4)*28,26,24,5,'surface')+pvR(10+(i%4)*30,28+Math.floor(i/4)*28,8,8,2,'surface_2')+pvR(10+(i%4)*30,41+Math.floor(i/4)*28,14,3,1.5,'text')).join('')}
+  <rect x="4" y="22" width="30" height="28" rx="7" fill="none" stroke="var(--focus_ring)" stroke-width="2"/>${pvR(6,85,7,6,3,'accent')}${pvR(16,85,7,6,3,'esc')}${pvR(110,86,12,4,2,'muted')}</svg>`;
+
+/* ------------------------------ screens ------------------------------
+   each: id, n name, cap caption, t [everyday one-liner] (the "further down" line is generated from X rows), b back target, y sheet opened by Y, r(st) -> parts */
+const APPS=[['games','games','214 games','systems'],['music','music','96 songs','mlib'],['video','video','4 to continue','vlib'],['photos','photos','148 photos','photos'],['reader','reader','dune · 21%','reader'],['files','files','61 GB free','files'],['search','search','everything',''],['settings','settings','','settings']];
+/* [icon key (SIC), short name, full name, games] */
+const SYS=[['nes','nes','nintendo entertainment system',86],['snes','snes','super nintendo',48],['gb','gb','game boy',64],['gbc','gbc','game boy color',41],['gba','gba','game boy advance',112],
+  ['md','md','mega drive / genesis',57],['sms','sms','master system',22],['gg','gg','game gear',18],['mcd','mega-cd','mega-cd / sega cd',6],['s32x','32x','32x',4],['pce','pce','pc engine',31],['ps1','ps1','playstation',23],
+  ['ngp','ngp','neo geo pocket',7],['ngpc','ngpc','neo geo pocket color',14],['ws','ws','wonderswan',9],['a2600','2600','atari 2600',38],['a7800','7800','atari 7800',12],['lynx','lynx','lynx',10],['arcade','arcade','arcade',64],['neogeo','neo geo','neo geo',12],['ports','ports','ports',9]];
+const crumbI=(k,t)=>`<span style="display:inline-flex;align-items:center;gap:12px">${sic(k,32)}${t}</span>`;   /* system icon in the top-band title */
+const GAMES=[['Chrono Trigger','continue · saved 12 min ago','Chrono Trigger (USA).sfc · 4.1 MB'],['Super Metroid','played yesterday','Super Metroid (JU).sfc · 3.0 MB'],['EarthBound','not played yet','EarthBound (USA).sfc · 3.1 MB'],['F-Zero','played 3 weeks ago','F-Zero (USA).sfc · 0.5 MB'],['Secret of Mana','not played yet','Secret of Mana (USA).sfc · 2.0 MB'],['Star Fox','played in october','Star Fox (USA).sfc · 1.0 MB']];
+const FILES=[['files','snes','folder · 48 games','48 items · 212 MB · 30 nov'],['files','gba','folder · 112 games','112 items · 1.4 GB · 28 nov'],['file','Chrono Trigger (USA).sfc','super nintendo game','4.1 MB · 2 oct 2026'],['file','cover-notes.txt','text','2 KB · 14 aug 2026'],['file','.gamelist.bak','backup file','18 KB · hidden']];
+const SET=[['wifi','network',()=>V.wifi?'home-5g':'wi-fi off','net'],['sun','display',()=>`${V.bri}% · ${cur('ts')} text`,'display'],['palette','customization',()=>`${cur('theme')} · lights ${cur('lights')}`,'theme'],['vol','audio',()=>`volume ${V.vol}%`,''],['moon','power & sleep',()=>`screen off after ${cur('soff')}`,''],['sticks','controls',()=>'sticks calibrated','ctrl'],
+  ['games','gaming',()=>'resume games on',''],['shield','privacy & history',()=>'lock screen on','lock'],['sd','storage',()=>'61 GB free',''],['clock','date & time',()=>'set automatically',''],['chip','system',()=>'0.9.2 · up to date','sys']];
+const SONGS=[['Says','Nils Frahm','Spaces','8:18'],['Familiar','Nils Frahm','Spaces','3:26'],['Hammers','Nils Frahm','Spaces','7:18'],['An Ending (Ascent)','Brian Eno','Apollo','4:26'],['Avril 14th','Aphex Twin','Drukqs','2:05'],['Re: Stacks','Bon Iver','For Emma, Forever Ago','6:41']];
+const ALBUMS=[['Spaces','Nils Frahm','2013',11],['Apollo','Brian Eno','1983',12],['Drukqs','Aphex Twin','2001',30],['For Emma, Forever Ago','Bon Iver','2007',9],['Felt','Nils Frahm','2011',9],['Music for Airports','Brian Eno','1978',4]];
+const ARTISTS=[['Aphex Twin','1 album · 30 songs'],['Bon Iver','1 album · 9 songs'],['Brian Eno','2 albums · 16 songs'],['Nils Frahm','2 albums · 20 songs']];
+const PLS=[['road trip','24 songs · 1 h 38'],['focus','41 songs · 3 h 02'],['liked songs','18 songs'],['recently added','made for you · 30 songs']];
+const LY=['paper lanterns on the water','drifting where the river bends','count them as they pass the harbour','one for every year we spent','hold the last one till the morning','let it go when the light comes in'];   /* original placeholder lines */
+const VIDS=[['e2 · The Tide Table','24:10',70,'7 min left','1080p h264',0],['Big Buck Bunny','9:56',38,'6 min left','720p h264',0],['Sintel','14:48',12,'13 min left','4k hevc · may stutter',1],['Tears of Steel','12:14',55,'5 min left','1080p h264',0]];
+const tabs=(a,n)=>`<div class="tabs"><span class="kc w">L1</span>${a.map((t,i)=>`<span class="tb${i===n?' y':''}">${t}</span>`).join('')}<span class="kc w" style="margin-left:auto">R1</span></div>`;
+const tk=(i,toast,z)=>`<div class="key sq f" data-toast="${toast}" style="width:${z}px;height:${z}px">${ic(i,z*.42,2.5)}</div>`;                                  /* transport key */
+const sk=(i,t,v,o,on)=>`<div class="key f sm${on?' y':''}"${at(o)} style="flex:1;padding:0 8px;gap:8px;font-size:calc(22px*var(--k))">${ic(i,24)}<span class="el">${t}${v?' '+v:''}</span></div>`;   /* state key: says its state */
+const SONGACT=()=>R({i:'next',t:'play next',toast:'plays next',close:1,sm:1})+R({i:'list',t:'add to up next',toast:'added to up next',close:1,sm:1})+R({i:'plus',t:'add to playlist',sheet:'addto',sm:1});
+const ADDTO=()=>SH('add to playlist','',LS(R({i:'plus',t:'new playlist',sheet:'newpl',sm:1})+PLS.slice(0,3).map(([t,s],i)=>R({pic:i*7+1,t,s,toast:'added to '+t,close:1,sm:1})).join('')));
+const NEWPL=(v='new playlist',n='evening')=>SH(v,'',`<div class="row sm" style="margin:0 9px"><span class="ri">${ic('aa',30)}</span><span class="rt"><b class="el">${n}</b></span><span class="rv">name</span></div><div class="rw" style="padding:9px;flex-wrap:wrap">${key(v==='rename'?'save':'create',{c:'pri',close:1,toast:v==='rename'?'renamed':'playlist “'+n+'” created',st:'flex:1'})}${key('type a name',{i:'aa',toast:'on-screen keyboard: '+NA,st:'flex:1'})}${key('cancel',{close:1,st:'flex:1'})}</div>`,'dlg');
+const AFAM=['a','p','d','e','p','a','n','n'],APAT=['pg','pd','ps','pd','ps','pg','pr','pd'];   /* V5: family + pattern per home app */
+const appTile=(i,t,s,o,f,p)=>`<div class="cell f tn f${f} ${p}"${at(o)} style="width:218px;height:calc(170px*var(--k));flex:none"><span class="ri" style="width:70px;height:70px">${fic(i,42)}</span><div class="col" style="gap:2px"><b class="tP el">${t}</b><span class="tM mu el">${s}&nbsp;</span></div></div>`;
+const SYSSTK={nes:['3 new','e','plus'],md:['2 new','e','plus'],gba:['most played','p','heart'],arcade:['3 need files','d','warn'],ps1:['all art','n','check']};
+const tile=(i,t,s,o,st='')=>`<div class="cell f${o.y?' y':''}"${at(o)} style="${st}"><span class="ri">${ic(i,36)}</span><div class="col" style="gap:2px"><b class="tP el">${t}</b><span class="tM mu el">${s}&nbsp;</span></div></div>`;
+const cct=(i,t,s,o)=>`<div class="cell f${o.on?' y':''}"${at(o)} style="height:calc(112px*var(--k));padding:14px 18px"><div class="rw" style="justify-content:space-between">${ic(i,32)}${o.on?ic('check',28,3):''}</div><div class="col" style="gap:0"><b class="tS el" style="font-weight:650">${t}</b><span class="tM mu el">${s}</span></div></div>`;
+
+const DEF=[
+{id:'home',n:'home',cap:'V5: a greeting for the time of day, then the continue card in its app colour with the real cover (game box, album art or video thumbnail, whichever you were in) leaning in like a sticker. The now-playing strip is in the yellow family; the eight app tiles each have a colour family, a flat pattern and a duotone icon. The focused tile lifts 4 px and tilts 1° on a spring; the inverse plate with its inner line is still the only focus.',
+ t:['greeting, continue card with cover art, now-playing strip, app tiles. Y = recent, search, text size.'],y:'more',
+ r:st=>({home:1,body:`<div class="greet"><span class="blob fp" style="width:54px;height:54px;border-radius:18px">${ic(DAY().i,30)}</span><b class="tH el" style="flex:none">${DAY().g}</b><span class="tS mu el" style="margin-left:4px">a game and a song are waiting</span></div>
+   <div class="cell f g1 tn fa pg" data-go="pause" style="flex-direction:row;justify-content:flex-start;align-items:center;gap:32px;padding:14px 26px 14px 34px"><div class="cover" style="height:calc(100% - 10px);aspect-ratio:3/4">${art(3,75,100)}</div>
+   <div class="col g1" style="justify-content:center;gap:8px"><span class="tM mu">continue · game</span><b class="tH el">Chrono Trigger</b><span class="tS mu el">super nintendo · 18 h played</span><div class="rw" style="gap:12px;margin-top:8px;align-items:center">${stk('saved 12 min ago','e','save')}${stk('snes','n','',1,0,sic('snes',24))}</div></div></div>
+   <div class="cell f tn fp" data-go="music" style="flex:none;flex-direction:row;justify-content:flex-start;align-items:center;gap:16px;padding:0 22px 0 12px;height:calc(80px*var(--k))"><div class="pic" style="width:58px;height:58px;border-radius:14px">${art(8)}</div><div class="col g1" style="gap:1px"><b class="tS el" style="font-weight:650">Says</b><span class="tM mu el">Nils Frahm · ${V.play?'playing':'paused'} · 2:14 of 8:18</span></div><span style="width:150px;display:flex">${bar(27,'p')}</span>${ic(V.play?'pause':'play',34)}</div>
+   <div class="tiles scroll">${APPS.map(([i,t,s,g],j)=>appTile(i,t,s,g?{go:g}:{toast:NA},AFAM[j],APAT[j])).join('')}</div>`,
+  hints:[['A','open'],['Y','more'],['X','search'],['MENU','control center']],
+  sheet:MORE(st,'home',R({i:'clock',t:'recent activity',s:'everything you opened lately',toast:NA,sm:1})+R({i:'search',t:'search',s:'games, music, videos, books, files',toast:NA,sm:1})+R({i:'aa',t:'text size',step:'ts',sm:1})+X({i:'update',t:'restart the interface',s:'keeps music playing',toast:'interface restarted',sm:1})+X({i:'phone',t:'device address',v:'192.168.1.42',sm:1}))})},
+
+{id:'systems',n:'games · systems',cap:'V5: each console icon sits on a colour blob, the game count is a sticker, and a few systems carry a second sticker worth knowing (new games, most played, missing files). Stickers and blobs use the yellow, green, red and grey families, never blue, so they cannot be read as focus or a button. Icons are original hardware silhouettes, never logos or characters (section 09).',b:'home',
+ t:['icon, name, full name, number of games.'],y:'more',x:()=>go('art'),
+ r:st=>({c:['games'],body:`<div class="grid scroll" style="grid-template-columns:repeat(3,1fr);grid-auto-rows:calc((100% - 14px)/2)">${SYS.map(([k,a,b,n],j)=>{const x=SYSSTK[k];return `<div class="cell f" data-go="wall"><div class="rw" style="justify-content:space-between;align-items:flex-start"><span class="ri sysi dp f${'pen'[j%3]}">${sic(k,64)}</span><div class="col" style="gap:10px;align-items:flex-end;padding-top:4px">${stk(n+' games','n','',j%2)}${x?stk(x[0],x[1],x[2],1-j%2):''}</div></div><div class="col" style="gap:0"><b class="tD el">${a}</b><span class="tS el">${b}</span></div></div>`}).join('')}</div>`,
+  hints:[['A','open'],['B','back'],['X','game art'],['Y','more']],
+  sheet:MORE(st,'games',R({i:'heart',t:'favourites',v:'12 games',toast:NA,sm:1})+R({i:'clock',t:'recently played',toast:NA,sm:1})+R({i:'wand',t:'game art',s:'412 of 480 games have art',go:'art',sm:1})+X({i:'chip',t:'bios files',s:'3 arcade games need files',toast:NA,sm:1})+X({i:'files',t:'rescan the games folder',toast:'found 480 games',sm:1}))})},
+
+{id:'wall',n:'games · wall',cap:'Four covers per page with a thick focus ring, and a reading-size title band for the focused game. A plays; nothing else is needed. V5: the focused cover lifts and tilts; games you have not played yet wear a green “new” sticker, the favourite a yellow one.',b:'systems',
+ t:['cover, name, when you last played. Y = favourite, save slots, fix art.'],y:'more',
+ r:st=>({c:['games',crumbI('snes','super nintendo')],body:`<div class="tiles scroll" style="padding:16px 10px 10px;margin:-10px -10px 0">${GAMES.map(([t,s,f],i)=>`<div class="pic f" data-go="pause" data-dt="${q(t)}" data-ds="${q(s)}" data-df="${q(f)}" style="width:222px;height:312px">${art(i*3+3,75,100)}${s.startsWith('not played')?stk('new','e','',0,1):i===0?stk('fave','p','heart',1,1):''}</div>`).join('')}</div>
+   <div class="rw g1" style="align-items:center;gap:20px"><div class="col g1" style="gap:6px"><b class="tH el dt"></b><span class="tS mu el ds"></span></div>
+   <div class="key pri" style="pointer-events:none">${ic('play',28)}play</div></div>`,
+  hints:[['A','play'],['B','back'],['Y','more'],['L1 R1','page',1]],
+  sheet:MORE(st,'this game',R({i:'heart',t:'add to favourites',toast:'added to favourites',close:1,sm:1})+R({i:'save',t:'save slots',v:'3 saves',go:'pause',sm:1})+R({i:'wand',t:'fix the cover',s:'pick the right match',go:'art',sm:1})+X({i:'settings',t:'emulator settings',s:'for this game or the whole system',toast:NA,sm:1})+X({i:'chip',t:'core',v:'snes9x',toast:NA,sm:1})+X({i:'trash',t:'delete the game file',dg:1,toast:NA,sm:1}))})},
+
+{id:'pause',n:'game · pause menu and lite player',cap:'MENU in a game. Four big choices on the left, the save slots as pictures on the right. “music” opens the lite player in the same drawer: transport, a session-only music volume, and the way to the full player.',b:'wall',full:1,
+ t:['resume, save, load, music (lite player), quit; three slots with thumbnails.'],y:'more',
+ r:st=>({body:`<div class="disp" style="position:absolute;inset:0;border-radius:0;overflow:hidden"><div style="position:absolute;inset:0;opacity:.3">${art(3,133,90)}</div></div>
+   <div class="col" style="position:absolute;left:0;top:0;bottom:0;width:520px;background:var(--bg);border-right:2px solid var(--control);padding:24px 22px 12px"><div class="rw" style="gap:16px;flex:none;padding:0 6px;align-items:center"><span class="ri" style="width:64px;height:64px;border-radius:18px;background:var(--surface);display:grid;place-items:center;flex:none">${sic('snes',40)}</span><div class="col g1" style="gap:2px"><span class="tM mu">paused · super nintendo</span><b class="tH el">Chrono Trigger</b></div></div>
+   ${LS(R({i:'play',t:'resume',toast:'back in the game',sm:1})+R({i:'save',t:'save here',step:'slot',sm:1})+R({i:'load',t:'load a save',s:'pick a slot on the right',sm:1})+R({i:'music',t:'music',v:V.play?'playing':'paused',sheet:'lite',sm:1})+R({i:'exit',t:'quit',s:'saves to the auto slot first',go:'wall',sm:1})+X({i:'vol',t:'game volume',s:'vs the music',step:'gvol'})+X({i:'settings',t:'emulator settings',toast:NA})+X({i:'chip',t:'native retroarch menu',toast:NA}))}</div>
+   <div class="col" style="position:absolute;left:548px;right:28px;top:24px;bottom:12px;color:var(--display_ink)"><span class="tS" style="flex:none">save slots</span>${[['auto','12 min ago','1.2 MB · 14:02'],['slot 1','yesterday','1.2 MB · 5 dec 21:40'],['slot 2','empty','']].map(([a,b,c],i)=>`<div class="cell f g1" data-toast="${b==='empty'?'saved to slot 2':'loaded '+a}" style="flex-direction:row;justify-content:flex-start;align-items:center;gap:18px;padding:14px;color:var(--text)"><div class="pic" style="height:100%;aspect-ratio:4/3">${b==='empty'?'':art(3+i*5,133,100)}</div><div class="col" style="gap:2px"><b class="tP">${a}</b><span class="tS mu">${b}</span></div></div>`).join('')}</div>`,
+  hints:st.sheet==='lite'?[['A','select'],['B','back to pause'],['L1 R1','previous / next']]:[['A','choose'],['B','resume'],['L2','quick save',1],['Y','more']],
+  sheet:st.sheet==='lite'?SH('music','in this game only',`<div class="rw" style="align-items:center;gap:16px;padding:0 6px;flex:none"><div class="pic" style="width:92px;height:92px">${art(8)}</div><div class="col g1" style="gap:2px"><b class="tP el">Says</b><span class="tS mu el">Nils Frahm</span></div></div><div class="rw" style="align-items:center;gap:10px;padding:0 6px;flex:none"><span class="tM">2:14</span>${bar(27,'p')}<span class="tM mu">8:18</span></div>
+    <div class="rw" style="gap:14px;padding:9px;flex:none;justify-content:center">${tk('prev','previous track',88)}<div class="key sq ply f" data-tog="play" style="width:88px;height:88px">${ic(V.play?'pause':'play',40)}</div>${tk('next','next track',88)}</div>`+
+    LS(R({i:'vol',t:'volume',s:'this game',step:'mvol',sm:1})+R({i:'list',t:'up next',v:'road trip',go:'mqueue',sm:1})+R({i:'music',t:'open the full player',s:'the game stays paused',go:'music',sm:1})),'nv','left:0;right:auto;width:520px;top:0;bottom:72px;max-height:none;border:0;border-right:2px solid var(--control);border-radius:0;padding:24px 22px 12px'):
+   MORE(st,'in game',R({i:'cam',t:'take a screenshot',toast:'screenshot saved to photos',close:1,sm:1})+R({i:'heart',t:'add to favourites',toast:'added to favourites',close:1,sm:1})+X({i:'save',t:'save scope',s:'where settings changes are kept',v:'this game',toast:NA,sm:1})+X({i:'bolt',t:'cpu profile',cyc:'cpu',sm:1}))})},
+
+{id:'art',n:'game art',cap:'One number, one sentence, one blue key. The job keeps going when you leave. A on a system row opens the “is this the right game?” sheet.',b:'systems',y:'more',
+ t:['get missing art, pause, per-system rows; fix a match by picking a picture.'],
+ r:st=>({c:['games','game art'],body:`<div class="disp col" style="flex:none;padding:20px 26px;gap:10px"><div class="rw" style="align-items:baseline;gap:14px"><b class="tD">412 of 480</b><span class="tS mu">games have art</span></div>${bar(86,'p')}<span class="tS mu el">getting super nintendo now · about 2 min left</span></div>
+   <div class="rw" style="flex:none">${key('get missing art',{c:'pri',i:'load',toast:'getting 68 pictures · you can leave this screen',st:'flex:1'})}${key('pause',{i:'pause',toast:'paused · resumes when you come back'})}</div>
+   ${LS(R({si:'snes',t:'super nintendo',s:'46 of 48 · 2 to check',sheet:'fix'})+R({si:'gba',t:'game boy advance',s:'98 of 112 · 14 missing',sheet:'fix'})+R({si:'ps1',t:'playstation',s:'23 of 23 · complete',v:ic('check',30,3)})+R({si:'arcade',t:'arcade',s:'61 of 64 · 3 missing',sheet:'fix'}))}`,
+  hints:st.sheet?[['A','use this'],['B','close']]:[['A','open'],['B','back'],['Y','more']],
+  sheet:st.sheet==='fix'?SH('is this the right game?','ct_usa_v1.sfc',`<div class="rw" style="flex:none">${[['Chrono Trigger','usa · 1995'],['Chrono Trigger','japan · 1995'],['Chrono Cross','usa · 2000']].map(([a,b],i)=>`<div class="cell f g1" data-toast="cover saved" data-close style="flex-direction:row;justify-content:flex-start;gap:14px;padding:12px;align-items:center"><div class="pic" style="width:84px;height:112px">${art(i*4+3,75,100)}</div><div class="col g1" style="gap:2px"><b class="tS el" style="font-weight:650">${a}</b><span class="tM mu el">${b}</span></div></div>`).join('')}</div>`+
+    LS(R({i:'search',t:'none of these',s:'search by name',toast:NA,sm:1})+R({i:'exit',t:'keep without a cover',close:1,sm:1}))):MORE(st,'game art',R({i:'photos',t:'what to get',step:'what',sm:1})+R({i:'pause',t:'pause all',toast:'paused · resumes when you come back',close:1,sm:1})+X({i:'chip',t:'match by checksum',s:'exact, slower',v:'md5',toast:'matched: chrono trigger (usa)',close:1,sm:1})+X({i:'list',t:'region order',cyc:'region',sm:1})+X({i:'photos',t:'picture size',cyc:'psize',sm:1})+X({i:'files',t:'art folder',v:'.pocketos/art · 212 MB'}))})},
+
+{id:'mlib',n:'music · library',cap:'Five tabs switched with L1 / R1: songs, albums, artists, playlists, folders. Albums are a grid of covers; lists show art on every row. X opens the letter jump.',b:'home',y:'more',
+ t:['browse and play. Y = shuffle all, play next, add to queue, add to playlist.'],lb:d=>{V.mtab=(V.mtab+d+5)%5;ST.mlib.fi=0;ST.mlib.sheet=null},x:()=>{ST.mlib.sheet='letters';ST.mlib.sf=18},
+ r:st=>{const T5=['songs','albums','artists','playlists','folders'],b=[
+   ()=>LS(SONGS.map(([t,a,al,d],i)=>R({pic:i+8,t,s:`${a} · ${al}`,v:d,go:'music'})).join('')),
+   ()=>`<div class="grid scroll" style="grid-template-columns:repeat(3,1fr);grid-auto-rows:310px">${ALBUMS.map(([t,a,y,n],i)=>`<div class="cell f" data-go="malbum" style="padding:14px;gap:10px"><div class="pic" style="width:100%;flex:1;min-height:0">${art(i*3+8)}</div><div class="col" style="gap:1px"><b class="tS el" style="font-weight:650">${t}</b><span class="tM mu el">${a}</span></div></div>`).join('')}</div>`,
+   ()=>LS(ARTISTS.map(([t,s],i)=>R({pic:i*4+3,t,s,go:'martist'})).join('')),
+   ()=>LS(R({i:'plus',t:'new playlist',sheet:'newpl'})+PLS.map(([t,s],i)=>R({pic:i*7+1,t,s,go:'mpl'})).join('')),
+   ()=>LS([['Nils Frahm','2 folders · 20 files'],['Brian Eno','2 folders · 16 files'],['Aphex Twin','1 folder · 30 files'],['loose files','7 files']].map(([t,s])=>R({i:'files',t,s,toast:NA})).join(''))];
+  return{c:['music'],body:tabs(T5,V.mtab)+b[V.mtab](),
+  hints:st.sheet==='letters'?[['A','jump'],['B','close']]:st.sheet?[['A','choose'],['B','close']]:[['A',V.mtab?'open':'play'],['B','back'],['L1 R1','tab'],['X','jump to letter'],['Y','more']],
+  sheet:st.sheet==='letters'?SH('jump to','',`<div class="grid" style="grid-template-columns:repeat(9,1fr);gap:8px;flex:none">${'abcdefghijklmnopqrstuvwxyz#'.split('').map(l=>`<div class="cell f" data-toast="jumped to ${l}" data-close style="height:calc(72px*var(--k));padding:0;align-items:center;justify-content:center"><b class="tH">${l}</b></div>`).join('')}</div>`):st.sheet==='newpl'?NEWPL():st.sheet==='addto'?ADDTO():
+   MORE(st,'music',R({i:'swap',t:'shuffle everything',toast:'shuffling 96 songs',close:1,go:'music',sm:1})+SONGACT()+X({i:'list',t:'sort',step:'msort',sm:1})+X({i:'update',t:'rescan the music folder',toast:'found 96 songs',sm:1}))}}},
+
+{id:'malbum',n:'music · album',cap:'Cover, two facts, one yellow key. The track list is the rest of the screen; A on a track plays the album from there.',b:'mlib',y:'more',
+ t:['play, shuffle, tracks. Y = play next, add to queue, add to playlist, go to artist.'],
+ r:st=>({c:['music','Spaces'],body:`<div class="rw g1" style="gap:20px"><div class="col" style="width:290px;padding:9px 0 0 9px;gap:10px"><div class="pic" style="width:240px;height:240px">${art(8)}</div><div class="col" style="gap:2px"><b class="tP el">Spaces</b><span class="tS mu el">Nils Frahm · 2013</span></div>
+   <div class="rw" style="gap:14px">${key('play',{c:'ply sm',i:'play',go:'music',st:'flex:1;padding:0 12px'})}${key('',{c:'sm',i:'swap',toast:'shuffling spaces',st:'padding:0 22px'})}</div></div>
+   ${LS(SONGS.slice(0,3).concat([['Went Missing','','','5:49'],['Over There, It\'s Raining','','','5:58'],['Unter','','','2:11']]).map(([t,,,d],i)=>R({num:i+1,t,v:d,go:'music',sm:1})).join(''))}</div>`,
+  hints:st.sheet?[['A','choose'],['B','close']]:[['A','play'],['B','back'],['Y','more']],
+  sheet:st.sheet==='addto'?ADDTO():MORE(st,'spaces',SONGACT()+R({i:'music',t:'go to the artist',go:'martist',sm:1})+X({i:'files',t:'show in files',s:'Music/Nils Frahm/Spaces',go:'files',sm:1}))})},
+
+{id:'martist',n:'music · artist',cap:'Play all is the one yellow key. Albums as covers you can read, then the songs you play most.',b:'mlib',y:'more',
+ t:['play all, albums, top songs.'],
+ r:st=>({c:['music','Nils Frahm'],body:`<div class="rw" style="flex:none;align-items:center;gap:20px;padding:9px 9px 0"><div class="pic" style="width:96px;height:96px;border-radius:48px">${art(3)}</div><div class="col g1" style="gap:2px"><b class="tH el">Nils Frahm</b><span class="tS mu el">2 albums · 20 songs</span></div>${key('play all',{c:'ply',i:'play',go:'music'})}</div>
+   <div class="tiles scroll" style="margin-top:4px">${[['Spaces','2013',8],['Felt','2011',20]].map(([t,y,s])=>`<div class="cell f" data-go="malbum" style="width:300px;height:calc(116px*var(--k));flex:none;flex-direction:row;justify-content:flex-start;align-items:center;gap:16px;padding:12px"><div class="pic" style="height:100%;aspect-ratio:1">${art(s)}</div><div class="col g1" style="gap:2px"><b class="tP el">${t}</b><span class="tM mu">${y}</span></div></div>`).join('')}</div>
+   ${LS(SONGS.slice(0,3).map(([t,a,al,d],i)=>R({pic:i+8,t,s:al,v:d,go:'music'})).join(''))}`,
+  hints:st.sheet?[['A','choose'],['B','close']]:[['A','open'],['B','back'],['Y','more']],
+  sheet:st.sheet==='addto'?ADDTO():MORE(st,'nils frahm',R({i:'swap',t:'shuffle this artist',toast:'shuffling 20 songs',go:'music',sm:1})+SONGACT())})},
+
+{id:'music',fi:1,n:'music · now playing',cap:'The whole player on one screen: art, three lines, scrub bar with time, transport, then shuffle / repeat / like as keys that say their state, and volume. Play is the only yellow thing.',b:'mlib',y:'more',x:()=>go('mqueue'),lb:d=>toast(d<0?'previous track':'next track'),
+ t:['transport, shuffle, repeat, like, volume. X = up next. Y = lyrics, add to playlist, sleep timer, play through.'],
+ r:st=>({c:['music','now playing'],body:`<div class="rw g1" style="align-items:center;gap:28px"><div class="pic" style="width:340px;height:340px;max-height:100%">${art(8)}</div>
+   <div class="col g1" style="gap:8px"><span class="tM mu">playing from spaces · 4 of 12</span><b class="tH el">Says</b><span class="tP mu el">Nils Frahm · Spaces</span>
+   <div class="rw" style="align-items:center;gap:12px;margin-top:4px"><span class="tM">2:14</span>${bar(27,'p')}<span class="tM mu">8:18</span></div>
+   <div class="rw" style="gap:16px;padding:9px 0 3px 9px">${tk('prev','previous track',100)}<div class="key sq ply f" data-tog="play" style="width:100px;height:100px">${ic(V.play?'pause':'play',48)}</div>${tk('next','next track',100)}</div>
+   <div class="rw" style="gap:12px;padding:6px 9px">${sk('swap','shuffle',V.shuf?'on':'off',{tog:'shuf'},V.shuf)}${sk('update','repeat',cur('repeat'),{cyc:'repeat'},V.repeat<2)}${sk('heart',V.like?'liked':'like','',{tog:'like'},V.like)}</div>
+   <div class="sl f" data-step="vol" style="height:calc(60px*var(--k));margin:3px 9px 9px;padding:0 18px;border-radius:18px">${ic('vol',28)}${bar(V.vol,'v')}<b style="font-size:calc(24px*var(--k));min-width:60px">${V.vol}%</b></div></div></div>`,
+  hints:st.sheet?[['A','choose'],['<>','change'],['B','close']]:[['A','select'],['B','back'],['L1 R1','previous / next'],['X','up next'],['Y','more']],
+  sheet:st.sheet==='addto'?ADDTO():
+   MORE(st,'this song',R({i:'list',t:'up next',v:V.q.length+' songs',go:'mqueue',sm:1})+R({i:'aa',t:'lyrics',go:'mlyrics',sm:1})+R({i:'plus',t:'add to playlist',sheet:'addto',sm:1})+R({i:'timer',t:'sleep timer',step:'sleep',sm:1})+R({i:'vol',t:'play through',step:'out',sm:1})+R({i:'music',t:'go to the album',go:'malbum',sm:1})+X({i:'eq',t:'equaliser preset',step:'eq'})+X({i:'eq',t:'bass',step:'bass'})+X({i:'eq',t:'mid',step:'mid'})+X({i:'eq',t:'treble',step:'treb'})+X({i:'swap',t:'crossfade',s:'blend one song into the next',step:'xf'})+X({i:'vol',t:'replaygain',s:'evens out loud and quiet albums',step:'rg'})+X({i:'info',t:'format',v:'flac · 44.1 kHz · 16 bit · gain −6.2 dB'})+X({i:'info',t:'file',v:'Music/Nils Frahm/Spaces/04.flac',sm:1}))})},
+
+{id:'mqueue',n:'music · up next',cap:'The queue is a plain list you can rearrange with the shoulder buttons: L1 moves the focused song up, R1 down, X removes it. No drag, no modes.',b:'music',y:'more',
+ lb:d=>{const s=ST.mqueue,i=s.fi,j=i+d;if(s.sheet||i<1||j<1||j>=V.q.length)return;[V.q[i],V.q[j]]=[V.q[j],V.q[i]];s.fi=j},x:()=>{const s=ST.mqueue;if(!s.sheet&&s.fi>0&&V.q.length>1){V.q.splice(s.fi,1);toast('removed from up next')}},
+ t:['play, move up / down, remove. Y = shuffle, repeat, save as playlist, clear.'],
+ r:st=>({c:['music','up next'],body:`<span class="tM mu" style="flex:none;padding:0 6px">playing from spaces · ${V.q.length} songs</span>`+LS(V.q.map((n,i)=>{const[t,a,,d]=SONGS[n];return i?R({pic:n+8,t,s:a,v:d,sheet:'item'}):R({i:V.play?'pause':'play',t,s:a+' · now playing',v:d,go:'music'})}).join('')),
+  hints:st.sheet?[['A','choose'],['B','close']]:[['A','play'],['B','back'],['L1 R1','move up / down'],['X','remove'],['Y','more']],
+  sheet:st.sheet==='item'?SH('this song','',LS(R({i:'play',t:'play now',go:'music',close:1,sm:1})+R({i:'next',t:'play next',toast:'plays next',close:1,sm:1})+R({i:'plus',t:'add to playlist',sheet:'addto',sm:1})+R({i:'trash',t:'remove from up next',act:'rmq',toast:'removed from up next',close:1,sm:1}))):st.sheet==='addto'?ADDTO():st.sheet==='newpl'?NEWPL():
+   MORE(st,'up next',R({i:'swap',t:'shuffle',tog:'shuf',sm:1})+R({i:'update',t:'repeat',step:'repeat',sm:1})+R({i:'save',t:'save as a playlist',sheet:'newpl',sm:1})+R({i:'trash',t:'clear up next',s:'the current song keeps playing',dg:1,act:'clearq',toast:'up next cleared',close:1,sm:1})+X({i:'swap',t:'crossfade',step:'xf',sm:1})+X({i:'files',t:'export as .m3u',toast:'saved playlists/up next.m3u',sm:1}))})},
+
+{id:'mlyrics',n:'music · lyrics',cap:'Synced lyrics: the current line is title size and full ink, the others are muted. Nothing else moves. Left and right step a line.',b:'music',full:0,y:'more',a:()=>{V.play=V.play?0:1},lr:d=>{V.ly=Math.max(0,Math.min(LY.length-1,V.ly+d))},
+ t:['the lines and a thin progress bar. A = play / pause.'],
+ r:st=>({c:['music','lyrics'],body:`<div class="col g1" style="justify-content:center;gap:14px;padding:0 8px;overflow:hidden">${LY.map((l,i)=>Math.abs(i-V.ly)>2?'':i===V.ly?`<b class="tH">${l}</b>`:`<span class="tP mu el">${l}</span>`).join('')}</div>
+   <div class="rw" style="align-items:center;gap:12px;flex:none;padding-bottom:8px"><span class="tM">1:${String(12+V.ly*9).padStart(2,'0')}</span>${bar(22+V.ly*6,'p')}<span class="tM mu el" style="max-width:300px">Paper Lanterns · demo track</span></div>`,
+  hints:st.sheet?[['<>','change'],['B','close']]:[['A',V.play?'pause':'play'],['B','back'],['<>','line'],['Y','more']],
+  sheet:MORE(st,'lyrics',R({i:'aa',t:'text size',step:'ts',sm:1})+R({i:'music',t:'back to the player',go:'music',sm:1})+X({i:'timer',t:'timing offset',s:'if the words are early or late',step:'lyoff',sm:1})+X({i:'files',t:'choose a lyrics file',toast:NA,sm:1}))})},
+
+{id:'mpl',n:'music · playlist',cap:'A playlist is a list with a name. Create, rename, add, remove and reorder with the same sheets and shoulder buttons as the queue; it is stored as a plain .m3u file.',b:'mlib',y:'more',
+ t:['play, shuffle, songs. A on a song = play, play next, remove. Y = add songs, rename, delete.'],
+ r:st=>({c:['music','road trip'],body:`<div class="rw" style="flex:none;align-items:center;gap:20px;padding:9px 9px 0"><div class="pic" style="width:104px;height:104px">${art(1)}</div><div class="col g1" style="gap:2px"><b class="tH el">road trip</b><span class="tS mu el">24 songs · 1 h 38</span></div>${key('play',{c:'ply',i:'play',go:'music'})}${key('',{i:'swap',toast:'shuffling road trip',st:'padding:0 24px'})}</div>
+   ${LS(SONGS.slice().reverse().map(([t,a,al,d],i)=>R({pic:13-i,t,s:a,v:d,sheet:'item'})).join(''))}`,
+  hints:st.sheet?[['A','choose'],['B','close']]:[['A','open'],['B','back'],['L1 R1','move up / down'],['Y','more']],
+  sheet:st.sheet==='item'?SH('this song','',LS(R({i:'play',t:'play from here',go:'music',close:1,sm:1})+R({i:'next',t:'play next',toast:'plays next',close:1,sm:1})+R({i:'list',t:'add to up next',toast:'added to up next',close:1,sm:1})+R({i:'trash',t:'remove from this playlist',toast:'removed from road trip',close:1,sm:1}))):st.sheet==='newpl'?NEWPL('rename','road trip'):
+   MORE(st,'road trip',R({i:'plus',t:'add songs',go:'mlib',sm:1})+R({i:'aa',t:'rename',sheet:'newpl',sm:1})+R({i:'list',t:'add all to up next',toast:'24 songs added to up next',close:1,sm:1})+R({i:'trash',t:'delete this playlist',s:'the songs stay',dg:1,toast:'playlist deleted',close:1,go:'mlib',sm:1})+X({i:'files',t:'export as .m3u',toast:'saved playlists/road trip.m3u',sm:1})+X({i:'load',t:'import an .m3u',toast:NA,sm:1}))})},
+
+{id:'vlib',n:'video · library',cap:'Three tabs: continue watching (with how far you got and how long is left), recently added, folders. A series folder opens as a playlist.',b:'home',y:'more',lb:d=>{V.vtab=(V.vtab+d+3)%3;ST.vlib.fi=0},
+ t:['thumbnails with progress in words and a bar. Opening one asks whether to continue.'],
+ r:st=>{const g=(l,pr)=>`<div class="grid scroll" style="grid-template-columns:1fr 1fr;grid-auto-rows:276px">${l.map(([t,d,p,s,x,w],i)=>`<div class="cell f" data-gs="video:${pr?'resume':''}"${w?` data-toast="this video may stutter on this device"`:''} style="padding:14px;gap:8px"><div class="pic" style="width:100%;flex:1;min-height:0">${art(i*5+4,160,90)}</div><div class="col" style="gap:4px"><b class="tS el" style="font-weight:650">${t}</b>${pr?bar(p,'p'):''}<span class="tM mu el">${pr?s:d}</span></div></div>`).join('')}</div>`;
+  return{c:['video'],body:tabs(['continue','recently added','folders'],V.vtab)+[()=>g(VIDS,1),()=>g(VIDS.slice().reverse(),0),()=>LS([['Planet Notes','series · 8 episodes · 3 watched','vqueue'],['films','4 videos',''],['clips','12 videos','']].map(([t,s,g])=>R({i:'files',t,s,go:g||null,toast:g?null:NA})).join(''))][V.vtab](),
+  hints:[['A','open'],['B','back'],['L1 R1','tab'],['Y','more']],
+  sheet:MORE(st,'video',R({i:'play',t:'play the whole folder',go:'vqueue',sm:1})+R({i:'update',t:'when a video opens',s:'continue or start over',step:'vres',sm:1})+X({i:'list',t:'sort',step:'msort',sm:1})+X({i:'update',t:'rescan the video folder',toast:'found 19 videos',sm:1}))}}},
+
+{id:'video',fi:4,n:'video · controls',cap:'Opening a video lands here: preview, a visible fullscreen key (plain, never blue), play / pause in yellow, ±10 s and previous / next in the folder under the scrub bar. Subtitles and audio are sheets of plain choices.',b:'vlib',y:'more',x:()=>go('vfull'),lb:d=>toast(d<0?'back 10 s':'forward 10 s'),
+ t:['pause, fullscreen, subtitles (track, size), audio track, playlist, ±10 s, previous / next.'],
+ r:st=>({c:['video','Planet Notes'],body:`<div class="rw g1" style="gap:20px"><div class="col g1" style="gap:10px"><div class="pic" style="aspect-ratio:16/9;border:2px solid var(--control);border-radius:14px">${art(9,160,90)}${V.subs?`<span class="tS" style="position:absolute;left:0;right:0;${['bottom:14px','bottom:70px','top:14px'][V.spos]};text-align:center;font-size:calc(${[20,24,30][V.ssize]}px*var(--k))"><span style="background:var(--veil);padding:4px 12px;border-radius:8px">${V.subs===2?'潮水每天来两次。':'the tide comes in twice a day.'}</span></span>`:''}</div>
+   <b class="tP el" style="flex:none">e2 · The Tide Table</b><div class="rw" style="align-items:center;gap:12px;flex:none"><span class="tM">17:02</span>${bar(70,'p')}<span class="tM mu">24:10</span></div>
+   <div class="rw" style="gap:12px;padding:6px 9px 9px;flex:none">${key('',{c:'sm',i:'prev',toast:'previous: e1 · The Quiet Year',st:'flex:1;padding:0'})}${key('−10 s',{c:'sm',toast:'back 10 s',st:'flex:1;padding:0'})}${key('+10 s',{c:'sm',toast:'forward 10 s',st:'flex:1;padding:0'})}${key('',{c:'sm',i:'next',toast:'next: e3 · Salt',st:'flex:1;padding:0'})}</div></div>
+   <div class="col" style="width:290px;padding:9px 9px 0 0;gap:14px">${key(V.play?'pause':'play',{c:'ply sm',i:V.play?'pause':'play',tog:'play'})}${key('fullscreen',{c:'sm',i:'full',go:'vfull'})}${key('subtitles',{c:'sm',i:'subs',sheet:'subs'})}${key('audio',{c:'sm',i:'vol',sheet:'audio'})}${key('playlist',{c:'sm',i:'list',go:'vqueue'})}</div></div>`,
+  hints:st.sheet==='resume'?[['A','choose'],['B','close']]:st.sheet?[['A','choose'],['<>','change'],['B','close']]:[['A','select'],['B','back'],['X','fullscreen'],['L1 R1','±10 s'],['Y','more']],
+  sheet:st.sheet==='resume'?SH('continue from 17:02?','e2 · The Tide Table',`<div class="rw" style="padding:9px">${key('continue',{c:'pri',i:'play',close:1,st:'flex:1'})}${key('start over',{close:1,toast:'playing from the beginning',st:'flex:1'})}</div>`,'dlg'):
+   st.sheet==='subs'?SH('subtitles','',LS(R({t:'off',set:'subs=0',sm:1})+R({t:'english',s:'in the file',set:'subs=1',sm:1})+R({t:'中文',s:'the tide table.zh.srt',set:'subs=2',sm:1})+R({i:'aa',t:'size',step:'ssize',sm:1}))):
+   st.sheet==='audio'?SH('audio','',LS(R({t:'english',s:'5.1 surround',set:'atrack=0',sm:1})+R({t:'commentary',s:'stereo',set:'atrack=1',sm:1})+R({i:'vol',t:'play through',step:'out',sm:1}))):
+   MORE(st,'this video',R({i:'list',t:'playlist',v:'2 of 8',go:'vqueue',sm:1})+R({i:'next',t:'play next automatically',tog:'autonext',sm:1})+R({i:'update',t:'start over',toast:'playing from the beginning',close:1,sm:1})+X({i:'timer',t:'subtitle delay',s:'if the words come early or late',step:'sdelay'})+X({i:'full',t:'subtitle position',step:'spos'})+X({i:'timer',t:'audio delay',s:'for bluetooth lag',step:'adelay'})+X({i:'next',t:'speed',step:'speed',sm:1})+X({i:'full',t:'picture',s:'aspect and zoom',step:'aspect',sm:1})+X({i:'info',t:'details',v:'1920×1080 · h264 · 2.1 GB',sm:1}))})},
+
+{id:'vfull',n:'video · fullscreen',cap:'The HUD appears on any press and hides after three seconds. Near the end, an “up next” card counts down; A plays it now, B dismisses it. B or X leaves fullscreen without stopping.',b:'video',full:1,y:'more',x:()=>back(),lb:d=>toast(d<0?'previous: e1':'next: e3'),lr:d=>toast(d<0?'back 10 s':'forward 10 s'),
+ t:['title, scrub bar with time, the up next card.'],
+ r:st=>({body:`<div style="position:absolute;inset:0">${art(9,133,90)}</div><div class="rw" style="position:absolute;left:0;right:0;top:0;height:76px;background:var(--veil);align-items:center;padding:0 32px;gap:16px"><b class="tP el g1">e2 · The Tide Table</b><span class="tS mu" style="flex:none">2 of 8</span><span class="tP" style="flex:none">${CLOCK}</span></div>
+   
+   ${V.autonext?`<div class="cell f" data-toast="playing e3 · Salt" style="position:absolute;right:32px;bottom:90px;width:430px;flex-direction:row;justify-content:flex-start;align-items:center;gap:16px;padding:14px;border:2px solid var(--control)"><div class="pic" style="width:128px;height:72px">${art(14,160,90)}</div><div class="col g1" style="gap:2px"><span class="tM mu">up next in 8 s</span><b class="tS el" style="font-weight:650">e3 · Salt</b></div></div>`:''}
+   <div class="rw" style="position:absolute;left:0;right:0;bottom:0;height:76px;background:var(--veil);align-items:center;padding:0 32px;gap:14px">${ic(V.play?'pause':'play',30)}<span class="tS">23:52</span>${bar(98,'p')}<span class="tS mu">24:10</span></div>`,
+  hints:[['A',V.autonext?'play now':'pause'],['B','back'],['<>','±10 s'],['L1 R1','prev / next'],['Y','more']],
+  sheet:MORE(st,'this video',R({i:'subs',t:'subtitles',v:['off','english','中文'][V.subs],gs:'video:subs',sm:1})+R({i:'vol',t:'audio',v:cur('atrack'),gs:'video:audio',sm:1})+R({i:'next',t:'play next automatically',tog:'autonext',sm:1})+R({i:'list',t:'playlist',go:'vqueue',sm:1})+X({i:'next',t:'speed',step:'speed',sm:1})+X({i:'info',t:'playback',v:'1080p h264 · 24 fps · 0 dropped'})+X({i:'full',t:'picture',step:'aspect',sm:1}))})},
+
+{id:'vqueue',n:'video · playlist',cap:'A folder or a series is a playlist: what you watched, where you are, what comes next. One switch decides whether the next one starts by itself.',b:'video',y:'more',
+ t:['episodes with watched / now playing / length, and the auto-play switch.'],
+ r:st=>({c:['video','Planet Notes'],body:LS(R({i:'next',t:'play next automatically',s:'10 second countdown you can cancel',tog:'autonext'})+[['e1 · The Quiet Year','watched',1],['e2 · The Tide Table','now playing · 7 min left',2],['e3 · Salt','24 min',0],['e4 · North Light','26 min',0],['e5 · Low Water','23 min',0]].map(([t,s,w],i)=>R(w===2?{i:'play',t,s:s,go:'video'}:{pic:i*5+4,t,s:s,v:w?ic('check',30,3):'',gs:'video:'})).join('')),
+  hints:[['A','play'],['B','back'],['Y','more']],
+  sheet:MORE(st,'planet notes',R({i:'play',t:'play from the first episode',go:'video',sm:1})+R({i:'check',t:'mark as watched',toast:'marked as watched',close:1,sm:1})+R({i:'update',t:'mark as not watched',toast:'marked as not watched',close:1,sm:1})+X({i:'update',t:'repeat the folder',tog:'vrep',sm:1})+X({i:'list',t:'sort',step:'msort',sm:1}))})},
+
+{id:'photos',n:'photos · viewer',cap:'The photo is the screen. Left and right change it; the name and the count are the only chrome.',b:'home',full:1,
+ t:['previous / next, zoom. Y = slideshow, rotate, delete.'],y:'more',lr:d=>{V.ph=(V.ph+d+148)%148},
+ r:st=>({body:`<div style="position:absolute;inset:0">${art(4+(V.ph%3)*5,133,90)}</div><div class="rw" style="position:absolute;left:0;right:0;top:0;height:76px;background:var(--veil);align-items:center;padding:0 32px"><b class="tP el g1">IMG_${2030+V.ph}.jpg</b><span class="tP" style="flex:none">${V.ph+1} / 148</span></div>
+   `,
+  hints:[['<>','previous / next'],['A','zoom'],['B','back'],['Y','more']],
+  sheet:MORE(st,'photo',R({i:'play',t:'slideshow',tog:'slide',sm:1})+R({i:'update',t:'rotate',toast:'rotated',sm:1})+R({i:'trash',t:'delete this photo',dg:1,toast:'moved to the bin · Y to undo',close:1,sm:1})+X({i:'timer',t:'slideshow interval',step:'ival',sm:1})+X({i:'info',t:'photo details',v:'4032 × 3024 · 3.1 MB · f/1.8'})+X({i:'full',t:'fit',step:'fit',sm:1}))})},
+
+{id:'reader',n:'reader · page and menu',cap:'Book text at 30 px by default (26 to 38). The menu starts with three rows (the text size row changes the page behind it as you press); typeface, spacing, margins and justification follow further down the same menu.',b:'home',sh:'menu',y:'menu',
+ t:['text size, chapters, page colour.'],
+ r:st=>({c:['reader','Dune'],bs:'padding:0',body:`<div class="page${V.face?' sans':''}" style="--rs:${V.rs*S.k};${V.just?'text-align:justify;':''}line-height:${[1.5,1.7,1.35][V.lsp]};padding-left:${[56,96,32][V.marg]}px;padding-right:${[56,96,32][V.marg]}px"><h4>chapter 3 · page 87 of 412</h4>
+   <p>The road out of the valley was older than the town. It had been laid by people who measured distance in days, and it still bent where a tired animal would have wanted it to bend.</p><p style="margin-top:.7em">She walked it in the evening, when the stones gave back the heat they had taken, and counted the markers out of habit. Forty to the ridge. After the ridge nobody had counted.</p><p style="margin-top:.7em">At the twelfth marker she stopped, because someone had left a lamp burning there, and no one was beside it.</p></div>`,
+  hints:st.sheet?[['<>','change'],['A','choose'],['B','close']]:[['<>','turn page'],['Y','menu'],['B','back']],
+  sheet:st.sheet==='menu'?SH('reading','21% · 3 h 10 left',LS(R({i:'aa',t:'text size',step:'rs',sm:1})+R({i:'list',t:'chapters',v:'3 of 48',toast:NA,sm:1})+R({i:'sun',t:'page colour',step:'pcol',sm:1})+X({i:'reader',t:'typeface',step:'face'})+X({i:'list',t:'line spacing',step:'lsp'})+X({i:'full',t:'margins',step:'marg'})+X({i:'swap',t:'justified text',tog:'just'})),'nv','max-height:520px'):''})},
+
+{id:'files',n:'files · transfer running',cap:'A transfer is a row that says what, how far and how long, pinned under the list. It keeps going if you leave.',b:'home',
+ t:['name and kind per row; copy progress in words.'],y:'more',
+ r:st=>({c:['files','ROMS'],body:`${LS(FILES.filter(f=>V.hidden||f[1][0]!=='.').map(([i,t,s,x])=>R({i,t,s:V.fdet?x:s,go:i==='files'?'files':null,toast:i==='file'?NA:null})).join(''))}
+   <div class="cell f" data-sheet="stop" style="flex:none;flex-direction:row;justify-content:flex-start;align-items:center;gap:20px;padding:16px 24px"><span class="ri">${ic('copy',32)}</span><div class="col g1" style="gap:8px"><b class="tP el">copying 3 of 12 to music</b>${bar(38,'a')}<span class="tS mu el">about 2 min left</span></div></div>`,
+  hints:st.sheet==='stop'?[['A','choose'],['B','close']]:[['A','open'],['B','back'],['X','select',1],['Y','more']],
+  sheet:st.sheet==='stop'?SH('stop copying?','3 of 12 files are done and stay',`<div class="rw" style="padding:9px">${key('keep copying',{c:'pri',close:1,st:'flex:1'})}${key('stop',{c:'dng',close:1,toast:'copy stopped · 3 files kept',st:'flex:1'})}</div>`,'dlg'):
+   MORE(st,'this folder',R({i:'copy',t:'copy',toast:NA,sm:1})+R({i:'swap',t:'move',toast:NA,sm:1})+R({i:'aa',t:'rename',toast:NA,sm:1})+R({i:'files',t:'new folder',toast:NA,sm:1})+R({i:'trash',t:'delete',dg:1,toast:NA,sm:1})+X({i:'info',t:'show sizes and dates',tog:'fdet'})+X({i:'search',t:'show hidden files',tog:'hidden',sm:1})+X({i:'files',t:'folder path',v:'/mnt/SD1/ROMS'})+X({i:'bolt',t:'transfer speed',v:'11.4 MB/s · 412 of 1 980 MB'})+X({i:'list',t:'sort',step:'sort',sm:1}))})},
+
+{id:'settings',n:'settings',cap:'Six categories per page as tiles, each with its current state in words, so most questions are answered without opening anything.',b:'home',
+ t:['eleven categories. each one is a single list: everyday rows, then more options.'],
+ r:st=>({c:['settings'],body:`<div class="grid scroll" style="grid-template-columns:1fr 1fr;grid-auto-rows:calc((100% - 28px)/3)">${SET.map(([i,t,s,g],j)=>`<div class="cell f"${at(g?{go:g}:{toast:NA})} style="flex-direction:row;justify-content:flex-start;align-items:center;gap:20px"><span class="ri dp f${'pen'[j%3]}">${ic(i,36)}</span><div class="col g1" style="gap:3px"><b class="tP el">${t}</b><span class="tM mu el">${s()}</span></div></div>`).join('')}</div>`,
+  hints:[['A','open'],['B','back'],['Y','search settings']]})},
+
+{id:'net',n:'settings · network',cap:'Four everyday rows, then, further down the same list under “more options”, every expert row at the compact height: power saving, ssh, address, dns, forget. Same components, no sub-page; keep pressing down.',b:'settings',page:1,
+ t:['wi-fi, choose network, bluetooth, phone companion.'],
+ r:st=>({c:['settings','network'],body:LS(R({i:'wifi',t:'wi-fi',s:V.wifi?'connected · home-5g':'off',tog:'wifi',h:'turns wi-fi on or off. PocketOS remembers networks and reconnects on its own.'})+R({i:'list',t:'network',v:V.wifi?'home-5g':'none',sheet:'nets',h:'pick the wi-fi network to join.'})+R({i:'bt',t:'bluetooth',s:'headphones and gamepads',tog:'bt',h:'pair headphones or a gamepad. paired devices reconnect on their own.'})+R({i:'phone',t:'phone companion',s:'send files from your phone',toast:'open pocket.local on your phone',h:'shows the address to open on a phone or computer on the same wi-fi.'})+
+   X({i:'bolt',t:'wi-fi power saving',s:'saves battery, slower to wake',tog:'psave',h:'lets the radio nap between packets. turn off if downloads stall.'})+X({i:'chip',t:'ssh',s:'remote login for developers',tog:'ssh',h:'lets a computer on the same wi-fi log in to this device. leave it off if you are not sure.'})+X({i:'wifi',t:'address',s:'192.168.1.42',step:'addr',h:'automatic asks the router for an address. manual lets you type one.'})+X({i:'search',t:'dns',s:'how names are looked up',step:'dns',h:'automatic uses the router. change it only if websites and updates fail to load.'})+X({i:'trash',t:'forget all networks',dg:1,toast:NA,h:'removes every saved wi-fi password from this device.'}))+help(),
+  hints:st.sheet?[['A','join'],['B','close']]:[['A','change'],['<>','adjust'],['B','back']],
+  sheet:st.sheet==='nets'?SH('choose a network','',LS([['home-5g','strong · saved','wpa2 · ch 44 · −48 dBm'],['cafe-guest','fair · open','open · ch 6 · −67 dBm'],['printer-setup','weak','wpa2 · ch 1 · −81 dBm']].map(([t,s,x],i)=>R({i:'wifi',t,s,v:i?'':ic('check',30,3),close:1,toast:i?'joining '+t:null,sm:1})).join('')+R({i:'aa',t:'other network',s:'type a hidden name',toast:NA,sm:1}))):''})},
+
+{id:'ctrl',n:'settings · controls',cap:'Calibration is a guided step, not a table of numbers. The common remap (which button confirms) is one row; the full matrix, hotkeys, deadzone and raw values follow further down the same list.',b:'settings',page:1,
+ t:['calibrate sticks, confirm button, ui sounds.'],
+ r:st=>({c:['settings','controls'],body:LS(R({i:'sticks',t:'calibrate sticks',s:'fixes drift · done 3 days ago',sheet:'cal',h:'measures where your sticks rest and how far they reach. takes ten seconds.'})+R({i:'swap',t:'confirm button',s:'which button says yes',step:'confirm',h:'east is the nintendo layout printed on this device. south suits people used to xbox pads.'})+R({i:'vol',t:'ui sounds',s:'clicks and chimes',step:'sfx',h:'soft sounds when you move, select and go back. never plays during games or videos.'})+
+   X({i:'games',t:'button mapping',s:'move any button',v:'2 changed',toast:NA,h:'changes what each button does everywhere. menu, the d-pad and volume keep their job.'})+X({i:'bolt',t:'hotkeys',s:'shortcuts with the modifier',v:'6 shortcuts',toast:NA,h:'system shortcuts: quit a port, brightness, play / pause. PocketOS refuses a clash.'})+X({i:'sticks',t:'deadzone',s:'ignore tiny movements',step:'dead',h:'how far a stick must move before it counts. raise it if the cursor creeps.'})+X({i:'full',t:'stick range',step:'range',h:'how far you push for full speed.'})+X({i:'chip',t:'raw values',v:'x +0.02  y −0.01',h:'live readings from the left stick, for diagnosing drift.'}))+help(),
+  hints:st.sheet?[['A','choose'],['B','cancel']]:[['A','change'],['<>','adjust'],['B','back']],
+  sheet:st.sheet==='cal'?SH('let go of both sticks','step 1 of 3',`<div class="rw" style="align-items:center;gap:26px;padding:6px"><div class="stick"><i></i></div><div class="stick"><i></i></div><div class="col g1" style="gap:8px"><span class="tS">PocketOS measures where they rest. keep your thumbs off for two seconds.</span></div></div><div class="rw" style="padding:9px">${key('start',{c:'pri',close:1,toast:'sticks calibrated',st:'flex:1'})}${key('cancel',{close:1,st:'flex:1'})}</div>`,'dlg'):''})},
+
+{id:'display',n:'settings · display and text size',cap:'Text size has three steps and changes everything behind the row as you press left and right: type and row heights grow, chrome and pictures stay. Interface switches between Console UI and Modern UI; motion turns transitions down or off.',b:'settings',page:1,
+ t:['brightness, text size, theme, interface, motion, screen off.'],
+ r:st=>({c:['settings','display'],body:LS(R({i:'sun',t:'brightness',s:'lower lasts longer',step:'bri',h:'backlight level of the screen. lower levels make the battery last longer.'})+R({i:'aa',t:'text size',s:'for the whole system',step:'ts',h:'standard, large or extra large. lists show one row fewer at each step; nothing is cut off.'})+R({i:'palette',t:'theme',v:cur('theme'),go:'theme',h:'colours of the whole system. choose one or make your own.'})+R({i:'layout',t:'interface',s:'console or modern',step:'iface',h:'console ui: big type and big keys, a few things per screen. modern ui: the compact keybed look with more on screen. both have every option.'})+R({i:'motion',t:'motion',s:'how screens and lists move',step:'motion',h:'on: lists, sheets and screens slide briefly. reduced: short fades only. off: every change happens at once.'})+R({i:'moon',t:'screen off',s:'after no button presses',step:'soff',h:'turns the screen off when you have not pressed anything for a while. music keeps playing.'})+
+   X({i:'reader',t:'serif reader font',tog:'serif',h:'use a serif typeface for book text. off uses the clean sans-serif.'})+X({i:'aa',t:'reader font size',step:'rs',h:'size of book text in the reader. Y changes it while you read.'})+X({i:'video',t:'video at screen off',step:'vso',h:'pause, or keep the soundtrack playing with the screen dark.'})+X({i:'bolt',t:'cpu profile',step:'cpu',h:'balanced suits most games. powersave runs cooler. turbo is for demanding games.'}))+help(),
+  hints:[['A','change'],['<>','adjust'],['B','back']]})},
+
+{id:'theme',n:'customization · make your own theme',cap:'Pick a base and one accent. On-colours, coloured text, focus and tracks are derived and checked as you move; the whole page re-themes live. A clash with green, yellow or red is refused in words.',b:'settings',
+ t:['theme, base, accent from eight swatches, lights.'],
+ r:st=>{const c=check(TH),w=clash(TH),ln=(f,b,l)=>{const p=c.find(x=>x.f===f&&x.b===b);return `<div class="rw tM" style="justify-content:space-between"><span class="mu">${l}</span><span style="display:flex;gap:6px;align-items:center">${p.r.toFixed(1)}${ic(p.r>=p.need?'check':'warn',20,3)}</span></div>`};
+  return{c:['settings','customization'],body:`<div class="rw g1"><div class="col g1"><div class="seg f" data-step="cbase" style="margin:9px 9px 6px">${OPT.cbase.map((b,i)=>`<span class="${i===V.cbase?'y':''}">${i===V.cbase?ic('check',24,3):''}${b} base</span>`).join('')}</div>
+   ${LS(R({i:'palette',t:'theme',step:'theme'})+`<div class="row f" data-step="cacc"><span class="ri">${ic('dia',26)}</span><span class="rt"><b class="el">accent</b><s><span class="el">${V.chue<0?cur('cacc'):'custom hue'}</span></s></span><span class="swl">${OPT.cacc.map((a,i)=>`<i class="${i===V.cacc&&V.chue<0?'y':''}" style="background:${ACCENTS[a]}"></i>`).join('')}</span></div>`+R({i:'leds',t:'lights',s:'sticks and shoulders',step:'lights'})+X({i:'sun',t:'accent hue',s:'any colour',step:'chue'})+X({i:'swap',t:'neutral tint',step:'ctint'})+X({i:'save',t:'save as a theme file',s:'themes/my-theme.theme',toast:'saved · share it by copying the file'}))}</div>
+   <div class="cell" style="width:318px;justify-content:flex-start;gap:14px;padding:20px"><span class="tM mu">preview · ${cur('theme')}</span><div class="key pri" style="height:64px">confirm</div><div class="row on sm" style="height:72px;padding:0 18px"><span class="rt"><b class="el" style="font-size:24px">focused</b></span>${tg(1)}</div>
+   <div class="rw" style="gap:8px;align-items:center"><span class="kc A">A</span><span class="kc B">B</span><span class="key ply" style="height:44px;padding:0 14px">${ic('play',22)}</span><span class="key dng" style="height:44px;padding:0 14px">${ic('trash',22)}</span></div>
+   <div class="col" style="gap:5px;margin-top:4px">${ln('text','surface','text')}${ln('accent_fg','accent','on accent')}${ln('accent_ink','surface','accent as text')}${ln('focus_fg','focus_fill','focused row')}</div>
+   ${w?`<span class="tM" style="color:var(--danger_ink);display:flex;gap:8px">${ic('warn',24)}<span>too close to ${w[1]}. pick another.</span></span>`:`<span class="tM" style="color:var(--esc_ink);display:flex;gap:8px;align-items:center">${ic('check',22,3)}safe to use</span>`}</div></div>`,
+  hints:[['<>','change'],['A','next value'],['B','back']]}}},
+
+{id:'sys',n:'settings · system',cap:'Updates, storage and backup answer their own question on the row. The risky things are further down the same list under “more options”; reset has a red tile and says what it keeps.',b:'settings',page:1,
+ t:['updates, storage, backup & restore.'],
+ r:st=>({c:['settings','system'],body:LS(R({i:'update',t:'updates',s:'PocketOS 0.9.2 · checked today',v:'up to date',toast:'you have the latest PocketOS',h:'looks for a newer PocketOS over wi-fi. the running system is never touched while it installs.'})+`<div class="row f" data-toast="${NA}" data-h="what fills the card: games, music, videos, saves and the system."><span class="ri">${ic('sd',32)}</span><span class="rt" style="gap:9px"><b class="el">storage · 61 GB free</b>${bar(49)}</span><span class="rv">58 of 119 GB</span></div>`+R({i:'backup',t:'backup & restore',s:'last backup 2 days ago',go:null,toast:'backup saved to backups on the card',h:'saves your settings, controls, playlists and game saves in one file on the card, and puts them back.'})+
+   X({i:'swap',t:'previous system',s:'undo the last update',v:'slot a → b',toast:NA,h:'restarts into the system you had before the last update. games, saves and settings are not touched.'})+X({i:'phone',t:'device address',v:'192.168.1.42',h:'the address a phone or computer on the same wi-fi uses to reach this handheld.'})+X({i:'list',t:'logs',s:'save a report to the card',toast:'report saved to logs on the card',h:'writes the system log to a file you can send when asking for help.'})+X({i:'chip',t:'developer',s:'frame time overlay, test tones',toast:NA,h:'tools for people working on PocketOS.'})+X({i:'trash',t:'reset',s:'settings back to factory',dg:1,toast:NA,h:'resets settings, controls and wi-fi. keeps games, saves and media.'}))+help(),
+  hints:[['A','open'],['B','back']]})},
+
+{id:'cc',n:'control center',cap:'MENU from anywhere. Two sliders you can change with left and right the moment it opens, then eight tiles that say their state. On = blue, a check mark and the word.',full:1,
+ t:['volume, brightness; wi-fi, bluetooth, quiet, display off, sleep timer, screenshot, lock, power.'],
+ r:st=>({body:`<div class="col" style="padding:18px 32px;gap:12px;opacity:.5"><div class="cell g1"></div><div class="tiles" style="height:150px">${'<div class="cell g1"></div>'.repeat(4)}</div></div>`,
+  hints:st.sheet==='pow'?[['A','choose'],['B','close']]:[['<>','adjust'],['A','switch'],['B','close'],['MENU','close']],
+  sheet:SH('control center','86% · about 2 h 40 left',`<div class="col" style="padding:9px;gap:14px">${[['vol','v'],['bri','a']].map(([k,c])=>`<div class="sl f" data-step="${k}">${ic(k==='vol'?'vol':'sun',34)}${bar(V[k],c)}<b>${V[k]}%</b></div>`).join('')}</div>
+   <div class="grid scroll" style="grid-template-columns:repeat(4,1fr);gap:12px;flex:0 1 auto">${cct('wifi','wi-fi',V.wifi?'on · home-5g':'off',{tog:'wifi',on:V.wifi})}${cct('bt','bluetooth',V.bt?'on':'off',{tog:'bt',on:V.bt})}${cct('quiet','quiet',V.quiet?'on · no sounds':'off',{tog:'quiet',on:V.quiet})}${cct('moon','display off','sound stays on',{toast:'display off · press any button'})}
+   ${cct('timer','sleep timer',cur('sleep'),{cyc:'sleep',on:V.sleep})}${cct('cam','screenshot','save this screen',{toast:'screenshot saved to photos'})}${cct('lock','lock','pocket safe',{go:'lock'})}${cct('power','power','sleep, restart, off',{sheet:'pow'})}
+   </div><div class="rw" style="padding:0 9px 9px;flex:none">${key('all settings',{c:'sm',i:'settings',go:'settings',st:'flex:1'})}</div>`,'dlg cc','left:36px;right:36px;top:8px;bottom:auto;transform:none;padding:16px 22px 18px;max-height:684px')+
+   (st.sheet==='pow'?SH('power','',`<div class="rw" style="padding:9px;flex-wrap:wrap">${key('sleep',{i:'moon',close:1,toast:'sleeping',st:'flex:1'})}${key('restart',{i:'update',close:1,toast:'restarting',st:'flex:1'})}${key('power off',{c:'dng',i:'power',close:1,toast:'press A again to power off',st:'flex:1'})}</div>`,'dlg'):'')})},
+
+{id:'lock',n:'lock screen',cap:'A clock you can read from across the room, and one instruction. Presses in a pocket do nothing.',full:1,nohint:1,a:()=>go('home'),
+ t:['time, date, battery, what is playing, how to unlock.'],
+ r:st=>({body:`<div class="disp col" style="position:absolute;inset:0;border-radius:0;align-items:center;justify-content:center;gap:10px"><b style="font:650 176px/1 var(--ui);letter-spacing:-7px">${CLOCK}</b><span class="tP mu">sunday 6 december</span>
+   <div class="rw" style="gap:10px;margin-top:18px;color:var(--text)">${chip('86%')}${chip('says · nils frahm','play')}</div>
+   <div class="rw tS" style="position:absolute;bottom:40px;align-items:center;gap:12px;color:var(--text)"><span class="kc w">L1</span><span class="kc w">R1</span><span style="color:var(--display_ink)">hold both for one second to unlock</span></div></div>`,hints:[]})},
+
+{id:'bootui',n:'first boot · choose your interface',cap:'Step 2 of first boot. Two cards, each with a small drawing of that interface; Console UI is focused and filled blue because it is the default, so A alone keeps it. Both interfaces have every option; this only picks the look. It can be changed later in settings › display › interface. A goes on to text size.',b:'home',
+ t:['two interfaces with a preview each; console ui is the default.'],
+ r:st=>({c:['welcome'],tr:DOTS(1),body:`<div class="col" style="gap:4px;flex:none;padding:0 4px"><b class="tH">how do you want PocketOS to look?</b><span class="tS mu el">both have every option. change it any time in settings › display › interface.</span></div>
+   <div class="rw g1">${[['console ui','big type, big keys, roomy lists',PV_CONSOLE],['modern ui','compact keys, more on screen',PV_MODERN]].map(([t,sub,pv],i)=>`<div class="cell f g1${V.iface===i?' y':''}" data-set="iface=${i}" data-go="boot" style="padding:18px;gap:14px;justify-content:flex-start"><div class="pv">${pv()}</div><div class="col" style="gap:4px;flex:none"><div class="rw" style="align-items:center;gap:10px"><b class="tP el g1">${t}</b>${i===0?`<span class="tM" style="flex:none">default</span>`:''}${V.iface===i?ic('check',30,3):''}</div><span class="tS mu el">${sub}</span></div></div>`).join('')}</div>`,
+  hints:[['A','choose'],['<>','compare'],['B','back']]})},
+
+{id:'boot',n:'first boot · text size',cap:'First boot asks only what everyone can answer. Step 3 is text size: three cards that show the real sizes; choosing one changes the whole system at once.',b:'bootui',
+ t:['pick a text size. change it later in settings › display.'],
+ r:st=>({c:['welcome'],tr:DOTS(2),body:`<div class="col" style="gap:4px;flex:none;padding:0 4px"><b class="tH">how big should the text be?</b><span class="tS mu">you can change this any time in settings › display.</span></div>
+   <div class="rw g1">${OPT.ts.map((t,i)=>`<div class="cell f g1" data-set="ts=${i}" style="padding:24px"><div class="rw" style="justify-content:space-between;align-items:center"><b style="font:650 ${[64,74,84][i]}px/1 var(--ui);letter-spacing:-2px">Aa</b>${V.ts===i?ic('check',34,3):''}</div><div class="col" style="gap:8px"><span style="font:600 ${[28,32,36][i]}px/1.2 var(--ui)">chrono trigger</span><span class="mu" style="font:500 ${[22,25,29][i]}px/1.2 var(--ui)">saved 12 min ago</span><b class="tS" style="margin-top:6px">${t}</b></div></div>`).join('')}</div>`,
+  hints:[['A','choose'],['B','back'],['<>','compare']]})},
+
+{id:'empty',n:'empty state, error and toast',cap:'Empty screens say what is missing and offer the way out as the primary key. Errors say what happened and what to do, in that order. Toasts are one line under the top band. V5: a small original drawing (an open crate with two notes; a sleeping wi-fi in the error) in the theme tints, no characters; the toast pops in on a spring.',b:'home',
+ t:['a sentence and two keys; the error offers the fix.'],
+ r:st=>({c:['music'],toast:st.sheet?null:'screenshot saved to photos',body:`<div class="col g1" style="align-items:center;justify-content:center;gap:14px;text-align:center">${ILL.music(280)}<b class="tH">no music yet</b>
+   <span class="tS mu" style="max-width:700px">copy songs into the music folder on the card, or send them from your phone.</span>
+   <div class="rw" style="margin-top:12px;gap:18px;padding:9px">${key('send from phone',{c:'pri',i:'phone',sheet:'err'})}${key('open files',{i:'files',go:'files'})}</div></div>`,
+  hints:st.sheet?[['A','choose'],['B','close']]:[['A','select'],['B','back']],
+  sheet:st.sheet==='err'?SH('wi-fi is off','',`<div class="rw" style="gap:18px;align-items:center;padding:0 6px"><span style="flex:none">${ILL.wifi(112)}</span><div class="col g1" style="gap:6px"><span class="tS">turn it on to send music from your phone.</span></div></div><div class="rw" style="padding:9px">${key('turn on wi-fi',{c:'pri',set:'wifi=1',close:1,toast:'wi-fi on · home-5g',st:'flex:1'})}${key('not now',{close:1,st:'flex:1'})}</div>`,'dlg'):''})},
+];
+
+/* ------------------------------ runtime ------------------------------ */
+const ST={},BY={};DEF.forEach(d=>{BY[d.id]=d;ST[d.id]={sheet:d.sh||null,fi:d.fi||0,sf:0}});
+const host=document.getElementById('screens'),jump=document.getElementById('jump'),$=id=>host.querySelector(`.scr[data-s="${id}"]`);
+const CTL=`<div class="ctl"><i style="left:150px;top:150px;width:240px;height:80px;border-radius:20px"></i><i style="left:230px;top:70px;width:80px;height:240px;border-radius:20px"></i>${[['X',880,60],['A',980,160],['B',880,260],['Y',780,160]].map(([k,x,y])=>`<i style="left:${x}px;top:${y}px;width:96px;height:96px">${k}</i>`).join('')}<i style="left:520px;top:400px;width:146px;height:56px;border-radius:28px;font-size:22px">MENU</i></div>`;
+DEF.forEach((d,i)=>{host.insertAdjacentHTML('beforeend',`<section class="shot" id="${d.id}"><h3><i>${String(i+1).padStart(2,'0')}</i>${d.n}</h3><div class="cap">${d.cap}</div><div class="tier"></div><div class="dev"><div class="frame"><div class="scr" data-s="${d.id}"></div></div>${CTL}</div></section>`);
+  jump.insertAdjacentHTML('beforeend',`<a href="#${d.id}" data-j="${d.id}">${d.n}</a>`)});
+let active='home',hist=[];const ACT={clearq:()=>{V.q=[V.q[0]]},rmq:()=>{const i=ST.mqueue.fi;if(i>0)V.q.splice(i,1)}};
+const pool=el=>{const sh=[...el.querySelectorAll('.sheet:not(.ghost)')].pop();return[...(sh||el).querySelectorAll('.f')]};
+function paint(id){XT=[];const d=BY[id],st=ST[id],el=$(id),r=d.r(st);el.style.setProperty('--k',S.k);
+  if(XT.length>=(d.xt||[]).length)d.xt=XT.slice();
+  document.querySelector('#'+id+' .tier').innerHTML='<b>first</b>'+d.t[0]+' <b>further down</b>'+(d.xt.length?'more options › '+d.xt.join(', '):'nothing more on this screen');
+  /* keep each list's scroll position across repaints, so focus() scrolls by the least amount (and motion can glide from it) */
+  const keep=l=>[...el.querySelectorAll('.scroll')].filter(x=>!!x.closest('.sheet')===l).map(x=>[x.scrollTop,x.scrollLeft]),km=keep(false),ks=el.dataset.sh===(st.sheet||'')?keep(true):[];
+  el.dataset.sh=st.sheet||'';
+  el.innerHTML=(d.full?'':T(r))+`<div class="body" style="${d.full?'padding:0;':''}${r.bs||''}">${r.body}</div>`+(r.sheet||'')+(S.toast&&S.toast.id===id?`<div class="toast"><span class="ri">${ic('check',24,3)}</span>${S.toast.text}</div>`:r.toast?`<div class="toast"><span class="ri">${ic('check',24,3)}</span>${r.toast}</div>`:'')+(d.nohint?'':H(st.sheet==='more'?[['A','choose'],['<>','change'],['B','close']]:r.hints));
+  [false,true].forEach(l=>[...el.querySelectorAll('.scroll')].filter(x=>!!x.closest('.sheet')===l).forEach((x,i)=>{const v=(l?ks:km)[i];if(v){x.scrollTop=v[0];x.scrollLeft=v[1]}}));
+  focus(id)}
+function focus(id){const el=$(id),st=ST[id],p=pool(el),kk=st.sheet?'sf':'fi';
+  el.querySelectorAll('.f.on').forEach(x=>x.classList.remove('on'));if(!p.length)return;st[kk]=Math.max(0,Math.min(st[kk],p.length-1));const f=p[st[kk]];f.classList.add('on');
+  for(let s=f.parentElement.closest('.scroll');s;s=null){const pad=10,ft=f.offsetTop,fl=f.offsetLeft,pt=s.scrollTop,pl=s.scrollLeft;
+    if(ft-pad<s.scrollTop)s.scrollTop=ft-pad;else if(ft+f.offsetHeight+pad>s.scrollTop+s.clientHeight)s.scrollTop=ft+f.offsetHeight+pad-s.clientHeight;
+    if(fl-pad<s.scrollLeft)s.scrollLeft=fl-pad;else if(fl+f.offsetWidth+pad>s.scrollLeft+s.clientWidth)s.scrollLeft=fl+f.offsetWidth+pad-s.clientWidth;
+    if(s.scrollTop!==pt||s.scrollLeft!==pl)s._from=[pt,pl]}
+  const ht=el.querySelector('.ht');if(ht)ht.textContent=f.dataset.h||'';
+  ['dt','ds','df'].forEach(c=>{const t=el.querySelector('.'+c);if(t&&f.dataset[c])t.textContent=f.dataset[c]});
+  const pos=el.querySelector('.pos'),sc=f.parentElement.classList.contains('scroll')?[...f.parentElement.children].filter(x=>x.classList.contains('f')):null;if(pos)pos.textContent=sc&&sc.length>1?`${sc.indexOf(f)+1} / ${sc.length}`:''}
+const paintAll=()=>DEF.forEach(d=>paint(d.id));
+function setActive(id,scroll){active=id;document.querySelectorAll('.shot').forEach(s=>s.classList.toggle('act',s.id===id));document.querySelectorAll('[data-j]').forEach(a=>a.classList.toggle('sel',a.dataset.j===id));
+  if(scroll&&!document.body.classList.contains('solo'))document.getElementById(id).scrollIntoView({block:'center'})}
+function go(id){if(!BY[id])return;if(id!==active)hist.push(active);setActive(id,1)}
+function back(){const st=ST[active];if(st.sheet){st.sheet=null;return}const to=hist.pop()||BY[active].b;if(to)setActive(to,1)}
+let tt;function toast(text){S.toast={id:active,text};clearTimeout(tt);tt=setTimeout(()=>{const t=V.motion<2&&$(S.toast.id)&&$(S.toast.id).querySelector('.toast'),done=()=>{S.toast=null;paintAll()};
+  if(t)t.animate([{opacity:1},{opacity:0,...(V.motion?{}:{translate:'0 -12px'})}],{duration:MOTION.toast,easing:EASE_IN,fill:'forwards'}).onfinish=done;else done()},2400)}
+
+/* ------------------------------ motion ------------------------------
+   MOTION is the token table (ms); the C side mirrors it in core/motion.h. Every animation starts from the
+   state on screen and ends in a complete state; with motion off (V.motion 2) nothing here runs.
+   The mock repaints the DOM per press, so motion() compares a snapshot taken before the press with the new DOM. */
+const MOTION={focus:160,ring:90,scroll:140,push:170,pop:160,sheet_in:180,sheet_out:140,tab:140,toast:200,nudge:80,fade:100,lift:220,toggle:220,press:200,enter:160,stagger:18};   /* V5: focus, toast changed; lift..stagger new */
+const EASE_OUT='cubic-bezier(.33,1,.68,1)',EASE_IN='cubic-bezier(.32,0,.67,0)',easeOut=t=>1-(1-t)**3;   /* cubic out / in */
+const SPRING='cubic-bezier(.3,1.35,.6,1)',SPRING_BIG='cubic-bezier(.34,1.56,.64,1)';   /* V5 back-out: ~6 % and ~10 % overshoot, no oscillation */
+const LIFT='.grid>.cell,.tiles>.cell,.tiles>.pic';
+/* V5 staggered entry: the first six visible items rise 10 px and fade in, 18 ms apart (last one done by 250 ms) */
+function stagger(root){if(!root)return;const pr=root.getBoundingClientRect();
+  [...root.querySelectorAll('.list>.f,.grid>.f,.tiles>.f')].filter(n=>{const r=n.getBoundingClientRect();return r.height&&r.bottom>pr.top&&r.top<pr.bottom&&r.right>pr.left&&r.left<pr.right}).slice(0,6)
+   .forEach((n,i)=>n.animate([{opacity:0,translate:'0 10px'},{opacity:1,translate:'0 0'}],{duration:MOTION.enter,delay:i*MOTION.stagger,easing:SPRING,fill:'backwards'}))}
+let lastDx=0,lastLB=0;
+const rel=(el,n)=>{const e=el.getBoundingClientRect(),r=n.getBoundingClientRect(),z=e.width/1024||1;return{x:(r.left-e.left)/z,y:(r.top-e.top)/z,w:r.width/z,h:r.height/z}};
+const valNode=f=>f&&(f.querySelector('.rv .el')||(f.classList.contains('sl')&&f.querySelector('b'))||f.querySelector('.seg span.y,span.y'));
+function snap(){const el=$(active),st=ST[active],f=el.querySelector('.f.on'),sh=el.querySelector('.sheet:not(.ghost)'),vn=valNode(f);
+  return{id:active,hl:hist.length,sheet:st.sheet,idx:st[st.sheet?'sf':'fi'],rect:f?rel(el,f):null,plate:!!(f&&f.matches('.row,.cell')),tg:f&&f.querySelector('.tg')?f.querySelector('.tg').classList.contains('y'):null,cy:f?f.classList.contains('y'):null,val:vn?vn.textContent:null,tab:V.mtab+','+V.vtab,
+    toast:(el.querySelector('.toast')||{}).textContent||'',ghost:st.sheet&&sh?{sheet:sh.cloneNode(true),veil:el.querySelector('.veil')?.cloneNode(true)}:null}}
+function motion(o){const lv=V.motion,el=$(active),st=ST[active],f=el.querySelector('.f.on'),sc=[...el.querySelectorAll('.scroll')].filter(s=>s._from);
+  const an=(n,k,ms,ez)=>n&&n.animate(k,{duration:ms,easing:ez||EASE_OUT});
+  const slide=(n,x,y,ms)=>an(n,[{opacity:0,translate:lv?'0 0':`${x}px ${y}px`},{opacity:1,translate:'0 0'}],lv?MOTION.fade:ms);
+  if(lv===2){sc.forEach(s=>delete s._from);return}
+  const tn=el.querySelector('.toast');if(tn&&tn.textContent!==o.toast)an(tn,[{opacity:0,translate:lv?'0 0':'0 -12px',scale:lv?1:.92},{opacity:1,translate:'0 0',scale:1}],lv?MOTION.fade:MOTION.toast,lv?EASE_OUT:SPRING_BIG);
+  /* screen push / pop (control center drops in from the top) */
+  if(o.id!==active){sc.forEach(s=>delete s._from);
+    if(active==='cc'){slide(el.querySelector('.sheet'),0,-24,MOTION.sheet_in);return}
+    const push=hist.length>o.hl;el.querySelectorAll(':scope>.body,:scope>.top h1,:scope>.top .cr,:scope>.sheet').forEach(n=>slide(n,push?24:-24,0,push?MOTION.push:MOTION.pop));if(!lv)stagger(el.querySelector(':scope>.body'));return}
+  /* sheet open / swap / close */
+  if(o.sheet!==st.sheet){sc.forEach(s=>delete s._from);
+    if(st.sheet){const sh=el.querySelector('.sheet:not(.ghost)');if(sh){if(sh.classList.contains('dlg'))slide(sh,0,24,MOTION.sheet_in);else if(lv)an(sh,[{opacity:0},{opacity:1}],MOTION.fade);else an(sh,[{translate:'0 100%'},{translate:'0 0'}],MOTION.sheet_in);if(!lv)stagger(sh)}
+      if(!o.sheet)an(el.querySelector('.veil'),[{opacity:0},{opacity:1}],lv?MOTION.fade:MOTION.sheet_in)}
+    else if(o.ghost){const hint=el.querySelector('.hint'),g=[o.ghost.veil,o.ghost.sheet].filter(Boolean);
+      g.forEach(n=>{n.classList.add('ghost');n.style.pointerEvents='none';n.querySelectorAll('.f').forEach(x=>x.classList.remove('f'));el.insertBefore(n,hint)});
+      const dl=o.ghost.sheet.classList.contains('dlg'),ms=lv?MOTION.fade:MOTION.sheet_out;
+      if(o.ghost.veil)o.ghost.veil.animate([{opacity:1},{opacity:0}],{duration:ms,easing:EASE_IN,fill:'forwards'});
+      o.ghost.sheet.animate(lv?[{opacity:1},{opacity:0}]:dl?[{opacity:1},{opacity:0,translate:'0 24px'}]:[{translate:'0 0'},{translate:'0 100%'}],{duration:ms,easing:EASE_IN,fill:'forwards'}).onfinish=()=>g.forEach(n=>n.remove())}
+    return}
+  /* tab switch: the new tab's content arrives from the side of the shoulder pressed */
+  if(o.tab!==V.mtab+','+V.vtab&&!st.sheet){sc.forEach(s=>delete s._from);const t=el.querySelector('.tabs');if(t&&t.nextElementSibling){slide(t.nextElementSibling,lastLB*48,0,MOTION.tab);if(!lv)stagger(t.nextElementSibling)}return}
+  if(!f)return;
+  const moved=o.idx!==st[st.sheet?'sf':'fi'];
+  /* list scroll: rewind to where the list was, then glide (whole rows) */
+  if(!lv&&moved)sc.forEach(s=>{const to=[s.scrollTop,s.scrollLeft],fr=s._from,t0=performance.now();delete s._from;s.scrollTop=fr[0];s.scrollLeft=fr[1];
+    const step=now=>{const k=Math.min(1,(now-t0)/MOTION.scroll),e=easeOut(k);s.scrollTop=fr[0]+(to[0]-fr[0])*e;s.scrollLeft=fr[1]+(to[1]-fr[1])*e;if(k<1)requestAnimationFrame(step)};requestAnimationFrame(step)});
+  else sc.forEach(s=>delete s._from);
+  if(moved&&!lv&&o.rect){
+    if(f.matches('.row,.cell')&&o.plate){const n=rel(el,f);   /* focus fill slides from the old rect to the new one */
+      f.animate([{transform:`translate(${o.rect.x-n.x}px,${o.rect.y-n.y}px)`,width:o.rect.w+'px',height:o.rect.h+'px'},{transform:'translate(0,0)',width:n.w+'px',height:n.h+'px'}],{duration:MOTION.focus,easing:SPRING,pseudoElement:'::before'})}
+    else if(!f.matches('.row,.cell'))an(f,[{outlineOffset:'10px'},{outlineOffset:'4px'}],MOTION.ring)}
+  /* stepper value nudge */
+  const vn=valNode(f);if(!moved&&!lv&&vn&&o.val!=null&&vn.textContent!==o.val)an(vn,[{translate:`${lastDx*8}px 0`,opacity:.35},{translate:'0 0',opacity:1}],MOTION.nudge);
+  if(lv)return;
+  /* V5 lift + tilt: the focused tile springs from flat to its pose; the continue cover leans further */
+  if(moved&&f.matches(LIFT)){const end=getComputedStyle(f).transform;if(end&&end!=='none')f.animate([{transform:'none'},{transform:end}],{duration:MOTION.lift,easing:SPRING_BIG})}
+  const cv=f.querySelector('.cover');if(moved&&cv)an(cv,[{transform:'rotate(-3deg)'},{transform:getComputedStyle(cv).transform}],MOTION.lift,SPRING_BIG);
+  /* V5 toggle bounce: knob overshoots, pill swells; on / off tiles swell */
+  const tgn=f.querySelector('.tg');if(!moved&&tgn&&o.tg!=null&&o.tg!==tgn.classList.contains('y')){const on=tgn.classList.contains('y');an(tgn.querySelector('i'),[{translate:`${on?-38:38}px 0`},{translate:'0 0'}],MOTION.toggle,SPRING_BIG);an(tgn,[{scale:1},{scale:1.08,offset:.45},{scale:1}],MOTION.toggle)}
+  else if(!moved&&f.matches('.cell')&&o.cy!=null&&o.cy!==f.classList.contains('y'))an(f,[{scale:1},{scale:1.05,offset:.45},{scale:1}],MOTION.toggle);
+  /* V5 confirm pop: A on something that stays on screen dips and springs back; a ring grows and fades */
+  if(o.press&&!moved){an(f,[{scale:.95},{scale:1}],MOTION.press,SPRING_BIG);const rg=TH.focus_ring;f.animate([{outline:`4px solid ${rg}`,outlineOffset:'2px'},{outline:`4px solid ${rg}00`,outlineOffset:'16px'}],{duration:MOTION.press,easing:EASE_OUT})}}
+function act(f){const d=f.dataset,st=ST[active];
+  if(d.tog){V[d.tog]=V[d.tog]?0:1;after(d.tog)}
+  if(d.cyc)chg(d.cyc,1,1);else if(d.step)chg(d.step,1,1);
+  if(d.set){const[k,v]=d.set.split('=');V[k]=+v;after(k)}
+  if(d.act&&ACT[d.act])ACT[d.act]();
+  if(d.close!=null)st.sheet=null;
+  if(d.sheet){st.sheet=d.sheet;st.sf=0}
+  if(d.toast)toast(d.toast);
+  if(d.gs!=null){const[i,sh]=d.gs.split(':');ST[i].sheet=sh||null;ST[i].sf=0;go(i)}
+  if(d.go)go(d.go)}
+function move(dx,dy){const el=$(active),st=ST[active],p=pool(el),c=p.find(x=>x.classList.contains('on'));
+  if(c&&dx&&c.dataset.step){chg(c.dataset.step,dx);return}
+  if(!c){if(dx&&BY[active].lr)BY[active].lr(dx);return}
+  const r=c.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let best=null,bs=1e9;
+  p.forEach(x=>{if(x===c)return;const b=x.getBoundingClientRect(),ex=b.left+b.width/2-cx,ey=b.top+b.height/2-cy,along=ex*dx+ey*dy,across=Math.abs(ex*dy)+Math.abs(ey*dx);if(along<4)return;const s=along+across*2.5;if(s<bs){bs=s;best=x}});
+  if(best)st[st.sheet?'sf':'fi']=p.indexOf(best);else if(dx&&BY[active].lr)BY[active].lr(dx)}
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key.toLowerCase(),d={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[k],D=BY[active],st=ST[active],o=snap();let hit=1;
+  if(d){lastDx=d[0];move(...d)}
+  else if(k==='enter'||k===' '){const f=$(active).querySelector('.f.on');if(f)act(f);else if(D.a)D.a()}
+  else if(k==='escape'||k==='backspace')back();
+  else if(k==='y'){if(D.y){st.sheet=st.sheet===D.y?null:D.y;st.sf=0}}
+  else if(k==='x'){if(D.x)D.x()}
+  else if(k==='m'){active==='cc'?back():go('cc')}
+  else if(k==='q'||k==='e'){lastLB=lastDx=k==='q'?-1:1;const h=D.lb||D.lr;if(h)h(k==='q'?-1:1);else toast(k==='q'?'L1':'R1')}
+  else if(k==='t'){chg('theme',1,1)}
+  else if('123'.includes(k)){V.ts=+k-1;after('ts')}
+  else hit=0;
+  if(hit){o.press=k==='enter'||k===' ';e.preventDefault();paintAll();motion(o)}});
+host.addEventListener('mouseover',e=>{const s=e.target.closest('.shot');if(s&&s.id!==active)setActive(s.id)});
+host.addEventListener('click',e=>{const s=e.target.closest('.shot');if(!s)return;setActive(s.id);const f=e.target.closest('.f');if(f&&pool($(s.id)).includes(f)){const st=ST[s.id],p=pool($(s.id));st[st.sheet?'sf':'fi']=p.indexOf(f);paint(s.id);const o=snap();o.press=1;lastDx=1;act($(s.id).querySelector('.f.on'));paintAll();motion(o)}});
+
+/* ------------------------------ bar, zoom, shell ------------------------------ */
+const thb=document.getElementById('thb');
+function syncBar(){thb.innerHTML=OPT.theme.map((t,i)=>`<button data-t="${i}" class="${i===V.theme?'sel':''}">${t}</button>`).join('');
+  document.querySelectorAll('[data-k]').forEach(b=>b.classList.toggle('sel',+b.dataset.k===S.k));document.querySelectorAll('[data-mo]').forEach(b=>b.classList.toggle('sel',+b.dataset.mo===V.motion));document.querySelectorAll('[data-clk]').forEach(b=>b.classList.toggle('sel',b.dataset.clk===CLOCK))}
+let Z=1;function setZoom(z){Z=z;const dv=document.body.classList.contains('device');document.querySelectorAll('.shot').forEach(s=>{s.style.width=Math.max((dv?1192:1024)*z,document.body.classList.contains('bare')?0:1024*Math.min(z,1))+'px';s.querySelector('.dev').style.zoom=z});
+  document.querySelectorAll('[data-z]').forEach(b=>b.classList.toggle('sel',+b.dataset.z===+z))}
+document.querySelector('.bar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.t){V.theme=+d.t;after('theme')}if(d.mo){V.motion=+d.mo;after('motion')}if(d.k){V.ts=[1,1.15,1.3].indexOf(+d.k);after('ts')}if(d.z)setZoom(+d.z);if(d.clk){CLOCK=d.clk;syncBar()}
+  if(b.id==='devbtn'){document.body.classList.toggle('device');b.classList.toggle('sel');setZoom(Z)}if(b.id==='solobtn'){document.body.classList.toggle('solo');b.classList.toggle('sel')}paintAll()});
+document.getElementById('zr').addEventListener('input',e=>setZoom(+e.target.value));
+
+/* ------------------------------ live doc tables ------------------------------ */
+function docTables(){const c=check(TH),req=['bg','surface','surface_2','text','muted','accent','esc','play','danger'],src=THEMES[OPT.theme[V.theme]];
+  document.getElementById('themesrc').textContent='const THEMES = {\n'+Object.entries(THEMES).map(([n,t])=>`  ${(n+':').padEnd(10)}{ ${Object.entries(t).map(([k,v])=>`${k}:'${v}'`).join(', ')} },`).join('\n')+'\n};';
+  document.getElementById('tokens').innerHTML=`<table><tr><th>token (theme: ${OPT.theme[V.theme]})</th><th>value</th><th>source</th><th>job</th></tr>`+Object.entries(JOBS).map(([k,j])=>`<tr><td class="n">${k}</td><td class="n"><span class="sw" style="background:var(--${k})"></span>${TH[k]}</td><td>${src[k]?(req.includes(k)?'required':'given'):'derived'}</td><td>${j}</td></tr>`).join('')+'</table>';
+  document.getElementById('contrast').innerHTML='<table><tr><th>pair</th><th>what</th><th>ratio</th><th>needs</th><th></th></tr>'+c.map(p=>`<tr><td class="n"><span class="sw" style="background:var(--${p.f})"></span>${p.f} on <span class="sw" style="background:var(--${p.b})"></span>${p.b}</td><td>${p.what}</td><td class="n">${p.r.toFixed(2)}</td><td class="n">${p.need}</td><td class="${p.r>=p.need?'ok':'no'}">${p.r>=p.need?'pass':'fail'}</td></tr>`).join('')+'</table>'}
+const JOBS={tint_a:'v5: pale blue tile (games, files)',tint_p:'v5: pale yellow tile (music, reader, now playing)',tint_e:'v5: pale green tile (photos)',tint_d:'v5: pale red tile (video)',deep_p:'v5: yellow sticker, icon blob',deep_e:'v5: green sticker, battery fill',deep_d:'v5: red sticker, low battery',pat_a:'v5: pattern ink on a blue tile',bg:'case: canvas, hint bar, panel fill',surface:'row, tile and key face',surface_2:'icon tile, chip, modifier keycap',text:'ink',muted:'sub-labels',accent:'confirm: A keycap, primary key, on',esc:'back: B keycap',play:'playback: play key, progress',danger:'volume, destructive',
+  band:'top band',track:'slider and progress track',control:'toggle-off pill, panel edge, preview frame',focus_fill:'focused row / tile fill',focus_fg:'text on the focused row',focus_muted:'sub-label on the focused row',focus_ring:'5 px ring on keys, pictures, sliders',
+  accent_fg:'label on blue',esc_fg:'label on green',play_fg:'glyph on yellow',danger_fg:'label on red',accent_ink:'blue as text',esc_ink:'green as text (ok)',danger_ink:'red as text (errors)',display_bg:'dark display window, lock, game backdrop',display_ink:'display text',display_muted:'display sub-label',display_line:'display track',veil:'overlay veil'};
+
+/* ------------------------------ boot ------------------------------ */
+const P=new URLSearchParams(location.search);
+if(P.get('k'))V.ts=Math.max(0,[1,1.15,1.3].indexOf(+P.get('k')));S.k=[1,1.15,1.3][V.ts];
+setTheme();if(P.get('t')&&OPT.theme.includes(P.get('t'))){V.theme=OPT.theme.indexOf(P.get('t'));setTheme()}
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)V.motion=1;if(P.get('m'))V.motion=Math.max(0,Math.min(2,+P.get('m')||0));
+document.getElementById('ills').innerHTML=[['music','no music yet'],['wifi','wi-fi is off (error)'],['games','no games yet'],['photos','no photos yet']].map(([k,l])=>`<div>${ILL[k](k==='wifi'?120:200)}<b>${l}</b></div>`).join('');
+if(P.get('c'))CLOCK=P.get('c');
+document.getElementById('sysicons').innerHTML=SYS.map(([k,a,b])=>`<div><span>${sic(k,64)}${sic(k,32)}</span><b>${b}</b><i>${a} · 64 and 32 px</i></div>`).join('');
+if(P.get('d')){document.body.classList.add('device');document.getElementById('devbtn').classList.add('sel')}
+if(P.get('s')&&BY[P.get('s')]){document.body.classList.add('bare','solo');active=P.get('s')}
+if(P.get('sh'))ST[active].sheet=P.get('sh');if(P.get('f'))ST[active][ST[active].sheet?'sf':'fi']=+P.get('f');
+syncBar();setActive(active);setZoom(+(P.get('z')||1));paintAll();docTables();
+{let mn=99,where='';document.querySelectorAll('.scr *').forEach(n=>{if([...n.childNodes].some(c=>c.nodeType===3&&c.textContent.trim())){const z=parseFloat(getComputedStyle(n).fontSize);if(z<mn){mn=z;where=n.textContent.trim().slice(0,24)}}});
+ const bad=Object.entries(THEMES).filter(([n])=>n!=='custom').map(([n,t])=>[n,check(resolve(t)).filter(p=>p.r<p.need).length]);
+ document.getElementById('selfcheck').innerHTML=`<b>Self-check:</b> smallest text in the ${DEF.length} device frames is <b>${mn} px</b> at standard size (floor 20${mn<18?'; lowest: “'+where+'”':''}). Contrast failures per built-in theme: ${bad.map(([n,c])=>`${n} <b>${c}</b>`).join(', ')}.`}
+</script>
+</body>
+</html>

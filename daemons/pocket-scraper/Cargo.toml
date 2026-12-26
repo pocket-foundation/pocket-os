@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "pocket-scraper"
+version = "0.1.0"
+edition = "2021"
+# Buildroot 2024.02.9 ships host-rust(-bin) 1.74.1: keep the crate and Cargo.lock buildable with it.
+rust-version = "1.74"
+license = "AGPL-3.0-only"
+description = "PocketOS one-shot game art + names (libretro-thumbnails, libretro-database)"
+publish = false
+
+[dependencies]
+# ASCII-only hostnames: idna_adapter 1.0 opts url out of the ICU4X IDNA tables (binary size).
+# gzip art lists and the bundled arcade name list (pure Rust backend, already in the tree via png).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+idna_adapter = "~1.0"
+jpeg-encoder = { version = "0.6", default-features = false, features = ["std"] }
+libc = "0.2"
+png = "0.17"
+ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

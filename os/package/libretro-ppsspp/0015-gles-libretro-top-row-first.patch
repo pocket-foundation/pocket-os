@@ -1,0 +1,56 @@
+libretro, GLES: draw the picture top row first
+
+So a frontend can have it drawn straight into the memory of the screen. The alpha
+is 1 then, as a panel can show it, and the PSP's is its stencil.
+
+--- a/Common/GPU/OpenGL/thin3d_gl.cpp
++++ b/Common/GPU/OpenGL/thin3d_gl.cpp
+@@ -706,6 +706,10 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
+ 		bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
+ 	}
+ 
++#ifdef __LIBRETRO__
++	// The frontend may have the picture drawn into the memory of the screen, and a panel may honor the alpha there.
++	bugs_.Infest(Bugs::WINDOW_ALPHA_SHOWN);
++#endif
+ 	if (WindowAlphaShown()) {
+ 		bugs_.Infest(Bugs::WINDOW_ALPHA_SHOWN);
+ 	}
+--- a/GPU/GLES/FramebufferManagerGLES.cpp
++++ b/GPU/GLES/FramebufferManagerGLES.cpp
+@@ -26,7 +26,11 @@
+ FramebufferManagerGLES::FramebufferManagerGLES(Draw::DrawContext *draw) :
+ 	FramebufferManagerCommon(draw)
+ {
++#ifdef __LIBRETRO__
++	needBackBufferYSwap_ = false;  // Matches bottom_left_origin in the libretro contexts.
++#else
+ 	needBackBufferYSwap_ = true;
++#endif
+ 	presentation_->SetLanguage(draw_->GetShaderLanguageDesc().shaderLanguage);
+ }
+ 
+--- a/libretro/LibretroGLContext.h
++++ b/libretro/LibretroGLContext.h
+@@ -13,7 +13,8 @@ public:
+ 		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGL)
+ #endif
+ 	{
+-		hw_render_.bottom_left_origin = true;
++		// Top row first: the frontend can have it drawn straight into the memory of the screen. See FramebufferManagerGLES.
++		hw_render_.bottom_left_origin = false;
+ 	}
+ 
+    bool NeedsSeparateEmuThread() const override { return true; }
+--- a/libretro/LibretroGLCoreContext.h
++++ b/libretro/LibretroGLCoreContext.h
+@@ -8,7 +8,8 @@ class LibretroGLCoreContext : public LibretroHWRenderContext {
+ public:
+ 	LibretroGLCoreContext()
+ 		: LibretroHWRenderContext(RETRO_HW_CONTEXT_OPENGL_CORE, 3, 1) {
+-		hw_render_.bottom_left_origin = true;
++		// Top row first: the frontend can have it drawn straight into the memory of the screen. See FramebufferManagerGLES.
++		hw_render_.bottom_left_origin = false;
+ 	}
+    bool NeedsSeparateEmuThread() const override { return true; }
+ 

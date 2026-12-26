@@ -1,0 +1,67 @@
+Auto frameskip: two flips within a vblank are not a reason to skip
+
+The time step of such a flip is 0, so any delay was "a whole frame late". The
+skipped frame made the game miss a vblank, which made the next such flip: two of
+three pictures were lost for good. And start the thread for the lists sooner.
+
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -645,7 +645,11 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+ 		// A frame that is only a little late is no reason: skip once a whole frame is missing, and forget
+ 		// small delays over time (the frontend's clock is never quite the same as ours).
+ 		if (curFrameTime > nextFrameTime && doFrameSkip) {
+-			*skipFrame = curFrameTime - nextFrameTime > scaledTimestep;
++			// At least a vblank: a flip right behind the last one has a timestep of 0. Any delay at all was too late
++			// then, the skipped frame made the game miss a vblank, and the flip after that one was such a flip again:
++			// two of three pictures were lost for good, on a machine with time to spare.
++			const double vblank = FrameTimingLimit() > 0 ? 1.0 / FrameTimingLimit() : timePerVblank;
++			*skipFrame = curFrameTime - nextFrameTime > std::max((double)scaledTimestep, vblank);
+ 			nextFrameTime = std::min(nextFrameTime + 0.01 * scaledTimestep, curFrameTime);
+ 		}
+ 	} else {
+@@ -679,7 +683,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep,
+ 		}
+ 	}
+ 
+-	GeThread::NoteFrame(curFrameTime - nextFrameTime > scaledTimestep);
++	GeThread::NoteFrame(curFrameTime - nextFrameTime > std::max((double)scaledTimestep, timePerVblank));
+ 	lastFrameTime = nextFrameTime;
+ 	wasPaused = false;
+ }
+--- a/GPU/GeThread.cpp
++++ b/GPU/GeThread.cpp
+@@ -39,7 +39,7 @@ std::mutex lock;
+ std::condition_variable wake, idle;
+ bool enabled, running, quit;
+ bool slowGame;
+-int frames, lateInPart, slowParts;
++int frames, lateInPart;
+ GPUCommon *lists;
+ u64 start;
+ // What the owner waits to see passed, 0 for nothing.
+@@ -87,13 +87,12 @@ void Update() {
+ 		StopWorker();
+ }
+ 
+-// Two late frames of each second, for three seconds: not just a moment of loading.
++// Three late frames of ten: not just one hitch.
+ void NoteFrame(bool late) {
+ 	lateInPart += late;
+-	if (++frames < 60)
++	if (++frames < 10)
+ 		return;
+-	slowParts = lateInPart >= 2 ? slowParts + 1 : 0;
+-	if (slowParts >= 3 && !slowGame) {
++	if (lateInPart >= 3 && !slowGame) {
+ 		slowGame = true;
+ 		INFO_LOG(Log::G3D, "The game is slow: running its display lists on another thread");
+ 	}
+@@ -102,7 +101,7 @@ void NoteFrame(bool late) {
+ 
+ void Reset() {
+ 	slowGame = false;
+-	frames = lateInPart = slowParts = 0;
++	frames = lateInPart = 0;
+ }
+ 
+ bool Enabled() {

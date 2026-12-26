@@ -1,0 +1,6 @@
+NAME=PocketOS
+ID=pocketos
+ID_LIKE=buildroot
+VERSION_ID=0.1.0
+PRETTY_NAME="PocketOS 0.1.0 (TrimUI Brick Pro)"
+HOME_URL="https://github.com/pocket-foundation/pocket-os"

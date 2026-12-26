@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# This handheld's own password for remote login (SSH): made once at random, kept on the card
+# (.pocketos/login-password, so updates and both slots keep it) and set for root. S50dropbear and
+# pocket-usbnet run it before every start of the SSH server and start nothing when it fails: the
+# image's own root password is the same everywhere and must never open a network login.
+# Another one is chosen in Settings, or written as the only line of that file (8 to 63 signs, no space).
+# Never prints the password. Test: scripts/test-login-pass.sh
+set -u
+export LC_ALL=C
+umask 077
+FILE="${POCKET_FILES_ROOT:-/mnt/SD1}/.pocketos/login-password"
+SHADOW="${POCKET_SHADOW:-/etc/shadow}"
+
+good() { case "$1" in *[!!-~]*) return 1 ;; esac; [ "${#1}" -ge 8 ] && [ "${#1}" -le 63 ]; }
+read_it() { P=""; [ -f "$FILE" ] && P="$(head -n 1 "$FILE" 2>/dev/null | tr -d '\r\n')"; good "$P"; }
+
+if ! read_it; then
+    mkdir -p "${FILE%/*}" || exit 1
+    # No 0 o 1 l i: it is typed from the handheld's screen.
+    N="$(head -c 2048 /dev/urandom | tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' | head -c 10)"
+    [ "${#N}" = 10 ] || exit 1
+    printf '%s\n' "$N" > "$FILE.new" && sync && mv -f "$FILE.new" "$FILE" || exit 1
+    read_it && [ "$P" = "$N" ] || exit 1
+fi
+
+OLD="$(sed -n 's/^root:\([^:]*\):.*/\1/p' "$SHADOW")"
+SALT="$(printf '%s' "$OLD" | sed -n 's/^\$5\$\([^$]*\)\$.*/\1/p')"
+[ -n "$SALT" ] && [ "$(printf '%s\n' "$P" | mkpasswd -P 0 -m sha256 -S "$SALT")" = "$OLD" ] && exit 0
+NEW="$(printf '%s\n' "$P" | mkpasswd -P 0 -m sha256)"
+case "$NEW" in '$5$'*) ;; *) exit 1 ;; esac
+H="$NEW" awk -F: -v OFS=: '$1 == "root" { $2 = ENVIRON["H"]; n = 1 } { print } END { exit !n }' "$SHADOW" > "$SHADOW.new" || { rm -f "$SHADOW.new"; exit 1; }
+chmod 600 "$SHADOW.new" && sync && mv -f "$SHADOW.new" "$SHADOW"

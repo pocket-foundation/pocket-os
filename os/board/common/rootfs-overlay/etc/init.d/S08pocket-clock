@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS clock restore / save (docs/date-time.md). The Brick Pro RTC is not
+# battery-backed: after power-off it reads 1970. Runs after S06 mounts /mnt/SD1;
+# its stop runs before S06 unmounts it (rcK goes in reverse).
+#   start: clock < 2025 -> RTC (hwclock -s -u); still < 2025 or older than the
+#          saved time -> the saved time, so the clock only moves forward-ish.
+#   stop:  RTC <- clock and save the time (pocket-time save).
+MIN=1735689600
+SAVE=/mnt/SD1/.pocketos/clock
+SRC=/run/pocketos/clock-source
+
+case "$1" in
+  start)
+    mkdir -p /run/pocketos
+    src=none
+    now=$(date +%s)
+    if [ "$now" -lt "$MIN" ]; then
+        hwclock -s -u 2>/dev/null
+        now=$(date +%s)
+    fi
+    [ "$now" -ge "$MIN" ] && src=rtc
+    saved=$(cat "$SAVE" 2>/dev/null)
+    case "$saved" in ''|*[!0-9]*) saved=0 ;; esac
+    if [ "$saved" -ge "$MIN" ] && [ "$saved" -gt "$now" ]; then
+        date -s "@$saved" >/dev/null 2>&1 && src=saved
+    fi
+    echo "$src" > "$SRC"
+    ;;
+  stop)
+    if [ "$(date +%s)" -ge "$MIN" ]; then
+        hwclock -w -u 2>/dev/null
+        /usr/libexec/pocketos/pocket-time save
+    fi
+    ;;
+esac
+exit 0

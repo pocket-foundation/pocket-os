@@ -1,0 +1,263 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS initramfs /rdinit (TrimUI Brick Pro). Picks the A/B rootfs slot and
+# switch_roots into it. The kernel command line keeps root=/dev/mmcblk0p5
+# (U-Boot env + boot.img header); this script ignores root= and decides itself.
+#
+# Files on p4 (BOOT, VFAT):
+#   pocket-slot           "a" or "b": the slot to boot (written by pocket-update)
+#   pocket-boot-try       only while a slot is on trial (pocket-update apply/switch
+#                         writes "0"): boots tried so far. Each boot adds 1 before
+#                         switching; S99zpocket-bootok deletes the file once the UI
+#                         has run for 30 s. At MAX_TRIES the other slot is booted.
+#   pocket-boot-fallback  written when a trial slot was given up (for the OS/UI)
+#   pocketos-boot.log     this boot's log (S05pocket-slot rewrites it later and
+#                         keeps these lines at the top)
+#
+# Rule: whatever goes wrong (no p4, bad file content, mount failure) the device
+# must still boot. The last resort is slot A (p5), as the vendor ramdisk did.
+#
+# What the replaced vendor ramdisk /init did (read as text, never run): mount
+# devtmpfs, devpts, sysfs, proc; start "watchdog -t 5 /dev/watchdog0"; wait for
+# /dev/mmcblk0p5 forever; mount it on /root; move /proc /sys /dev; switch_root.
+# It loaded no modules. Only the watchdog daemon outlives it, and it matters:
+# it keeps feeding /dev/watchdog0 after switch_root (the rootfs starts none).
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+DISK=/dev/mmcblk0
+BOOTDEV=${DISK}p4
+NEWROOT=/newroot
+BOOTMNT=/bootfs
+LOG=/tmp/initramfs.log
+HANDOFF=/dev/.pocketos     # devtmpfs moves into the new root: S05 reads it
+MAX_TRIES=3
+ROOT_WAIT=300              # tenths of a second to wait for p5 (then keep trying)
+PART_WAIT=50               # tenths of a second for p4 / p6 once p5 is there
+
+BOOT_LEVEL=1               # raise when an update needs this boot partition (min-boot, docs/ota-architecture.md)
+BOOT_OK=0                  # p4 mounted read-write
+TRIAL=0                    # the chosen slot is on trial (counter present)
+
+# --- helpers (the test harness may override these, see scripts/test-initramfs.sh)
+
+log() {
+    echo "pocketos-initramfs: $*"
+    echo "$*" >> "$LOG" 2>/dev/null
+}
+
+is_blk() { [ -b "$1" ]; }
+
+nap() { usleep 100000; }
+
+# mount_fs <type|""> <opts> <dev> <dir>; an empty type lets mount probe it
+mount_fs() {
+    if [ -n "$1" ]; then
+        mount -t "$1" -o "$2" "$3" "$4"
+    else
+        mount -o "$2" "$3" "$4"
+    fi
+}
+
+early_mounts() {
+    mkdir -p /proc /sys /dev /tmp
+    mount -t proc -o nodev,noexec,nosuid proc /proc
+    mount -t sysfs sysfs /sys
+    if ! mount -t devtmpfs none /dev; then
+        mount -t tmpfs -o mode=0755 none /dev
+        echo /bin/mdev > /proc/sys/kernel/hotplug
+        mdev -s
+    fi
+    mkdir -p /dev/pts
+    mount -t devpts none /dev/pts
+    [ -c /dev/console ] && exec </dev/console >/dev/console 2>&1
+}
+
+start_watchdog() {
+    # Same as the vendor ramdisk: daemonises and outlives switch_root.
+    [ -c /dev/watchdog0 ] && watchdog -t 5 /dev/watchdog0
+}
+
+do_switch_root() {
+    mount --move /proc "$NEWROOT/proc"
+    mount --move /sys "$NEWROOT/sys"
+    mount --move /dev "$NEWROOT/dev"
+    exec switch_root "$NEWROOT" /sbin/init
+}
+
+[ -f /etc/pocket-initrd-test ] && . /etc/pocket-initrd-test
+
+# --- logic
+
+slot_dev() { if [ "$1" = "b" ]; then echo "${DISK}p6"; else echo "${DISK}p5"; fi; }
+other_slot() { if [ "$1" = "b" ]; then echo a; else echo b; fi; }
+
+# wait_blk <dev> <tenths>
+wait_blk() {
+    n=0
+    while ! is_blk "$1"; do
+        [ "$n" -ge "$2" ] && return 1
+        nap
+        n=$((n + 1))
+    done
+    return 0
+}
+
+# boot_write <file> <content>: temp file + rename, as pocket-update does
+boot_write() {
+    [ "$BOOT_OK" = 1 ] || return 1
+    printf '%s\n' "$2" > "$BOOTMNT/$1.new" && sync && mv -f "$BOOTMNT/$1.new" "$BOOTMNT/$1" && sync
+}
+
+boot_rm() {
+    [ "$BOOT_OK" = 1 ] || return 1
+    rm -f "$BOOTMNT/$1" && sync
+}
+
+# Sets WANT (slot asked for) and SLOT (slot to try first).
+choose_slot() {
+    WANT=a
+    SLOT=a
+    if ! wait_blk "$BOOTDEV" "$PART_WAIT"; then
+        log "no $BOOTDEV: booting slot a"
+        return
+    fi
+    mkdir -p "$BOOTMNT"
+    if ! mount_fs vfat rw,flush "$BOOTDEV" "$BOOTMNT"; then
+        log "cannot mount $BOOTDEV: booting slot a"
+        return
+    fi
+    BOOT_OK=1
+
+    if [ ! -f "$BOOTMNT/pocket-slot" ]; then
+        log "pocket-slot missing: slot a"
+    else
+        raw=$(head -c 16 "$BOOTMNT/pocket-slot" 2>/dev/null | tr -d ' \t\r\n')
+        case "$raw" in
+            a|b) WANT=$raw ;;
+            *)
+                log "pocket-slot unreadable ('$raw'): slot a, rewriting it"
+                boot_write pocket-slot a || log "rewriting pocket-slot failed"
+                if [ -f "$BOOTMNT/pocket-boot-try" ]; then
+                    boot_rm pocket-boot-try
+                    log "dropped the boot-try counter (unknown trial slot)"
+                fi
+                ;;
+        esac
+    fi
+    SLOT=$WANT
+
+    [ -f "$BOOTMNT/pocket-boot-try" ] || return
+    tries=$(head -c 8 "$BOOTMNT/pocket-boot-try" 2>/dev/null | tr -d ' \t\r\n')
+    case "$tries" in
+        ''|*[!0-9]*)
+            log "pocket-boot-try unreadable ('$tries'): counting it as used up"
+            tries=$MAX_TRIES
+            ;;
+    esac
+    if [ "$tries" -ge "$MAX_TRIES" ]; then
+        SLOT=$(other_slot "$WANT")
+        log "slot $WANT failed $tries trial boots: falling back to slot $SLOT"
+        boot_write pocket-boot-fallback "from=$WANT to=$SLOT tries=$tries" || true
+        boot_write pocket-slot "$SLOT" || log "rewriting pocket-slot failed"
+        boot_rm pocket-boot-try || true
+        WANT=$SLOT
+        return
+    fi
+    tries=$((tries + 1))
+    if boot_write pocket-boot-try "$tries"; then
+        TRIAL=1
+        log "slot $WANT on trial: boot $tries of $MAX_TRIES"
+    else
+        log "cannot update pocket-boot-try: booting slot $WANT untracked"
+    fi
+}
+
+# try_root <slot>: mount it on $NEWROOT and check it has an init
+try_root() {
+    dev=$(slot_dev "$1")
+    if ! wait_blk "$dev" "$PART_WAIT"; then
+        log "slot $1: no $dev"
+        return 1
+    fi
+    mkdir -p "$NEWROOT"
+    if ! mount_fs "" rw "$dev" "$NEWROOT"; then
+        log "slot $1: cannot mount $dev"
+        return 1
+    fi
+    if [ ! -e "$NEWROOT/sbin/init" ] && [ ! -L "$NEWROOT/sbin/init" ]; then
+        log "slot $1: $dev has no /sbin/init"
+        umount "$NEWROOT" 2>/dev/null
+        return 1
+    fi
+    return 0
+}
+
+finish_boot() {
+    if [ "$BOOT_OK" = 1 ]; then
+        cp -f "$LOG" "$BOOTMNT/pocketos-boot.log" 2>/dev/null
+        sync
+        umount "$BOOTMNT" 2>/dev/null || mount -o remount,ro "$BOOTMNT" 2>/dev/null
+        BOOT_OK=0
+    fi
+    mkdir -p "$HANDOFF"
+    cp -f "$LOG" "$HANDOFF/initramfs.log" 2>/dev/null
+    printf 'slot=%s\nwant=%s\ntrial=%s\nboot=%s\n' "$1" "$WANT" "$TRIAL" "$BOOT_LEVEL" > "$HANDOFF/slot" 2>/dev/null
+}
+
+main() {
+    early_mounts
+    echo "=== PocketOS initramfs ===" > "$LOG"
+    start_watchdog
+
+    if ! wait_blk "${DISK}p5" "$ROOT_WAIT"; then
+        log "no ${DISK}p5 after $((ROOT_WAIT / 10)) s, still trying"
+    fi
+    choose_slot
+
+    BOOTED=""
+    if try_root "$SLOT"; then
+        BOOTED=$SLOT
+        # An older system without S99zpocket-bootok could never confirm itself
+        # and would be bounced back after 3 boots: no trial for it.
+        if [ "$TRIAL" = 1 ] && [ ! -e "$NEWROOT/etc/init.d/S99zpocket-bootok" ]; then
+            log "slot $SLOT cannot confirm boots (no S99zpocket-bootok): trial off"
+            boot_rm pocket-boot-try || true
+            TRIAL=0
+        fi
+    else
+        alt=$(other_slot "$SLOT")
+        log "slot $SLOT unusable: trying slot $alt"
+        if try_root "$alt"; then
+            BOOTED=$alt
+            # A trial slot that cannot even mount has failed for good. A failing
+            # confirmed slot is only skipped this once (pocket-slot kept).
+            if [ "$TRIAL" = 1 ]; then
+                log "trial of slot $SLOT failed: pocket-slot -> $alt"
+                boot_write pocket-boot-fallback "from=$SLOT to=$alt tries=mount" || true
+                boot_write pocket-slot "$alt" || true
+                boot_rm pocket-boot-try || true
+                TRIAL=0
+                WANT=$alt
+            fi
+        fi
+    fi
+
+    if [ -z "$BOOTED" ]; then
+        log "no bootable slot: retrying slot a until it mounts"
+        finish_boot a
+        until try_root a; do
+            sleep 2
+        done
+        BOOTED=a
+    fi
+
+    log "booting slot $BOOTED ($(slot_dev "$BOOTED"))"
+    finish_boot "$BOOTED"
+    do_switch_root
+    # Not reached: switch_root replaces this shell (if it fails, PID 1 exits
+    # and the kernel panics, exactly as with the vendor ramdisk).
+}
+
+main

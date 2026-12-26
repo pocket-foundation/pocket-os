@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Route audio to the 3.5 mm jack or the speaker.
+#   pocket-audio-route headphones | speaker [--pause] | auto
+# Called by pocket-inputd on a jack change (SW_HEADPHONE_INSERT on the codec's
+# "Audio Jack" input device) and by S15pocket-audio at boot ("auto" asks
+# "pocket-inputd --jack"). Writes the route to /run/pocketos/audio-route, which the
+# UI's volume code reads so it never turns the speaker amp on with headphones in.
+#
+# Speaker:    amp GPIO230 high (only while 'HpSpeaker Switch' is on, i.e. not muted
+#             at 0 %), 'LINEOUT Switch' on, 'Headphone Volume' 0 (loudest).
+# Headphones: amp GPIO230 low, 'LINEOUT Switch' off, 'Headphone Volume' $HP_ATTEN.
+# 'Headphone Volume' (0..7) is an attenuator (0 = loudest); Knulli uses 3 for
+# headphones on the TrimUI Brick, which keeps 100 % from being painful in earbuds.
+# --pause: pause pocket-musicd (headphones pulled out must not blare the speaker).
+HP_ATTEN=3
+RUN=/run/pocketos
+STATE=$RUN/audio-route
+AMP=/sys/class/gpio/gpio230/value
+
+route=$1
+if [ "$route" = auto ]; then
+    s=$(/usr/bin/pocket-inputd --jack 2>/dev/null)
+    if [ "$s" = 1 ]; then route=headphones; else route=speaker; fi
+fi
+
+mkdir -p "$RUN"
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$RUN/audio-route.lock"
+    flock 9
+fi
+
+case "$route" in
+    headphones)
+        echo headphones > "$STATE"
+        [ -w "$AMP" ] && echo 0 > "$AMP"
+        amixer -q cset name='LINEOUT Switch' off 2>/dev/null
+        amixer -q cset name='Headphone Volume' "$HP_ATTEN" 2>/dev/null
+        amixer -q cset name='Headphone Switch' on 2>/dev/null
+        ;;
+    speaker)
+        # Bluetooth audio out (pocket-bt-audio writes $RUN/audio-out): music is on the
+        # sink, not the speaker, so an unplug neither pauses it nor turns the amp on.
+        bt=0; [ -f "$RUN/audio-out" ] && bt=1
+        if [ "$2" = --pause ] && [ "$bt" = 0 ]; then
+            # HUSH: silence here, a browser plays on. A daemon that does not know it answers
+            # with its status instead of OK: PAUSE.
+            export POCKET_MUSIC_SOCK=/run/pocket-musicd.sock
+            case "$(/usr/bin/pocket-musicd --cmd HUSH 2>/dev/null)" in
+                OK*) ;;
+                *) /usr/bin/pocket-musicd --cmd PAUSE >/dev/null 2>&1 ;;
+            esac
+        fi
+        echo speaker > "$STATE"
+        amixer -q cset name='Headphone Volume' 0 2>/dev/null
+        amixer -q cset name='Headphone Switch' on 2>/dev/null
+        amixer -q cset name='LINEOUT Switch' on 2>/dev/null
+        # Side switch "silent" (the UI writes $RUN/speaker-mute): the amp stays off.
+        if [ "$bt" = 0 ] && [ ! -f "$RUN/speaker-mute" ] && \
+           amixer cget name='HpSpeaker Switch' 2>/dev/null | grep -q 'values=on'; then
+            [ -w "$AMP" ] && echo 1 > "$AMP"
+        fi
+        ;;
+    *)
+        echo "usage: $0 headphones|speaker [--pause]|auto" >&2
+        exit 2
+        ;;
+esac
+logger -t pocket-audio-route "$route" 2>/dev/null
+exit 0

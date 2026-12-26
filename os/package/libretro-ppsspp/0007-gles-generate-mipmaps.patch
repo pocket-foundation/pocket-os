@@ -1,0 +1,95 @@
+libretro: option "Generate Mipmaps" (ppsspp_texture_mipmaps, off by default)
+
+PSP games rarely have smaller levels for their textures, so the GPU reads whole
+textures for far away things. PocketOS turns it on (retroarch_opt.c): far
+textures are a little softer and shimmer less than on a PSP.
+
+--- a/Common/GPU/OpenGL/GLQueueRunner.cpp
++++ b/Common/GPU/OpenGL/GLQueueRunner.cpp
+@@ -410,7 +410,7 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
+ 			glTexParameteri(tex->target, GL_TEXTURE_WRAP_S, tex->wrapS);
+ 			glTexParameteri(tex->target, GL_TEXTURE_WRAP_T, tex->wrapT);
+ 			glTexParameteri(tex->target, GL_TEXTURE_MAG_FILTER, tex->magFilter);
+-			glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, tex->minFilter);
++			glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, tex->GLMinFilter(tex->minFilter));
+ 			if (step.texture_image.depth > 1) {
+ 				glTexParameteri(tex->target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+ 			}
+@@ -1335,7 +1335,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
+ 			}
+ 			CHECK_GL_ERROR_IF_DEBUG();
+ 			if (tex->minFilter != c.textureSampler.minFilter) {
+-				glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, c.textureSampler.minFilter);
++				glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, tex->GLMinFilter(c.textureSampler.minFilter));
+ 				tex->minFilter = c.textureSampler.minFilter;
+ 			}
+ 			CHECK_GL_ERROR_IF_DEBUG();
+--- a/Common/GPU/OpenGL/GLRenderManager.h
++++ b/Common/GPU/OpenGL/GLRenderManager.h
+@@ -48,6 +48,8 @@ public:
+ 	GLenum magFilter = 0xFFFF;
+ 	GLenum minFilter = 0xFFFF;
+ 	uint8_t numMips = 0;
++	bool madeMips = false;  // We made the smaller levels, the user of the texture doesn't know about them.
++	GLenum GLMinFilter(GLenum filter) const { return madeMips && filter == GL_LINEAR ? GL_LINEAR_MIPMAP_NEAREST : filter; }
+ 	float anisotropy = -100000.0f;
+ 	float minLod = -1000.0f;
+ 	float maxLod = 1000.0f;
+--- a/Core/Config.h
++++ b/Core/Config.h
+@@ -388,6 +388,7 @@ public:
+ 	int iTexScalingLevel; // 0 = auto, 1 = off, 2 = 2x, ..., 5 = 5x
+ 	int iTexScalingType; // 0 = xBRZ, 1 = Hybrid
+ 	bool bTexDeposterize;
++	bool bTexGenerateMipmaps = false;  // libretro only, not saved.
+ 	bool bTexHardwareScaling;
+ 	// In percent of normal speed. 0 means unlimited, and negative (not for analog) disabled.
+ 	int iAltSpeedPercent1;
+--- a/GPU/GLES/TextureCacheGLES.cpp
++++ b/GPU/GLES/TextureCacheGLES.cpp
+@@ -312,6 +312,13 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
+ 		}
+ 
+ 		bool genMips = plan.levelsToCreate > plan.levelsToLoad;
++		// For GPUs with little memory bandwidth: far away, a texture without smaller levels has the GPU read all of
++		// it for a few pixels. Large ones are pictures and video, and what is drawn in 2D stays sharp.
++		if (g_Config.bTexGenerateMipmaps && !genMips && !gstate.isModeThrough() && plan.levelsToLoad == 1 && !plan.doReplace && tw <= 256 && th <= 256 &&
++			gl_extensions.GLES3 && !plan.decodeToClut8) {
++			entry->textureName->madeMips = true;
++			genMips = true;
++		}
+ 
+ 		render_->FinalizeTexture(entry->textureName, plan.levelsToLoad, genMips);
+ 	} else {
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -934,6 +934,10 @@ static void check_variables(CoreParameter &coreParam)
+          g_Config.iTexScalingLevel = 5;
+    }
+ 
++   var.key = "ppsspp_texture_mipmaps";
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++      g_Config.bTexGenerateMipmaps = strcmp(var.value, "disabled") != 0;
++
+    var.key = "ppsspp_texture_deposterize";
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -618,6 +618,16 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "disabled"
+    },
++   {
++      "ppsspp_texture_mipmaps",
++      "Generate Mipmaps",
++      NULL,
++      "OpenGL ES only. Makes smaller versions of textures that have none, for what is far away: less shimmer, softer distance, and a lot faster on GPUs with little memory bandwidth. The PSP does not do this.",
++      NULL,
++      "video",
++      BOOL_OPTIONS,
++      "disabled"
++   },
+    {
+       "ppsspp_texture_deposterize",
+       "Texture Deposterize",

@@ -1,0 +1,3 @@
+# PocketOS-Gamepad, "Xbox" layout (settings > gaming > port buttons = xbox): positional,
+# SDL A = bottom face button (BTN_SOUTH, b0), B = right (b1), X = left (b3), Y = top (b2).
+060000004f5000000300000001000000,PocketOS-Gamepad,a:b0,b:b1,x:b3,y:b2,back:b8,start:b9,guide:b10,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,rightstick:b12,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Linux,

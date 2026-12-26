@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Start/stop pocket-inputd (TrimUI Brick Pro GPIO + I2C dual-analog uinput daemon)
+
+DAEMON=/usr/bin/pocket-inputd
+PIDFILE=/var/run/pocket-inputd.pid
+
+case "$1" in
+  start)
+    printf "Starting pocket-inputd: "
+    modprobe uinput 2>/dev/null || true
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON"
+    echo "OK"
+    ;;
+  stop)
+    printf "Stopping pocket-inputd: "
+    start-stop-daemon -K -p "$PIDFILE"
+    rm -f "$PIDFILE"
+    echo "OK"
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"
+    exit 1
+    ;;
+esac

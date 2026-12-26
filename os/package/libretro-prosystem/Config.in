@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_PROSYSTEM
+	bool "libretro-prosystem"
+	help
+	  libretro core: Atari 7800 (ProSystem).
+	  Installs /usr/lib/libretro/prosystem_libretro.so for the PocketOS
+	  in-process libretro host. Systems: atari7800 (optional 7800 BIOS.rom).
+
+	  https://github.com/libretro/prosystem-libretro

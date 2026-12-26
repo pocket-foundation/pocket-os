@@ -1,0 +1,83 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Launch PocketOS UI on TrimUI Brick Pro (/dev/fb0)
+
+case "$1" in
+  start)
+    # The framebuffer is unblanked by S02pocket-boot (boot animation): unblanking
+    # here as well could reset the panel under the running animation. Backlight on.
+    [ -w /sys/class/disp/disp/attr/lcdbl ] && echo 180 > /sys/class/disp/disp/attr/lcdbl 2>/dev/null || true
+    for bl in /sys/class/backlight/*/brightness; do
+        [ -w "$bl" ] && echo 180 > "$bl" 2>/dev/null || true
+    done
+
+    # Keep these in sync with S20pocket-musicd, or the UI cannot reach the daemon
+    # and falls back to an empty/placeholder Now Playing state.
+    export POCKET_MUSIC_SOCK="/run/pocket-musicd.sock"
+    export POCKET_MUSIC_DIR="/mnt/SD1/musics"
+    export POCKET_VIDEO_DIR="/mnt/SD1/videos"
+    export POCKET_BOOKS_ROOT="/mnt/SD1/books"
+    export POCKET_FILES_ROOT="/mnt/SD1"
+    export HOME="/root"
+
+    echo "[PocketOS] Starting pocketos-ui..."
+    # Log to tmpfs (/var/log -> /tmp), never to the BOOT VFAT. Capped at ~512 KiB:
+    # the previous chunk is kept as .1. The UI writes with O_APPEND, so truncating in
+    # place is safe while it runs.
+    mkdir -p /var/log
+    LOG="/var/log/pocketos-ui.log"
+    LOG_MAX=524288
+    {
+        echo "=== S99pocketos-ui starting ==="
+        ls -la /dev/fb* /dev/input/* 2>/dev/null || true
+    } >> "$LOG" 2>&1
+    (
+        while true; do
+            sz=$(wc -c < "$LOG" 2>/dev/null || echo 0)
+            if [ "${sz:-0}" -gt "$LOG_MAX" ]; then
+                cp -f "$LOG" "$LOG.1" 2>/dev/null || true
+                : > "$LOG"
+            fi
+            sleep 60
+        done
+    ) &
+    echo $! > /run/pocketos-ui-logcap.pid
+    # Port handoff (core/launcher.h): exit code 86 + /run/pocketos/launch means "run this
+    # port, then bring the UI back where it was" (POCKET_RESUME=1 for exactly one start).
+    (
+        RESUME=0
+        while true; do
+            POCKET_RESUME="$RESUME" /usr/bin/pocketos-ui >> "$LOG" 2>&1
+            rc=$?
+            RESUME=0
+            if [ "$rc" -eq 86 ] && [ -f /run/pocketos/launch ]; then
+                echo "[PocketOS] handoff: $(sed -n 's/^script=//p' /run/pocketos/launch)" >> "$LOG"
+                /usr/libexec/pocketos/pocket-port-run /run/pocketos/launch >> "$LOG" 2>&1
+                rm -f /run/pocketos/launch
+                RESUME=1
+                continue
+            fi
+            rm -f /run/pocketos/launch
+            echo "[PocketOS] pocketos-ui exited ($rc), restarting..." >> "$LOG"
+            sleep 1
+        done
+    ) &
+    echo $! > /run/pocketos-ui.pid
+    ;;
+  stop)
+    for pf in /run/pocketos-ui-logcap.pid; do
+        [ -f "$pf" ] && kill "$(cat "$pf")" 2>/dev/null
+        rm -f "$pf"
+    done
+    # A running port (own process group) goes first, so S09 can unmount /roms.
+    if [ -f /run/pocketos/port.pgid ]; then
+        pg=$(cat /run/pocketos/port.pgid)
+        [ "${pg:-0}" -gt 1 ] && kill -TERM -- "-$pg" 2>/dev/null && sleep 1 && kill -KILL -- "-$pg" 2>/dev/null
+    fi
+    if [ -f /run/pocketos-ui.pid ]; then
+        kill "$(cat /run/pocketos-ui.pid)" 2>/dev/null || true
+        rm -f /run/pocketos-ui.pid
+    fi
+    killall pocketos-ui 2>/dev/null || true
+    ;;
+esac

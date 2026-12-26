@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+POCKET_INPUTD_VERSION = 0.1.0
+POCKET_INPUTD_SITE = $(BR2_EXTERNAL_POCKETOS_PATH)/../daemons/pocket-inputd
+POCKET_INPUTD_SITE_METHOD = local
+POCKET_INPUTD_LICENSE = GPL-3.0-only
+POCKET_INPUTD_LICENSE_FILES = LICENSE NOTICE
+
+define POCKET_INPUTD_BUILD_CMDS
+	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) $(POCKETOS_DEVICE_OPTS) clean
+	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) \
+		CC="$(TARGET_CC)" \
+		$(POCKETOS_DEVICE_OPTS) \
+		CFLAGS="$(TARGET_CFLAGS) -O2 -Wall -Wextra" \
+		LDFLAGS="$(TARGET_LDFLAGS)"
+endef
+
+define POCKET_INPUTD_INSTALL_TARGET_CMDS
+	$(INSTALL) -D -m 0755 $(@D)/pocket-inputd $(TARGET_DIR)/usr/bin/pocket-inputd
+endef
+
+$(eval $(generic-package))

@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Stop haveged once boot no longer needs it (docs/brick-pro-hardware.md "Entropy").
+# The vendor 4.9 kernel has no hardware RNG, so on a fresh card getrandom()
+# blocked until haveged (S21haveged) fed the pool. Once the kernel CRNG is
+# initialised, getrandom() never blocks again, and S01seedrng credits a saved
+# seed on the next boot; haveged itself wakes ~15 times a second for as long
+# as it runs. This waits in the background for "crng init done" (or, if the
+# kernel log has rotated, a filled pool after 10 min) and then stops it.
+# POCKET_KEEP_HAVEGED=1 keeps it running (debugging).
+STEP="${POCKET_ENTROPY_STEP:-10}"     # seconds between checks
+LIMIT="${POCKET_ENTROPY_LIMIT:-180}"  # give up after this many checks (30 min): haveged keeps running
+
+crng_ready() {
+    dmesg 2>/dev/null | grep -q "crng init done" && return 0
+    up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+    avail=$(cat /proc/sys/kernel/random/entropy_avail 2>/dev/null)
+    [ "${up:-0}" -ge 600 ] && [ "${avail:-0}" -ge 256 ]
+}
+
+watch() {
+    n=0
+    while [ "$n" -lt "$LIMIT" ]; do
+        if crng_ready; then
+            /etc/init.d/S21haveged stop >/dev/null 2>&1
+            logger -t pocket-entropy "crng ready: haveged stopped" 2>/dev/null
+            return 0
+        fi
+        sleep "$STEP"
+        n=$((n + 1))
+    done
+    logger -t pocket-entropy "crng not ready: haveged kept" 2>/dev/null
+    return 1
+}
+
+case "$1" in
+  start)
+    [ -n "${POCKET_KEEP_HAVEGED:-}" ] && exit 0
+    [ -x /etc/init.d/S21haveged ] || exit 0
+    watch </dev/null >/dev/null 2>&1 &
+    ;;
+  stop) ;;
+esac
+exit 0

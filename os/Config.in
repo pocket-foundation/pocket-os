@@ -1,0 +1,23 @@
+config BR2_POCKETOS_DEVICE
+	string "handheld"
+	default "tui-brick-pro"
+	help
+	  A folder in devices/ (set by os/configs/device-<device>.config).
+
+menu "PocketOS Packages"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-boot/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-inputd/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-musicd/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-webd/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-usbnet/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-scraper/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libsmb2/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocket-netfs/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocketos-cheats/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocketos-cedarc/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocketos-pulse-simple/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocketos-font-cjk/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/pocketos-ui/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/brick-pro-vendor/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-cores/Config.in"
+endmenu

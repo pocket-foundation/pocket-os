@@ -1,0 +1,183 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS port runner (docs/portmaster-integration.md, "Implemented (P1 groundwork)").
+#
+#   pocket-port-run [<launch-file>]        default: /run/pocketos/launch
+#
+# Called by the S99pocketos-ui supervisor after pocketos-ui exited with code 86. The launch
+# file (written atomically by the UI, core/launcher.c) holds key=value lines:
+#   kind=port   script=/roms/ports/Foo.sh   name=Foo
+# The runner owns everything between UI exit and UI relaunch:
+#   1. pocket-musicd RELEASE (idempotent; the UI already sent it) so ALSA is free.
+#   2. Port environment: HOME/XDG on the SD card, PortMaster vars, the PocketOS-Gamepad SDL
+#      mapping, and the GPU hook (/etc/pocketos/port-env.d/*.sh + <run>/gpu).
+#   3. bash "$script" in its OWN session/process group (pgid -> <run>/port.pgid, which arms
+#      the pocket-inputd quit hotkeys: MENU+START or hold MENU 2 s).
+#   4. Cleanup: kill the group, pkill gptokeyb, unmount runtimes under the ports dir,
+#      pocket-musicd ACQUIRE, write <run>/port-result (exit=<code> log=<path> secs=<n>).
+# It always exits 0 so the supervisor relaunches the UI (with POCKET_RESUME=1).
+set -u
+
+RUN="${POCKET_RUN_DIR:-/run/pocketos}"
+LAUNCH="${1:-$RUN/launch}"
+DATA="${POCKET_PORTS_DATA:-/mnt/SD1/.pocketos}"
+SHARE="${POCKET_PM_SHARE:-/usr/share/pocketos/portmaster}"
+MUSICD="${POCKET_MUSICD:-/usr/bin/pocket-musicd}"
+export POCKET_MUSIC_SOCK="${POCKET_MUSIC_SOCK:-/run/pocket-musicd.sock}"   # S20pocket-musicd
+ENV_D="${POCKET_PORT_ENV_D:-/etc/pocketos/port-env.d}"
+# Scripts may only come from the ports folders (the launch file is root-written, but be strict).
+ALLOWED="${POCKET_PORTS_ROOTS:-/roms/ports /mnt/SD1/roms/ports}"
+LOGDIR="$DATA/logs/ports"
+KEEP_LOGS=5
+
+say() { echo "[pocket-port-run] $*"; }
+
+kv() { sed -n "s/^$1=//p" "$LAUNCH" 2>/dev/null | head -n1; }
+
+result() { # code log
+    local reason=""
+    if [ "$1" != "0" ] && [ "$1" != "130" ] && [ "$1" != "137" ] && [ "$1" != "143" ] && [ -r "$2" ]; then
+        reason="$(awk '
+            /^=== 20/ { blk = ""; next }
+            /^=== exit / || /^SDL_VIDEODRIVER=/ || /^No sudo present/ || /systemctl: command not found/ || /glxinfo: command not found/ || /^[[:space:]]*$/ { next }
+            { blk = $0 }
+            END { print blk }
+        ' "$2" 2>/dev/null | tr -d '\r' | cut -c1-120)"
+    fi
+    { printf 'exit=%s\nlog=%s\nsecs=%s\n' "$1" "$2" "${SECS:-0}"; [ -n "$reason" ] && printf 'reason=%s\n' "$reason"; } \
+        > "$RUN/.port-result.tmp" 2>/dev/null && mv -f "$RUN/.port-result.tmp" "$RUN/port-result"
+}
+
+musicd() { [ -x "$MUSICD" ] && "$MUSICD" --cmd "$1" >/dev/null 2>&1; }
+
+canon() { [ -e "$1" ] && readlink -f "$1"; }   # BusyBox realpath has no -e
+
+[ -f "$LAUNCH" ] || { say "no launch file $LAUNCH"; exit 0; }
+KIND="$(kv kind)"; SCRIPT="$(kv script)"; NAME="$(kv name)"
+if [ "$KIND" != "port" ]; then say "unsupported kind '$KIND'"; result 127 ""; exit 0; fi
+
+REAL="$(canon "$SCRIPT" 2>/dev/null || true)"
+ok=0
+for root in $ALLOWED; do
+    r="$(canon "$root" 2>/dev/null || true)"
+    [ -n "$r" ] && [ -n "$REAL" ] && case "$REAL" in "$r"/*) ok=1 ;; esac
+done
+if [ "$ok" != 1 ] || [ ! -f "$REAL" ]; then
+    say "refusing script outside the ports folder: '$SCRIPT'"
+    result 126 ""
+    exit 0
+fi
+[ -n "$NAME" ] || NAME="$(basename "$REAL" .sh)"
+
+# ---- logs (keep the newest $KEEP_LOGS) ----
+mkdir -p "$LOGDIR" 2>/dev/null || LOGDIR="/var/log"
+SAFE="$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '_')"
+LOG="$LOGDIR/$SAFE.log"
+ls -1t "$LOGDIR"/*.log 2>/dev/null | tail -n +$((KEEP_LOGS + 1)) | while IFS= read -r old; do rm -f -- "$old"; done
+
+# ---- Wi-Fi: radio power save off while a port runs ----
+# The UI only asks for power save with the screen off; it may have left it on (idle screen
+# before the launch). With it on, the XR829 stalls long transfers and PortMaster's downloads
+# hit their 10 s read timeout. The UI re-applies its own wish when it comes back.
+[ -x /usr/libexec/pocketos/pocket-net ] && /usr/libexec/pocketos/pocket-net wifi-powersave off >/dev/null 2>&1
+
+# ---- audio: free the PCM device ----
+musicd RELEASE || say "pocket-musicd not reachable (continuing)"
+
+# ---- environment (PortMaster + PocketOS) ----
+PORTS_DIR="$(dirname "$REAL")"
+export HOME="$DATA/home"
+export XDG_DATA_HOME="$HOME/.local/share" XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" 2>/dev/null
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+export TERM=linux
+export PM_CUR_TTY=/dev/null                 # no fbcon; PortMaster's launcher defaults to /dev/tty0
+export PYSDL2_DLL_PATH=/usr/lib
+export HOTKEY=guide                         # gptokeyb quit combo = MENU + START
+export ESUDO="" ESUDOKILL="-1"              # we already run as root
+# Pad layout: settings > gaming > port buttons (port_buttons=1: Xbox, A = bottom; default PocketOS,
+# A = right). settings.conf lives in $DATA (core/prefs.c).
+POCKETOS_PAD_DB="$SHARE/gamecontrollerdb.pocketos.txt"
+grep -q '^port_buttons=1' "$DATA/settings.conf" 2>/dev/null && POCKETOS_PAD_DB="$SHARE/gamecontrollerdb.pocketos-xbox.txt"
+export POCKETOS_PAD_DB
+export SDL_GAMECONTROLLERCONFIG_FILE="$POCKETOS_PAD_DB"
+SDL_GAMECONTROLLERCONFIG="$(grep -v '^#' "$SDL_GAMECONTROLLERCONFIG_FILE" 2>/dev/null | grep -v '^$')"
+export SDL_GAMECONTROLLERCONFIG
+unset SDL_VIDEODRIVER SDL_AUDIODRIVER POCKET_RESUME
+
+# GPU hook: S08pocket-gpu (brick-pro-vendor) writes <run>/gpu = 1 when the GE8300 kernel
+# driver is up; ports then use SDL's "mali" fbdev EGL driver (needs the SDL2 patch, see
+# docs/brick-pro-gpu.md). Packages may drop /etc/pocketos/port-env.d/*.sh to add or override
+# variables (LD_LIBRARY_PATH, SDL_VIDEODRIVER, gl4es LIBGL_*). Without a GPU-capable SDL the UI
+# refuses to launch ("needs gpu"), so reaching this point without one is a developer override.
+[ "$(head -c1 "$RUN/gpu" 2>/dev/null)" = "1" ] && export SDL_VIDEODRIVER=mali
+for f in "$ENV_D"/*.sh; do [ -r "$f" ] && . "$f"; done
+
+CONTROL="$PORTS_DIR/PortMaster"
+# PortMaster.sh itself lives inside the control folder.
+[ -f "$PORTS_DIR/control.txt" ] && CONTROL="$PORTS_DIR"
+if [ -d "$CONTROL" ]; then
+    cp -f "$SHARE/mod_PocketOS.txt" "$CONTROL/" 2>/dev/null
+    # Older PortMaster scripts (e.g. GTA VC) source control.txt without sourcing mod_${CFW_NAME}.txt,
+    # leaving $sdl_controllerconfig at ~470 KB (E2BIG on export). Hook mod_PocketOS.txt into control.txt.
+    if [ -f "$CONTROL/control.txt" ] && ! grep -q 'mod_PocketOS.txt' "$CONTROL/control.txt" 2>/dev/null; then
+        printf '\n[ -f "${controlfolder}/mod_PocketOS.txt" ] && source "${controlfolder}/mod_PocketOS.txt"\n' >> "$CONTROL/control.txt" 2>/dev/null
+    fi
+    # device_info.txt cannot see the I2C sticks behind our uinput pad (it trusts DT joypads,
+    # ADC daemons and non-virtual evdev only) and caches ANALOG_STICKS=0: patch its cache.
+    for envf in "$CONTROL"/device_info_*.env; do
+        [ -f "$envf" ] || continue
+        sed -i -E 's/^((export )?ANALOG_STICKS=).*/\1"2"/' "$envf" 2>/dev/null
+        # ...and the capability list harbourmaster filters ports with (analog_0 only -> 0..2).
+        grep -q '^DEVICE_CAPABILITIES=.*analog_2' "$envf" || \
+            sed -i -E '/^(export )?DEVICE_CAPABILITIES=/ s/analog_0/analog_0 analog_1 analog_2/' "$envf" 2>/dev/null
+    done
+fi
+
+# ---- run in its own session; pid == pgid == sid ----
+{
+    echo "=== $(date '+%F %T') $NAME ($REAL) ==="
+    echo "SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-<none: no GPU backend>} HOME=$HOME"
+} >> "$LOG" 2>&1
+cd "$PORTS_DIR" || cd /
+up() { local u; read -r u _ < /proc/uptime; echo "${u%%.*}"; }   # the wall clock may be set meanwhile
+T0="$(up)"
+setsid bash "$REAL" >> "$LOG" 2>&1 < /dev/null &
+PGID=$!
+echo "$PGID" > "$RUN/port.pgid"
+say "started '$NAME' pgid=$PGID log=$LOG"
+wait "$PGID"
+RC=$?
+SECS=$(($(up) - T0))   # play time, counted by the UI (games_time.c)
+say "'$NAME' exited ($RC)"
+
+# ---- cleanup (also covers ports that forked helpers or left runtimes mounted) ----
+rm -f "$RUN/port.pgid"
+kill -TERM -- "-$PGID" 2>/dev/null && sleep 0.5
+kill -KILL -- "-$PGID" 2>/dev/null
+pkill -9 -f gptokeyb 2>/dev/null
+# Ports also bind-mount config dirs into $HOME (e.g. ~/.armagetronad).
+for root in $ALLOWED "$PORTS_DIR" "$HOME"; do
+    r="$(canon "$root" 2>/dev/null)" || continue
+    # /proc/mounts escapes spaces as \040; deepest first.
+    awk -v p="$r/" 'index($2, p) == 1 { print $2 }' /proc/mounts | sort -r | while IFS= read -r m; do
+        m="$(printf '%b' "$m")"
+        umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null
+    done
+done
+# Runtimes mounted elsewhere (westonpack mounts weston_pkg at /tmp/weston): any squashfs whose
+# loop backing file lives in a ports folder.
+awk '$3 == "squashfs" && $1 ~ /^\/dev\/loop/ { print $1, $2 }' /proc/mounts | while read -r dev m; do
+    bf="$(cat "/sys/block/${dev#/dev/}/loop/backing_file" 2>/dev/null)"
+    for root in $ALLOWED; do
+        r="$(canon "$root" 2>/dev/null)" || continue
+        case "$(canon "$bf" 2>/dev/null)" in "$r"/*)
+            m="$(printf '%b' "$m")"; umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null ;;
+        esac
+    done
+done
+rm -f "$RUN/port.name"
+musicd ACQUIRE || say "pocket-musicd ACQUIRE failed"
+echo "=== exit $RC ===" >> "$LOG" 2>&1
+result "$RC" "$LOG"
+exit 0

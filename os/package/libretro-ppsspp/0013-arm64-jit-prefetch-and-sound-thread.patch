@@ -1,0 +1,75 @@
+ARM64 IR JIT: blocks prefetch the code behind them. libretro: SAS on a thread
+
+The Cortex-A53 does not look ahead in code by itself. And the sound mixer took
+5 % of the emulated CPU's time, the slowest thread of heavy games.
+
+--- a/Common/Arm64Emitter.h
++++ b/Common/Arm64Emitter.h
+@@ -551,6 +551,8 @@ public:
+ 	void MRS(ARM64Reg Rt, PStateField field);
+ 
+ 	void HINT(SystemHint op);
++	// Address relative to this instruction, a multiple of 4 up to 1 MB away.
++	void PRFMLiteral(ARM64Reg op, int offset) { Write32(0xD8000000 | ((offset >> 2) & 0x7FFFF) << 5 | op); }
+ 	void CLREX();
+ 	void DSB(BarrierType type);
+ 	void DMB(BarrierType type);
+--- a/Core/MIPS/ARM64/Arm64IRJit.cpp
++++ b/Core/MIPS/ARM64/Arm64IRJit.cpp
+@@ -199,6 +199,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
+ 		regs_.SetIRIndex(i);
+ 		compilingIndex_ = i;
+ 		addresses.push_back(GetCodePtr());
++		PrefetchCode();
+ 
+ 		CompileIRInst(inst);
+ 		if (skipNextInst_) {
+@@ -309,6 +310,18 @@ void Arm64JitBackend::FlushPendingIcache() {
+ 	numPendingFlushes_ = 0;
+ }
+ 
++// One frame of a big game runs through a megabyte of code or more, most of it once or twice, so it never stays in
++// the second level cache of a small CPU, which doesn't look ahead by itself. Blocks lie in the order they first
++// ran in, and mostly run in that order again: each line of code asks for the one half a kilobyte further on.
++void Arm64JitBackend::PrefetchCode() {
++	constexpr int DISTANCE = 512;
++	const uintptr_t line = (uintptr_t)GetCodePtr() / 64;
++	if (line != prefetchedFrom_) {
++		prefetchedFrom_ = line;
++		PRFMLiteral(PLDL2KEEP, DISTANCE);
++	}
++}
++
+ size_t Arm64JitBackend::BlockSpaceLeft() const {
+ 	const size_t blocks = COLD_START - (size_t)GetOffset(GetCodePtr());
+ 	const size_t cold = (NATIVE_CODE_SPACE_SIZE - coldOffset_) / 2;
+--- a/Core/MIPS/ARM64/Arm64IRJit.h
++++ b/Core/MIPS/ARM64/Arm64IRJit.h
+@@ -86,6 +86,7 @@ private:
+ 	// Writes "SCRATCH1 = pc, go to target" there and returns where.
+ 	const u8 *WriteColdJump(uint32_t pc, const u8 *target);
+ 	size_t BlockSpaceLeft() const;
++	void PrefetchCode();
+ 	void OverwriteExit(int srcOffset, int len, int block_num) override;
+ 
+ 	void CompIR_Arith(IRInst inst) override;
+@@ -193,6 +194,7 @@ private:
+ 
+ 	int jitStartOffset_ = 0;
+ 	int coldOffset_ = COLD_START;
++	uintptr_t prefetchedFrom_ = 0;
+ 	static constexpr int COLD_START = NATIVE_CODE_SPACE_SIZE / 2;
+ 	int compilingBlockNum_ = -1;
+ 	// The block's instructions while compiling, for looking at the next one.
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -938,6 +938,9 @@ static void check_variables(CoreParameter &coreParam)
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+       g_Config.iGeThread = !strcmp(var.value, "disabled") ? 0 : !strcmp(var.value, "enabled") ? 2 : 1;
+ 
++   // Sound mixing takes 5 % of the time of the emulated CPU, which is the slowest part of heavy games.
++   g_Config.bSASMixingThread = cpu_info.num_cores > 2;
++
+    var.key = "ppsspp_texture_mipmaps";
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+       g_Config.bTexGenerateMipmaps = strcmp(var.value, "disabled") != 0;

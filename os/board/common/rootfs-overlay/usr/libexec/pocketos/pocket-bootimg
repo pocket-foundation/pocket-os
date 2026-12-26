@@ -1,0 +1,96 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# pocket-bootimg: write boot.img (kernel + initramfs) to the boot partition (p1)
+# with a backup and a read-back check. p1 is shared by both A/B slots and the
+# vendor U-Boot has no second copy, so a bad write here stops the device from
+# booting until p1 is rewritten from a PC (docs/system-maintenance.md). Manual
+# tool only: pocket-update (OTA) never calls it.
+#
+#   pocket-bootimg backup [file]       save p1 (default: $BACKUP, kept if it exists)
+#   pocket-bootimg install <boot.img>  backup, write, read back, restore on mismatch
+#   pocket-bootimg rollback [file]     write a saved image back (default: $BACKUP)
+#   pocket-bootimg verify <file>       compare p1 with an image
+set -eu
+
+DEV="${POCKET_BOOTIMG_DEV:-/dev/mmcblk0p1}"
+DIR="${POCKET_BOOTIMG_DIR:-/mnt/SD1/.pocketos}"
+BACKUP="$DIR/backup-boot.img"      # first backup ever (the original); never overwritten
+PREV="$DIR/prev-boot.img"          # p1 just before the last install
+
+die() { echo "pocket-bootimg: $*" >&2; exit 1; }
+fsize() { wc -c < "$1" | tr -d '[:space:]'; }
+part_size() {
+    n=${DEV##*/}
+    if [ -r "/sys/class/block/$n/size" ]; then
+        echo $(( $(cat "/sys/class/block/$n/size") * 512 ))
+    else
+        fsize "$DEV"
+    fi
+}
+drop_caches() { sync; { echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null || true; }
+
+# same <file>: p1 starts with exactly <file>'s bytes (read from the card, not cache)
+same() {
+    drop_caches
+    want=$(sha256sum < "$1" | cut -d' ' -f1)
+    got=$(head -c "$(fsize "$1")" "$DEV" | sha256sum | cut -d' ' -f1)
+    [ "$want" = "$got" ]
+}
+
+check_img() {
+    [ -f "$1" ] || die "no such file: $1"
+    [ "$(head -c 8 "$1")" = "ANDROID!" ] || die "$1 is not an Android boot image"
+    [ "$(fsize "$1")" -le "$(part_size)" ] || die "$1 is larger than $DEV"
+}
+
+save() {   # save <file>: copy all of p1, verify
+    mkdir -p "$(dirname "$1")"
+    head -c "$(part_size)" "$DEV" > "$1.new"
+    sync
+    [ "$(fsize "$1.new")" = "$(part_size)" ] || { rm -f "$1.new"; die "short read of $DEV"; }
+    mv -f "$1.new" "$1"
+    sync
+    same "$1" || die "backup $1 does not match $DEV"
+    echo "saved $DEV -> $1 ($(sha256sum < "$1" | cut -d' ' -f1))"
+}
+
+write_img() {   # write_img <file>: dd + read-back
+    dd if="$1" of="$DEV" bs=1M conv=notrunc,fsync 2>/dev/null || return 1
+    same "$1"
+}
+
+cmd_install() {
+    img="${1:-}"
+    check_img "$img"
+    [ -f "$BACKUP" ] || save "$BACKUP"
+    save "$PREV"
+    echo "writing $img -> $DEV"
+    if write_img "$img"; then
+        echo "ok: $DEV verified ($(sha256sum < "$img" | cut -d' ' -f1)); rollback: $0 rollback $PREV"
+        return 0
+    fi
+    echo "pocket-bootimg: read-back mismatch, restoring $PREV" >&2
+    write_img "$PREV" || die "RESTORE FAILED: do not reboot; retry '$0 rollback $PREV' or rewrite p1 from a PC"
+    die "write failed; the previous boot image is back on $DEV"
+}
+
+cmd_rollback() {
+    img="${1:-$BACKUP}"
+    check_img "$img"
+    echo "writing $img -> $DEV"
+    write_img "$img" || die "read-back mismatch: do not reboot; retry, or rewrite p1 from a PC"
+    echo "ok: $DEV restored from $img"
+}
+
+case "${1:-}" in
+    backup)
+        if [ -z "${2:-}" ] && [ -f "$BACKUP" ]; then
+            echo "kept existing $BACKUP (pass a file name for another copy)"
+        else
+            save "${2:-$BACKUP}"
+        fi ;;
+    install)  cmd_install "${2:-}" ;;
+    rollback) cmd_rollback "${2:-}" ;;
+    verify)   check_img "${2:-}"; if same "$2"; then echo "match"; else echo "differs"; exit 1; fi ;;
+    *) echo "usage: pocket-bootimg {backup [file]|install <boot.img>|rollback [file]|verify <file>}" >&2; exit 1 ;;
+esac

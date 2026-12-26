@@ -1,0 +1,136 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS first-use PortMaster installer (docs/portmaster-integration.md).
+#
+# PortMaster (MIT, plus bundled third-party tools under their own licences) is NOT vendored
+# in PocketOS: this script downloads ONE pinned release zip, checks its SHA-256 and unpacks it
+# to <ports>/PortMaster on the exFAT ROMS partition (survives A/B OTA).
+#
+#   pocket-portmaster-install [--ports-dir DIR] [--status FILE] [--zip FILE]
+#
+# Offline install: put PortMaster.zip (the pinned release) in /mnt/SD1/updates/; it is used
+# instead of downloading when its checksum matches. Started in the background by the UI
+# (domains/games/games_pm_install.c), which polls the status file (key=value lines):
+#   pid=<pid>  state=running|done|error  phase=connecting|downloading|verifying|extracting|installing
+#   pct=0..100  bytes=<n>  total=<n>  msg=<short lowercase text>
+# SIGTERM/SIGINT cancels and removes the partial download. Never leaves a half-unpacked
+# PortMaster folder: it unpacks into <ports>/.pm-install and renames at the end.
+set -u
+
+PM_VERSION="${POCKET_PM_VERSION:-2026.11.17-0700}"
+PM_URL="${POCKET_PM_URL:-https://github.com/PortsMaster/PortMaster-GUI/releases/download/${PM_VERSION}/PortMaster.zip}"
+PM_SHA256="${POCKET_PM_SHA256:-d96a921ed3110f3c1b56b1f5b88d34539241723bd2fb003f29edbce5402a4fef}"
+PM_SIZE="${POCKET_PM_SIZE:-24642993}"
+
+PORTS="/roms/ports"
+[ -d "$PORTS" ] || PORTS="/mnt/SD1/roms/ports"
+STATUS="${POCKET_RUN_DIR:-/run/pocketos}/portmaster-install"
+OFFLINE="${POCKET_PM_OFFLINE_ZIP:-/mnt/SD1/updates/PortMaster.zip}"
+SHARE="${POCKET_PM_SHARE:-/usr/share/pocketos/portmaster}"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ports-dir) PORTS="$2"; shift 2 ;;
+        --status)    STATUS="$2"; shift 2 ;;
+        --zip)       OFFLINE="$2"; shift 2 ;;
+        *) echo "usage: $0 [--ports-dir DIR] [--status FILE] [--zip FILE]" >&2; exit 2 ;;
+    esac
+done
+
+WORK="$PORTS/.pm-install"
+PART="$WORK/PortMaster.zip.part"
+CURL_PID=""
+
+status() { # state phase pct bytes msg
+    mkdir -p "$(dirname "$STATUS")" 2>/dev/null
+    printf 'pid=%s\nstate=%s\nphase=%s\npct=%s\nbytes=%s\ntotal=%s\nversion=%s\nmsg=%s\n' \
+        "$$" "$1" "$2" "$3" "$4" "$PM_SIZE" "$PM_VERSION" "$5" > "$STATUS.new" \
+        && mv -f "$STATUS.new" "$STATUS"
+}
+
+fail() {
+    [ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null
+    rm -rf "$WORK"
+    status error "${PHASE:-connecting}" 0 0 "$1"
+    echo "pocket-portmaster-install: $1" >&2
+    exit 1
+}
+
+on_cancel() {
+    [ -n "$CURL_PID" ] && kill "$CURL_PID" 2>/dev/null
+    rm -rf "$WORK"
+    status error cancelled 0 0 "download cancelled"
+    exit 130
+}
+trap on_cancel INT TERM
+
+file_size() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
+
+sha_ok() { # file -> 0 when it matches the pinned digest
+    sum=$(sha256sum "$1" 2>/dev/null | cut -d' ' -f1)
+    [ -n "$sum" ] && [ "$sum" = "$PM_SHA256" ]
+}
+
+PHASE=connecting
+status running connecting 0 0 "starting"
+mkdir -p "$PORTS" || fail "cannot create $PORTS (is the sd card mounted?)"
+rm -rf "$WORK"
+mkdir -p "$WORK" || fail "cannot write to $PORTS"
+command -v unzip >/dev/null 2>&1 || fail "unzip is missing from this build"
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing from this build"
+
+ZIP=""
+if [ -f "$OFFLINE" ]; then
+    PHASE=verifying
+    status running verifying 100 "$(file_size "$OFFLINE")" "checking SD1/updates/PortMaster.zip"
+    if sha_ok "$OFFLINE"; then ZIP="$OFFLINE"; else echo "offline zip checksum mismatch, ignoring" >&2; fi
+fi
+
+if [ -z "$ZIP" ]; then
+    command -v curl >/dev/null 2>&1 || fail "curl is missing from this build"
+    # Cheap reachability probe first, so "no network" is reported honestly and fast.
+    if ! curl -fsS -I -L --connect-timeout 8 --max-time 20 -o /dev/null "$PM_URL" 2>"$WORK/probe.err"; then
+        if grep -qi "resolve\|connect\|network\|timed out" "$WORK/probe.err" 2>/dev/null; then
+            fail "no network: connect wi-fi or copy the zip to SD1/updates/PortMaster.zip"
+        fi
+        fail "download server error: $(head -c 80 "$WORK/probe.err" | tr '\n' ' ')"
+    fi
+    PHASE=downloading
+    status running downloading 0 0 "downloading portmaster $PM_VERSION"
+    curl -fsSL --connect-timeout 15 --retry 2 -o "$PART" "$PM_URL" 2>"$WORK/curl.err" &
+    CURL_PID=$!
+    while kill -0 "$CURL_PID" 2>/dev/null; do
+        b=$(file_size "$PART"); b=${b:-0}
+        pct=$(( b * 100 / PM_SIZE )); [ "$pct" -gt 100 ] && pct=100
+        status running downloading "$pct" "$b" "downloading portmaster $PM_VERSION"
+        sleep 1
+    done
+    wait "$CURL_PID"; rc=$?
+    CURL_PID=""
+    [ "$rc" -eq 0 ] || fail "download failed (curl $rc): check wi-fi and try again"
+    PHASE=verifying
+    status running verifying 100 "$(file_size "$PART")" "verifying checksum"
+    sha_ok "$PART" || { rm -f "$PART"; fail "checksum mismatch: download discarded"; }
+    ZIP="$PART"
+fi
+
+PHASE=extracting
+status running extracting 100 "$PM_SIZE" "unpacking"
+unzip -q -o "$ZIP" -d "$WORK/x" 2>"$WORK/unzip.err" || fail "unpack failed (sd card full?)"
+[ -f "$WORK/x/PortMaster/PortMaster.sh" ] || fail "unexpected zip layout (no PortMaster/PortMaster.sh)"
+
+PHASE=installing
+status running installing 100 "$PM_SIZE" "installing"
+if [ -d "$PORTS/PortMaster" ]; then
+    mv "$PORTS/PortMaster" "$WORK/old" || fail "cannot replace the old PortMaster folder"
+fi
+mv "$WORK/x/PortMaster" "$PORTS/PortMaster" || {
+    [ -d "$WORK/old" ] && mv "$WORK/old" "$PORTS/PortMaster"
+    fail "install failed while moving files"
+}
+[ -f "$SHARE/mod_PocketOS.txt" ] && cp -f "$SHARE/mod_PocketOS.txt" "$PORTS/PortMaster/" 2>/dev/null
+printf '%s\n' "$PM_VERSION" > "$PORTS/PortMaster/.pocketos-installed" 2>/dev/null
+rm -rf "$WORK"
+sync
+status done installed 100 "$PM_SIZE" "portmaster $PM_VERSION installed"
+exit 0

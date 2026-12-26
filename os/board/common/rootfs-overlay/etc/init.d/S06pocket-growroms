@@ -1,0 +1,144 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Mounts the user data partition (p7) at /mnt/SD1. On the first boot of a freshly
+# flashed card it first grows it to fill the card, which means formatting it.
+#
+# The one rule: format ONLY what is proven to be new. Proof is either
+#   - it mounts and holds .pocketos-seed (put there by scripts/build-image.sh, gone
+#     after the format), or
+#   - /boot/pocket-expand exists: an earlier first boot was cut off while formatting.
+# Anything else is somebody's data. A partition that does not mount is left alone
+# and reported in /run/pocketos/card-error (the UI explains: shell/first_boot.c).
+# Files copied to the card before its first boot are carried over through RAM; if
+# they don't fit, nothing is formatted. scripts/test-growroms.sh covers all of it.
+
+RUN="${POCKET_RUN:-/run/pocketos}"
+BOOT="${POCKET_BOOT:-/boot}"
+DISK="${POCKET_DISK:-$(cat "$RUN/disk" 2>/dev/null || echo /dev/mmcblk0)}"
+PART="${DISK}p7"
+MNT="${POCKET_DATA:-/mnt/SD1}"
+MARKER="${MNT}/.pocketos-expanded"
+SEED="${MNT}/.pocketos-seed"
+STATE="$BOOT/pocket-expand"
+STASH="$RUN/first-boot-stash"
+TRIES="${POCKET_MOUNT_TRIES:-5}"   # a slow card gets a few seconds
+
+say() { echo "[PocketOS] $*"; }
+
+mount_roms() {
+    mkdir -p "$MNT"
+    mount -t exfat -o rw,umask=000 "$PART" "$MNT" 2>/dev/null \
+        || mount -t vfat -o rw,utf8,shortname=mixed,umask=000 "$PART" "$MNT" 2>/dev/null \
+        || mount "$PART" "$MNT" 2>/dev/null
+}
+
+ensure_dirs() {
+    # ROM system folders use ES-DE names and are created by S07pocket-romdirs.
+    mkdir -p "$MNT/roms" "$MNT/musics" "$MNT/videos" "$MNT/books" "$MNT/photos" \
+             "$MNT/saves" "$MNT/states" "$MNT/bios" "$MNT/cores" "$MNT/updates"
+}
+
+# mount_patiently: a single failed read at power-on must not look like a dead card.
+mount_patiently() {
+    n=0
+    while ! mount_roms; do
+        n=$((n + 1))
+        [ "$n" -lt "$TRIES" ] || return 1
+        sleep 1
+    done
+}
+
+# /boot is read-only after S05pocket-slot.
+state_set() {
+    mount -o remount,rw "$BOOT" 2>/dev/null
+    if [ "$1" = 1 ]; then echo formatting > "$STATE"; else rm -f "$STATE"; fi
+    sync
+    mount -o remount,ro "$BOOT" 2>/dev/null
+}
+
+card_error() {
+    say "$PART can't be read ($1): left as it is, nothing was formatted"
+    mkdir -p "$RUN"
+    echo "$1" > "$RUN/card-error"
+}
+
+# Everything on the new card (large cores, the CJK font, and whatever the user
+# copied before the first boot) goes to RAM while it is formatted. 1 = no room or
+# a file could not be read: do not format.
+stash_files() {
+    need=$(du -sk "$MNT" 2>/dev/null | awk '{ print $1 + 0 }')
+    avail=$(awk '/^MemAvailable:/ { print $2 }' "${POCKET_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+    [ -n "$need" ] && [ -n "$avail" ] || return 1
+    need=$((need + need / 10 + 8192))
+    [ "$avail" -ge $((need + 131072)) ] || return 1
+    mkdir -p "$STASH"
+    mount -t tmpfs -o size=${need}k tmpfs "$STASH" 2>/dev/null || return 1
+    if ! cp -a "$MNT/." "$STASH/" 2>/dev/null; then
+        umount "$STASH"
+        return 1
+    fi
+    rm -f "$STASH/.pocketos-seed"
+    STASHED=1
+}
+
+restore_files() {
+    [ "$STASHED" = 1 ] || return 0
+    cp -a "$STASH/." "$MNT/" 2>/dev/null || say "first boot: putting some files back failed"
+    sync
+    umount "$STASH" 2>/dev/null
+    rmdir "$STASH" 2>/dev/null
+}
+
+# Grow p7 to the end of the card and format it.
+grow() {
+    START=$(sgdisk -i 7 "$DISK" 2>/dev/null | awk '/First sector:/ { print $3; exit }')
+    [ -n "$START" ] || return 1
+    say "first boot: expanding ${PART} (start=${START}) to fill ${DISK}..."
+    state_set 1
+    sgdisk -e "$DISK" >/dev/null 2>&1 || true
+    sgdisk -d 7 -n "7:${START}:0" -t 7:0700 -c 7:POCKETOS_USERDATA "$DISK" >/dev/null 2>&1 || true
+    partx -u "$DISK" 2>/dev/null || blockdev --rereadpt "$DISK" 2>/dev/null || true
+    sleep 1
+    mkfs.exfat -L POCKETOS "$PART" >/dev/null 2>&1
+}
+
+finish() {
+    ensure_dirs
+    if [ ! -f "$MARKER" ]; then date -u '+%Y-%m-%dT%H:%M:%SZ' > "$MARKER" 2>/dev/null || touch "$MARKER"; fi
+    sync
+    [ ! -f "$STATE" ] || state_set 0
+}
+
+start() {
+    STASHED=0
+    rm -f "$RUN/card-error"
+    if ! [ -b "$PART" ] && [ -z "${POCKET_GROW_TEST:-}" ]; then card_error "no partition"; return; fi
+    if mount_patiently; then
+        # Set up before, or a card without our seed: never format.
+        if [ -f "$MARKER" ] || [ ! -f "$SEED" ]; then finish; return; fi
+        if ! stash_files; then
+            say "first boot: the files on the card don't fit in memory, so it was not expanded. move them to a computer and restart"
+            ensure_dirs
+            return
+        fi
+        if ! umount "$MNT"; then umount "$STASH"; ensure_dirs; return; fi
+    elif [ ! -f "$STATE" ]; then
+        card_error "unreadable"
+        return
+    fi
+    grow || say "first boot: expanding failed"
+    if ! mount_patiently; then card_error "unreadable"; return; fi
+    restore_files
+    if [ -f "$SEED" ]; then ensure_dirs; return; fi   # still the flashed one: try again next time
+    finish
+}
+
+case "$1" in
+  start) start ;;
+  stop)
+    # Never lazy-unmount (leaves the exFAT dirty bit set); fall back to read-only.
+    sync
+    umount "$MNT" 2>/dev/null || mount -o remount,ro "$MNT" 2>/dev/null || true
+    sync
+    ;;
+esac

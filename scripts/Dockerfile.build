@@ -1,0 +1,13 @@
+# Reproducible PocketOS cross-build & Buildroot environment (aarch64 Cortex-A53)
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash bc binutils build-essential bzip2 ca-certificates ccache cpio curl \
+    file g++ gcc gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+    git gzip make ncurses-dev patch perl python3 rsync sed tar unzip wget \
+    dosfstools mtools genimage \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace

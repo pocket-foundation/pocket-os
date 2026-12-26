@@ -1,0 +1,185 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS Wi-Fi diagnostics (docs/wifi-diagnostics.md). Runs only when started
+# (product rule: no background polling the user did not ask for).
+#
+#   pocket-netdiag start [interval_s [ping_every_s]]
+#                                       layered monitor in the background; local
+#                                       checks every interval, pings less often
+#   pocket-netdiag stop
+#   pocket-netdiag status               running? log path, last lines
+#   pocket-netdiag report               drops / outages found in the log
+#   pocket-netdiag snapshot             one-shot dump (attach to a bug report)
+#
+# Each tick checks every layer on its own so a break can be placed exactly:
+#   assoc (wpa_state + bssid) -> ip (wlan0 IPv4) -> gw (ping default gateway)
+#   -> inet (ping a public IP) -> dns (resolve a name via resolv.conf).
+# A line is written on every change of that tuple and a heartbeat every 60 s
+# with RSSI, bitrate, packet / error / IRQ deltas. Kernel messages (xradio,
+# wlan0, cfg80211) and wpa_supplicant events stream in as they happen.
+# The log lives on the ROMS partition, so it survives a reboot or crash.
+set -u
+IFACE="${POCKET_WIFI_IFACE:-wlan0}"
+DATA="${POCKET_FILES_ROOT:-/mnt/SD1}"
+LOG_DIR="${POCKET_NETDIAG_DIR:-$DATA/.pocketos/logs}"
+LOG="$LOG_DIR/netdiag.log"
+RUN=/run/pocketos
+PIDS="$RUN/netdiag.pids"
+CTRL=/var/run/wpa_supplicant
+WPA_LOG=/var/log/wpa_supplicant.log
+INET_IP="${POCKET_NETDIAG_INET:-1.1.1.1}"
+DNS_NAME="${POCKET_NETDIAG_DNS:-example.com}"
+MAX_BYTES=2097152
+
+wcli() { wpa_cli -p "$CTRL" -i "$IFACE" "$@" 2>/dev/null; }
+ts() { date '+%Y-%m-%d %H:%M:%S'; }
+out() { echo "$(ts) $*" >> "$LOG"; }
+rd() { cat "/sys/class/net/$IFACE/statistics/$1" 2>/dev/null || echo 0; }
+irq() { awk '/xradio_irq/ { print $2; exit }' /proc/interrupts 2>/dev/null; }
+# XR829 firmware counters (debugfs; mounted on start). "BssBeacons MissBeacons AckFailures TxFrameFailures".
+# The firmware clears them on every read: each read is the count since the last one.
+XDBG=/sys/kernel/debug/ieee80211/phy0/xradio
+xcnt() { awk -F: '{ gsub(/[ \t]/, "", $2); v[$1] = $2 } END { printf "%d %d %d %d", v["BssBeacons"], v["MissBeacons"], v["AckFailures"], v["TxFrameFailures"] }' "$XDBG/counters" 2>/dev/null || echo "0 0 0 0"; }
+trim() {
+    [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt "$MAX_BYTES" ] || return 0
+    tail -c $((MAX_BYTES / 2)) "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG"
+}
+ok() { if "$@" >/dev/null 2>&1; then echo up; else echo DOWN; fi; }
+
+link() {    # local only, no airtime: sets ws bssid ip gw
+    st=$(wcli status)
+    ws=$(printf '%s\n' "$st" | sed -n 's/^wpa_state=//p'); ws=${ws:-NO_SUPPLICANT}
+    bssid=$(printf '%s\n' "$st" | sed -n 's/^bssid=//p')
+    ip=$(ip -4 addr show dev "$IFACE" 2>/dev/null | awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }')
+    gw=$(ip route show default dev "$IFACE" 2>/dev/null | awk '{ print $3; exit }')
+}
+probe() {   # link + sets l_gw l_inet (l_dns: monitor)
+    link
+    l_gw=-; l_inet=-
+    if [ -n "$ip" ]; then
+        if [ -n "$gw" ]; then l_gw=$(ok ping -c 1 -W 2 "$gw"); else l_gw=NOROUTE; fi
+        l_inet=$(ok ping -c 1 -W 2 "$INET_IP")
+    fi
+}
+
+monitor() {   # interval_s [ping_every_s]: pings cost airtime and keep a dozing radio awake
+    iv="${1:-5}"; pe="${2:-$iv}"
+    prev=""; since=$(date +%s); hb=0; dns_at=0; ping_at=0; l_dns=-; l_gw=-; l_inet=-; last_l=""
+    rx0=$(rd rx_packets); tx0=$(rd tx_packets); txe0=$(rd tx_errors); rxd0=$(rd rx_dropped); txd0=$(rd tx_dropped); irq0=$(irq)
+    xcnt >/dev/null   # start the first beat's window now
+    out "=== netdiag start (interval ${iv}s, pings every ${pe}s) kernel $(uname -r) $(wpa_supplicant -v 2>/dev/null | head -n 1)"
+    out "    ps=$(iw dev "$IFACE" get power_save 2>/dev/null | awk '{print $3}') ps_desired=$(cat $RUN/wifi-ps-desired 2>/dev/null) link: $(iw dev "$IFACE" link 2>/dev/null | tr '\n\t' '  ' | tr -s ' ')"
+    while :; do
+        now=$(date +%s)
+        link
+        if [ "$ws $ip" != "$last_l" ] || [ $((now - ping_at)) -ge "$pe" ]; then
+            probe; ping_at=$now
+            # One lost ping under load is queueing, not an outage: confirm a DOWN once.
+            if [ "$l_gw" = DOWN ] || [ "$l_inet" = DOWN ]; then sleep 1; probe; fi
+        fi
+        last_l="$ws $ip"
+        [ -n "$ip" ] || { l_gw=-; l_inet=-; }
+        if [ -n "$ip" ] && [ $((now - dns_at)) -ge "$(( pe > 30 ? pe : 30 ))" ]; then
+            l_dns=$(ok timeout 4 nslookup "$DNS_NAME"); dns_at=$now
+        fi
+        [ -n "$ip" ] || l_dns=-
+        cur="assoc=$ws bssid=${bssid:--} ip=${ip:--} gw=$l_gw inet=$l_inet dns=$l_dns"
+        if [ "$cur" != "$prev" ]; then
+            [ -n "$prev" ] && out "CHANGE after $((now - since))s: $prev"
+            out "STATE  $cur"
+            prev=$cur; since=$now
+        fi
+        hb=$((hb + iv))
+        if [ "$hb" -ge 60 ]; then
+            hb=0
+            sp=$(wcli signal_poll | tr '\n' ' ')
+            rx=$(rd rx_packets); tx=$(rd tx_packets); txe=$(rd tx_errors); rxd=$(rd rx_dropped); txd=$(rd tx_dropped); q=$(irq)
+            br=$(iw dev "$IFACE" link 2>/dev/null | awk '/tx bitrate/ { print $3; exit }')
+            set -- $(xcnt)
+            out "beat   $cur | $sp| txrate=${br:-?} rx+$((rx - rx0)) tx+$((tx - tx0)) txerr+$((txe - txe0)) rxdrop+$((rxd - rxd0)) txdrop+$((txd - txd0)) irq+$((${q:-0} - ${irq0:-0})) | beacons+$1 missed+$2 ackfail+$3 txfail+$4 | load=$(cut -d' ' -f1 /proc/loadavg) ps=$(iw dev "$IFACE" get power_save 2>/dev/null | awk '{print $3}')"
+            rx0=$rx; tx0=$tx; txe0=$txe; rxd0=$rxd; txd0=$txd; irq0=$q
+            trim
+        fi
+        sleep "$iv"
+    done
+}
+
+# Kernel messages as they arrive (only from now: /dev/kmsg replays the buffer, skip it).
+kmsg() {
+    boot=$(awk '{ printf "%d", $1 }' /proc/uptime)
+    cat /dev/kmsg | while IFS= read -r l; do
+        t=${l#*,*,}; t=${t%%,*}
+        case "$t" in ''|*[!0-9]*) continue ;; esac   # continuation lines (" KEY=value") carry no stamp
+        t=$((t / 1000000))
+        [ "$t" -ge "$boot" ] || continue
+        case "$l" in
+            *xradio*|*XRADIO*|*wlan*|*cfg80211*|*ieee80211*|*CQM*|*BH_*|*WSM*|*STA_*|*AP_*|*TXRX*|*mmc1*|*sdio*|*deauth*|*disassoc*|*ROAM*|*PM_*|*SCAN*)
+                out "kern   [${t}s] ${l#*;}" ;;
+        esac
+    done
+}
+
+wpalog() {
+    tail -n 0 -F "$WPA_LOG" 2>/dev/null | while IFS= read -r l; do
+        case "$l" in
+            *CTRL-EVENT-SIGNAL-CHANGE*) ;;
+            *CTRL-EVENT*|*Trying*|*reason*|*WPA:*|*SME:*|*timed\ out*|*Authentication*|*Associated*|*rekey*|*Rekey*) out "wpa    ${l#*: }" ;;
+        esac
+    done
+}
+
+running() { [ -f "$PIDS" ] && for p in $(cat "$PIDS"); do kill -0 "$p" 2>/dev/null && return 0; done; return 1; }
+
+case "${1:-status}" in
+    start)
+        running && { echo "already running: $LOG"; exit 0; }
+        mkdir -p "$LOG_DIR" "$RUN"
+        grep -q ' /sys/kernel/debug ' /proc/mounts || mount -t debugfs none /sys/kernel/debug 2>/dev/null
+        # setsid + fresh process groups: survives the ssh session, and stop kills each tree.
+        setsid sh -c "exec \"$0\" _monitor ${2:-5} ${3:-${2:-5}}" </dev/null >/dev/null 2>&1 &
+        p1=$!
+        setsid sh -c "exec \"$0\" _kmsg" </dev/null >/dev/null 2>&1 &
+        p2=$!
+        setsid sh -c "exec \"$0\" _wpa" </dev/null >/dev/null 2>&1 &
+        p3=$!
+        echo "$p1 $p2 $p3" > "$PIDS"
+        echo "started: $LOG" ;;
+    stop)
+        if [ -f "$PIDS" ]; then
+            for p in $(cat "$PIDS"); do kill -- "-$p" 2>/dev/null || kill "$p" 2>/dev/null; done
+            rm -f "$PIDS"; out "=== netdiag stop"
+        fi
+        echo stopped ;;
+    status)
+        if running; then echo "running: $LOG"; else echo "not running (log: $LOG)"; fi
+        tail -n 5 "$LOG" 2>/dev/null ;;
+    report)
+        [ -f "$LOG" ] || { echo "no log at $LOG"; exit 1; }
+        echo "--- state changes"
+        grep -E 'STATE|CHANGE|===' "$LOG" | tail -n 60
+        echo "--- supplicant disconnects / reasons"
+        grep -E 'DISCONNECTED|reason=|BSS lost|timed out' "$LOG" | tail -n 30
+        echo "--- driver warnings (count by kind)"
+        grep '^.* kern ' "$LOG" | sed 's/.*\] //; s/[0-9][0-9]*/N/g' | sort | uniq -c | sort -rn | head -n 15 ;;
+    snapshot)
+        echo "# $(ts) $(uname -r)"
+        probe
+        echo "assoc=$ws bssid=$bssid ip=$ip gw=$gw gw_ping=$l_gw inet_ping=$l_inet dns=$(ok timeout 4 nslookup "$DNS_NAME")"
+        echo "# wpa status"; wcli status
+        echo "# signal"; wcli signal_poll
+        echo "# link"; iw dev "$IFACE" link 2>/dev/null
+        echo "# power_save: $(iw dev "$IFACE" get power_save 2>/dev/null) desired=$(cat $RUN/wifi-ps-desired 2>/dev/null)"
+        echo "# routes"; ip route; echo "# resolv"; cat /etc/resolv.conf
+        echo "# counters"; for c in rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped; do printf '%s=%s ' "$c" "$(rd $c)"; done; echo
+        echo "# irq"; grep -E 'xradio|mmc1' /proc/interrupts
+        grep -q ' /sys/kernel/debug ' /proc/mounts || mount -t debugfs none /sys/kernel/debug 2>/dev/null
+        echo "# firmware counters since the last read"; cat "$XDBG/counters" "$XDBG/bh_stat" 2>/dev/null
+        echo "# processes"; ps -o pid,etime,args 2>/dev/null | grep -E 'wpa_|udhcpc|pocket-net' | grep -v grep
+        echo "# link log"; tail -n 20 /var/log/pocketos-wifi.log 2>/dev/null
+        echo "# supplicant log"; grep -v SIGNAL-CHANGE "$WPA_LOG" 2>/dev/null | tail -n 30
+        echo "# kernel"; dmesg | grep -E 'xradio|XRADIO|wlan|CQM|BH_|WSM|STA_|cfg80211' | tail -n 40 ;;
+    _monitor) monitor "${2:-5}" "${3:-${2:-5}}" ;;
+    _kmsg) kmsg ;;
+    _wpa) wpalog ;;
+    *) echo "usage: pocket-netdiag start [interval_s [ping_every_s]] | stop | status | report | snapshot" >&2; exit 1 ;;
+esac

@@ -1,0 +1,84 @@
+PocketOS
+Copyright (C) 2026 The PocketOS authors
+
+SPDX-License-Identifier: AGPL-3.0-only
+
+PocketOS is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License version 3 as published by the
+Free Software Foundation. It is distributed WITHOUT ANY WARRANTY; see LICENSE.
+
+Because of AGPL-3.0 section 13, anyone who runs a modified PocketOS (including
+its LAN Web Companion) and lets users interact with it over a network must
+offer those users the corresponding source code.
+
+Components under other licences
+-------------------------------
+- daemons/pocket-inputd: GPL-3.0-only, derived in part from MustardOS/muOS
+  (see daemons/pocket-inputd/NOTICE). Combined with AGPL-3.0 code as permitted
+  by section 13 of both licences.
+- Third-party software built into PocketOS images by Buildroot (Linux kernel,
+  U-Boot, BusyBox, SDL2, FreeType, mpv/libmpv, RetroArch and libretro cores,
+  etc.) keeps its own licence. `make legal-info` in the Buildroot output tree
+  lists them and collects their sources. Redistributors of images must meet
+  each component's source obligations.
+- TrimUI vendor boot binaries (os/board/tui-brick-pro/boot0.img and, from the
+  MustardOS internal repo, boot_package.fex with U-Boot, kernel.bin
+  "Linux 4.9.191 TRIMUIDEV #535", sunxi.dtb, ramdisk.img and tui_emmc.ko):
+  the stock TrimUI Brick Pro firmware's binaries, shipped UNMODIFIED.
+  Since 2026-12-06 boot.img packs PocketOS's own initramfs instead of the
+  muOS ramdisk.img (scripts/mk-initramfs.py): rdinit (AGPL-3.0-only) plus
+  BusyBox (GPL-2.0) and glibc ld.so/libc/libresolv (LGPL-2.1+) copied from
+  the same Buildroot build, so `make legal-info` covers their sources. The
+  muOS ramdisk.img is only shipped with POCKETOS_RAMDISK=vendor.
+  The Linux kernel, U-Boot and tui_emmc.ko are GPL-2.0, but TrimUI has not
+  published their source, so PocketOS cannot provide it. Knulli and MustardOS
+  ship the same binaries on the same terms. If TrimUI publishes the source, or
+  sends it on request, PocketOS will publish it with its releases.
+- device/brick-pro-vendor (installed by os/package/brick-pro-vendor):
+  PROPRIETARY VENDOR BINARIES, REDISTRIBUTION RIGHTS UNCLEAR. PowerVR GE8300
+  kernel modules (pvrsrvkm, dc_sunxi: Dual MIT/GPL), GPU userspace and
+  firmware (Imagination/Allwinner, proprietary), XR829 Wi-Fi modules
+  (xradio_*: GPL-2.0, source not available to PocketOS), XR829 Wi-Fi/BT
+  firmware and rtk_hciattach (proprietary / unknown). Copied unmodified from
+  the MustardOS 2606.0 Andromeda TrimUI Brick Pro image; the PocketOS owner
+  approved this on 2026-12-05. File list, sha256 and provenance:
+  device/brick-pro-vendor/NOTICE. The Buildroot package sets
+  REDISTRIBUTE = NO so legal-info does not copy them. Shipped in images and
+  OTA packages as Knulli and MustardOS do; not published in source form in the
+  public repository.
+- Patches (os/package/*/*.patch, os/patches/*): our changes to other projects,
+  among them the PSP (PPSSPP, GPL-2.0-or-later) and Dreamcast (Flycast,
+  GPL-2.0) speed work. Each is under the licence of the project it changes.
+- Bundled fonts in frontend/assets/fonts keep their own licences (Inter,
+  Literata: SIL OFL 1.1; Phosphor icons: MIT).
+- frontend/assets/bezels (installed as /usr/share/pocketos/bezels): Game Boy,
+  Game Boy Color and Game Boy Advance bezels by mugwomp93, from
+  https://github.com/chrizzo-hb/knulli-bezels, CC BY-SA 4.0, unmodified
+  (CREDITS.md beside them).
+- frontend/src/domains/games/retroarch_lcd.c follows the formulas of three
+  shaders of https://github.com/libretro/glsl-shaders: dot (Themaister, public
+  domain), lcd3x (Gigaherz, public domain) and lcd-grid-v2 (cgwg).
+- daemons/pocket-scraper links the jpeg-encoder crate ((MIT OR Apache-2.0)
+  AND IJG): this software is based in part on the work of the Independent
+  JPEG Group. Its other Rust crates are MIT / Apache-2.0 / ISC / BSD / Zlib,
+  plus CDLA-Permissive-2.0 data in webpki-roots (daemons/pocket-scraper/deny.toml).
+- daemons/pocket-scraper/data/arcade-names.tsv.gz (installed as
+  /usr/share/pocket-scraper/arcade-names.tsv.gz): MAME / FBNeo set names and
+  game titles adapted from libretro-database
+  (https://github.com/libretro/libretro-database, metadat/fbneo-split/
+  "FBNeo - Arcade Games.dat" and metadat/mame-nonmerged/"MAME 2003-Plus.dat"),
+  (c) the libretro-database contributors, licensed CC BY-SA 4.0
+  (https://creativecommons.org/licenses/by-sa/4.0/). Changes: only the set
+  name and title fields kept, sorted, gzip-compressed
+  (scripts/build-arcade-names.py). This data file, as an adaptation, is
+  shared under CC BY-SA 4.0; it is data read by pocket-scraper, not part of
+  its AGPL-3.0 code.
+- Game art is not shipped with PocketOS. pocket-scraper downloads it on the
+  user's request: libretro-thumbnails (https://github.com/libretro-thumbnails;
+  box art, snaps and title screens are the respective publishers' artwork,
+  collected by the libretro community). Game names and details (year,
+  developer, publisher, genre, players) come from libretro-database
+  (https://github.com/libretro/libretro-database), downloaded per system on
+  the user's request and used only on the user's own device. The per-system
+  art lists published with PocketOS releases (art-index-*.tsv.gz) are file-name listings of the
+  libretro-thumbnails repositories.

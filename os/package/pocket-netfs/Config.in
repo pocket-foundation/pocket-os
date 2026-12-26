@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKET_NETFS
+	bool "pocket-netfs"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_LIBSMB2
+	help
+	  PocketOS Files -> network (Rust): browse, copy, upload and
+	  stream from SMB (libsmb2) and FTP servers. A one-shot CLI,
+	  never a daemon: the UI starts one subcommand per user action.

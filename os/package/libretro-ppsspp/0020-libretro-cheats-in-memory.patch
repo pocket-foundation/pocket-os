@@ -1,0 +1,301 @@
+libretro: cheats of the frontend stay in memory
+
+retro_cheat_reset() emptied a cheat file in the user's PSP folder at each start,
+under a wrong name, since the game is not known yet at that moment. The codes ran
+on the frontend's thread while the game ran, and only with an option on. Now
+the emulated CPU's own thread runs them, from memory, whenever there are some.
+
+--- a/Core/CwCheat.cpp
++++ b/Core/CwCheat.cpp
+@@ -2,6 +2,7 @@
+ #include <cctype>
+ #include <cstdint>
+ #include <cstdio>
++#include <mutex>
+ 
+ #include "Common/Data/Text/I18n.h"
+ #include "Common/LogReporting.h"
+@@ -39,6 +40,9 @@
+ static int CheatEvent = -1;
+ static CWCheatEngine *cheatEngine;
+ static bool cheatsEnabled;
++static std::mutex frontendLock;
++static std::vector<CheatCode> frontendCheats;
++static bool frontendChanged;
+ using namespace SceCtrl;
+ 
+ void hleCheat(u64 userdata, int cyclesLate);
+@@ -242,17 +246,45 @@ static void __CheatStop() {
+ 	cheatsEnabled = false;
+ }
+ 
++void SetFrontendCheats(std::vector<CheatCode> cheats) {
++	std::lock_guard<std::mutex> guard(frontendLock);
++	frontendCheats = std::move(cheats);
++	frontendChanged = true;
++}
++
++static bool HasFrontendCheats() {
++	std::lock_guard<std::mutex> guard(frontendLock);
++	return !frontendCheats.empty();
++}
++
++static bool TakeFrontendChange() {
++	std::lock_guard<std::mutex> guard(frontendLock);
++	const bool changed = frontendChanged;
++	frontendChanged = false;
++	return changed;
++}
++
++// The game's cheat file, if those are enabled, and the frontend's own list after it.
++static void LoadCheats() {
++	if (g_Config.bEnableCheats)
++		cheatEngine->ParseCheats();
++	else
++		cheatEngine->SetCheats({});
++	std::lock_guard<std::mutex> guard(frontendLock);
++	cheatEngine->AddCheats(frontendCheats);
++}
++
+ static void __CheatStart() {
+ 	__CheatStop();
+ 
+ 	cheatEngine = new CWCheatEngine(g_paramSFO.GetDiscID());
+ 	// This only generates ini files on boot, let's leave homebrew ini file for UI.
+ 	std::string realGameID = g_paramSFO.GetValueString("DISC_ID");
+-	if (!realGameID.empty()) {
++	if (!realGameID.empty() && g_Config.bEnableCheats) {
+ 		cheatEngine->CreateCheatFile();
+ 	}
+ 
+-	cheatEngine->ParseCheats();
++	LoadCheats();
+ 	g_Config.bReloadCheats = false;
+ 	cheatsEnabled = true;
+ }
+@@ -269,7 +301,7 @@ void __CheatInit() {
+ 	// Always register the event, want savestates to be compatible whether cheats on or off.
+ 	CheatEvent = CoreTiming::RegisterEvent("CheatEvent", &hleCheat);
+ 
+-	if (g_Config.bEnableCheats) {
++	if (g_Config.bEnableCheats || HasFrontendCheats()) {
+ 		__CheatStart();
+ 	}
+ 
+@@ -310,7 +342,7 @@ void __CheatDoState(PointerWrap &p) {
+ }
+ 
+ void hleCheat(u64 userdata, int cyclesLate) {
+-	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && g_Config.bEnableCheats;
++	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && (g_Config.bEnableCheats || HasFrontendCheats());
+ 
+ 	if (cheatsEnabled != shouldBeEnabled) {
+ 		// Okay, let's move to the desired state, then.
+@@ -328,8 +360,8 @@ void hleCheat(u64 userdata, int cyclesLate) {
+ 		return;
+ 	}
+ 
+-	if (g_Config.bReloadCheats) {  // Checks if the "reload cheats" button has been pressed.
+-		cheatEngine->ParseCheats();
++	if (TakeFrontendChange() || g_Config.bReloadCheats) {  // Checks if the "reload cheats" button has been pressed.
++		LoadCheats();
+ 		g_Config.bReloadCheats = false;
+ 	}
+ 	cheatEngine->Run();
+--- a/Core/CwCheat.h
++++ b/Core/CwCheat.h
+@@ -19,6 +19,12 @@ void __CheatInit();
+ void __CheatShutdown();
+ void __CheatDoState(PointerWrap &p);
+ 
++struct CheatCode;
++// The cheats a frontend keeps for this game. They are used whether or not cheat files are enabled, and nothing is
++// written to the memory stick. Can be called from any thread and before the game has booted: they take effect the
++// next time the game's own thread looks after its cheats, within a second. An empty list takes them back.
++void SetFrontendCheats(std::vector<CheatCode> cheats);
++
+ // Return whether cheats are enabled and in effect.
+ bool CheatsInEffect();
+ 
+@@ -104,6 +110,9 @@ public:
+ 	void SetCheats(const std::vector<CheatCode> &cheats) {
+ 		cheats_ = cheats;
+ 	}
++	void AddCheats(const std::vector<CheatCode> &cheats) {
++		cheats_.insert(cheats_.end(), cheats.begin(), cheats.end());
++	}
+ 	static u32 GetAddress(u32 value) {
+ 		// TODO: This comment is weird:
+ 		// Returns static address used by ppsspp. Some games may not like this, and causes cheats to not work without offset
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -10,6 +10,8 @@
+ #include <atomic>
+ #include <vector>
+ #include <cstdlib>
++#include <map>
++#include <string>
+ #include <mutex>
+ 
+ // Puts the exact compiler version in the build log, to see what libretro's buildbot runs. Clang reports
+@@ -1638,6 +1640,9 @@ bool retro_load_game(const struct retro_game_info *game) {
+       return false;
+    }
+ 
++   // Not the last game's.
++   retro_cheat_reset();
++
+    retro_check_backend();
+ 
+    ctx       = LibretroGraphicsContext::CreateGraphicsContext();
+@@ -2029,99 +2034,67 @@ size_t retro_get_memory_size(unsigned id)
+ 	return 0;
+ }
+ 
+-void retro_cheat_reset(void) {
+-   // Init Cheat Engine
+-   CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
+-   CWCheatEngine *cheatEngine = &cheatEngineObj;
+-   Path file=cheatEngine->CheatFilename();
+-
+-   // Output cheats to cheat file
+-   FILE *outFile = File::OpenCFile(file, "wb");
+-   if (outFile != nullptr) {
+-      fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
+-      fclose(outFile);
+-   }
+-
+-   g_Config.bReloadCheats = true;
++// The frontend's cheats by index. They stay in memory: no file is written, since a cheat file on the memory stick is
++// the user's own, and the game isn't known yet when a frontend sets its cheats right after retro_load_game().
++static std::map<unsigned, CheatCode> frontendCheats;
+ 
+-   // Parse and Run the Cheats
+-   cheatEngine->ParseCheats();
+-   if (cheatEngine->HasCheats()) {
+-      cheatEngine->Run();
+-   }
++static void ApplyFrontendCheats() {
++   std::vector<CheatCode> cheats;
++   for (const auto &it : frontendCheats)
++      cheats.push_back(it.second);
++   SetFrontendCheats(std::move(cheats));
++}
+ 
++void retro_cheat_reset(void) {
++   frontendCheats.clear();
++   ApplyFrontendCheats();
+ }
+ 
+-void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+-   // Initialize Cheat Engine
+-   CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
+-   CWCheatEngine *cheatEngine = &cheatEngineObj;
+-   cheatEngine->CreateCheatFile();
+-   Path file=cheatEngine->CheatFilename();
+-
+-   // Read cheats file
+-   std::vector<std::string> cheats;
+-   std::string cheat_content;
+-   FILE *inFile = File::OpenCFile(file, "rb");
+-   if (inFile != nullptr) {
+-      std::array<uint8_t, 4096> buffer;
+-      for (;;) {
+-         size_t n = fread(buffer.data(), 1, buffer.size(), inFile);
+-         cheat_content.append((const char *)buffer.data(), n);
+-         if (n < buffer.size()) {
+-            break;
+-         }
++// Pairs of hex numbers, with or without 0x, joined by anything that isn't a letter or a digit. "_L" in front of a pair
++// (or nothing) means a CwCheat line, "_M" a PSP Action Replay line. Other words are skipped.
++static CheatCode ParseFrontendCheat(const char *code) {
++   CheatCode cheat;
++   CheatLine line{};
++   bool half = false;
++   for (const char *p = code; *p;) {
++      if (!isalnum((unsigned char)*p) && *p != '_') {
++         ++p;
++         continue;
+       }
+-      fclose(inFile);
+-   }
+-   std::string existing_cheats=ReplaceAll(cheat_content, std::string("\n_C"), std::string("|"));
+-   SplitString(existing_cheats, '|', cheats);
+-
+-   // Generate Cheat String
+-   std::stringstream cheat("");
+-   cheat << (enabled ? "1 " : "0 ") << index << std::endl;
+-   std::string code_str(code);
+-   std::vector<std::string> codes;
+-   code_str=ReplaceAll(code_str, std::string(" "), std::string("+"));
+-   SplitString(code_str, '+', codes);
+-   int part=0;
+-   for (int i=0; i < codes.size(); i++) {
+-      if (codes[i].size() <= 2) {
+-         // _L _M ..etc
+-         // Assume _L
+-      } else if (part == 0) {
+-         cheat << "_L " << codes[i] << " ";
+-         part++;
+-      } else {
+-         cheat << codes[i] << std::endl;
+-         part=0;
++      const char *end = p;
++      while (isalnum((unsigned char)*end) || *end == '_')
++         ++end;
++      const std::string word(p, end);
++      p = end;
++      if (word[0] == '_') {
++         half = false;
++         if (cheat.lines.empty())
++            cheat.format = word == "_M" ? CheatCodeFormat::PSPAR : CheatCodeFormat::CwCheat;
++         continue;
+       }
+-   }
+-
+-   // Add or Replace the Cheat
+-   if (index + 1 < cheats.size()) {
+-      cheats[index + 1]=cheat.str();
+-   } else {
+-      cheats.push_back(cheat.str());
+-   }
+-
+-   // Output cheats to cheat file
+-   FILE *outFile = File::OpenCFile(file, "wb");
+-   if (outFile != nullptr) {
+-      fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
+-      for (const std::string &cheat : cheats) {
+-         fprintf(outFile, "_C%s\n", cheat.c_str());
++      char *rest = nullptr;
++      const unsigned long value = strtoul(word.c_str(), &rest, 16);
++      if (*rest || word.size() > 10)
++         continue;
++      if (half) {
++         line.part2 = (uint32_t)value;
++         cheat.lines.push_back(line);
++      } else {
++         line.part1 = (uint32_t)value;
+       }
+-      fclose(outFile);
++      half = !half;
+    }
++   return cheat;
++}
+ 
+-   g_Config.bReloadCheats = true;
+-
+-   // Parse and Run the Cheats
+-   cheatEngine->ParseCheats();
+-   if (cheatEngine->HasCheats()) {
+-      cheatEngine->Run();
++void retro_cheat_set(unsigned index, bool enabled, const char *code) {
++   frontendCheats.erase(index);
++   if (enabled && code) {
++      CheatCode cheat = ParseFrontendCheat(code);
++      if (!cheat.lines.empty())
++         frontendCheats[index] = std::move(cheat);
+    }
++   ApplyFrontendCheats();
+ }
+ 
+ int64_t System_GetPropertyInt(SystemProperty prop) {

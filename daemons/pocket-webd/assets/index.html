@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#18181A">
+<title>PocketOS</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/a/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/a/app.css">
+<script src="/a/core.js" defer></script>
+<script src="/a/uploads.js" defer></script>
+<script src="/a/player.js" defer></script>
+<script src="/a/video.js" defer></script>
+<script src="/a/music.js" defer></script>
+<script src="/a/reader.js" defer></script>
+<script src="/a/np.js" defer></script>
+<script src="/a/pages.js" defer></script>
+<script src="/a/files.js" defer></script>
+</head>
+<body>
+<div class="app" id="app" hidden>
+  <button class="btn skip" id="skip">Skip to content</button>
+  <nav class="rail" aria-label="PocketOS">
+    <a class="brand" href="#/home" aria-label="PocketOS, home"><img src="/a/logo.png" alt=""><b>Pocket<i>OS</i></b></a>
+    <div class="nav" id="nav"></div>
+  </nav>
+  <main class="main" id="main">
+    <header class="top">
+      <a class="brand" href="#/home" aria-label="PocketOS, home"><img src="/a/logo.png" alt=""><b>Pocket<i>OS</i></b></a>
+      <label class="field"><span id="qicon"></span><input id="q" type="search" placeholder="Search" aria-label="Search PocketOS" autocomplete="off"></label>
+      <a class="btn icon quiet only-p" href="#/search" aria-label="Search" id="qbtn"></a>
+    </header>
+    <div id="banner"></div>
+    <div class="view" id="view"></div>
+  </main>
+  <footer class="dock" id="dock" aria-label="Player"></footer>
+  <nav class="tabs" id="tabs" aria-label="PocketOS"></nav>
+</div>
+<div id="layer"></div>
+<div class="toasts" id="toasts"></div>
+<div class="sr" id="live" role="status" aria-live="polite"></div>
+</body>
+</html>

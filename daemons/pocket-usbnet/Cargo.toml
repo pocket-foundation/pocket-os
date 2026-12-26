@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "pocket-usbnet"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "AGPL-3.0-only"
+description = "PocketOS USB debugging Ethernet gadget (configfs CDC ECM)"
+publish = false
+
+[dependencies]
+libc = "0.2.191"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

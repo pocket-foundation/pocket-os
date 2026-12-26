@@ -1,0 +1,8 @@
+#!/bin/sh
+# PocketOS: one-shot clock sync when Wi-Fi gets an address (boot, wake,
+# reconnect). HTTPS (scraper, OTA) needs a sane date. No resident daemon.
+# pocket-time honours Settings → date & time → set automatically.
+case "$1" in bound) ;; renew) [ "$(date +%Y)" -ge 2025 ] && exit 0 ;; *) exit 0 ;; esac
+[ -x /usr/libexec/pocketos/pocket-time ] || exit 0
+/usr/libexec/pocketos/pocket-time sync --if-auto </dev/null >/dev/null 2>&1 &
+exit 0

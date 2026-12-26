@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# cargo-deny policy: only licences compatible with AGPL-3.0-only (see LICENSE/NOTICE).
+# Run: cargo deny check licenses
+[graph]
+targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "Unicode-3.0", "Unlicense", "AGPL-3.0-only"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

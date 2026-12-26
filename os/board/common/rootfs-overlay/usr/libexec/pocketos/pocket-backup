@@ -1,0 +1,154 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS settings + saves backup (Settings -> system -> backup & restore, reset).
+#
+#   pocket-backup create           $DATA/backups/pocketos-backup-<YYYYMMDD-HHMMSS>.tar.gz
+#   pocket-backup restore <file>   check the archive, then extract it over $DATA
+#   pocket-backup reset            copy the settings files to a backup, then delete them
+#
+# A backup holds $DATA/.pocketos (settings, controls, playlists, reading and video
+# positions, recent activity) without caches and secrets, plus saves/ and states/.
+# Never in a backup: games, BIOS, music, videos, books, photos, screenshots;
+# caches (thumbs, music-art, music_tags.cache, bios-md5.cache, storage.cache,
+# reader covers / titles, logs); secrets and device-bound state (wi-fi passwords,
+# paired browsers in webd.state, the saved clock).
+#
+# Archives are plain tar piped through gzip (the image's busybox tar has no
+# built-in compression). Each holds .pocketos/backup-info (version, date), which
+# restore requires; restore accepts only paths under .pocketos/, saves/, states/.
+#
+# Output on stdout: "stage <name>", "progress <files done> <files total>", and a
+# final "ok <text>". Failures print "pocket-backup: <reason>" on stderr (short,
+# lowercase, shown to the user) and exit 1. Killing the process group (the UI's
+# cancel) removes the partial archive.
+set -eu
+set -o pipefail 2>/dev/null || true
+
+DATA="${POCKET_DATA:-/mnt/SD1}"
+VERSION="${POCKET_VERSION:-$(cat /etc/pocketos/version 2>/dev/null || echo 0.1.0)}"
+BK="$DATA/backups"
+INPUTD_PID="${POCKET_INPUTD_PID:-/var/run/pocket-inputd.pid}"
+# Settings files "reset settings" removes (relative to .pocketos). User data stays.
+RESET_FILES="settings.conf buttons.conf sticks.conf hotkeys.conf TZ setup-done ssh-enabled authorized_keys wpa_supplicant.conf webd.state wifi"
+
+TMP_FILES=""
+cleanup() { [ -z "$TMP_FILES" ] || rm -f $TMP_FILES; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+emit() { printf '%s\n' "$*"; }
+fail() { echo "pocket-backup: $*" >&2; exit 1; }
+free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }' || true; }
+stamp() { date +%Y%m%d-%H%M%S; }
+
+# Files to back up, relative to $DATA, one per line.
+list_files() {
+    if [ -d .pocketos ]; then
+        find .pocketos \( -path .pocketos/thumbs -o -path .pocketos/music-art -o -path .pocketos/logs \
+                          -o -path .pocketos/wifi \) -prune -o \
+             -type f ! -name '*.cache' ! -name '*.partial' ! -name '*.tmp' ! -name webd.state \
+             ! -name wpa_supplicant.conf ! -name clock ! -path '.pocketos/reader/*.meta' \
+             ! -path '.pocketos/reader/*.cov' -print
+    fi
+    for d in saves states; do
+        [ -d "$d" ] && find "$d" -type f -print
+    done
+    return 0
+}
+
+# tar verbose lines (one per file) -> "progress n total".
+count_progress() { awk -v t="$1" '{ n++; if (n > t) n = t; print "progress", n, t; fflush() }'; }
+
+write_info() {
+    mkdir -p .pocketos
+    printf 'pocketos_backup=1\nversion=%s\ncreated=%s\n' "$VERSION" "$(date '+%Y-%m-%d %H:%M:%S')" > .pocketos/backup-info
+}
+
+cmd_create() {
+    cd "$DATA" || fail "the card is not available"
+    mkdir -p "$BK" || fail "can't create the backups folder"
+    name="pocketos-backup-$(stamp).tar.gz"
+    out="$BK/$name"
+    tmp="$BK/.$name.partial"
+    list="$BK/.list.$$"
+    TMP_FILES="$tmp $list"
+    emit "stage preparing"
+    write_info
+    list_files > "$list"
+    total=$(wc -l < "$list" | tr -d '[:space:]')
+    [ "$total" -gt 0 ] || fail "nothing to back up yet"
+    need=$(tr '\n' '\0' < "$list" | xargs -0 du -k 2>/dev/null | awk '{ s += $1 } END { print s + 1024 }')
+    fk=$(free_kb "$BK")
+    if [ -n "$fk" ] && [ "$fk" -lt "$need" ]; then
+        fail "not enough free space: needs $(( need / 1024 + 1 )) MB"
+    fi
+    emit "stage backing up"
+    emit "progress 0 $total"
+    if ! { tar -cvf - -T "$list" | gzip -c > "$tmp"; } 2>&1 | count_progress "$total"; then
+        fail "the backup could not be written"
+    fi
+    gzip -t "$tmp" 2>/dev/null || fail "the backup did not verify"
+    mv -f "$tmp" "$out"
+    sync
+    emit "ok $out"
+}
+
+cmd_restore() {
+    file="${1:-}"
+    [ -f "$file" ] || fail "backup not found"
+    cd "$DATA" || fail "the card is not available"
+    names="$BK/.names.$$"
+    TMP_FILES="$names"
+    emit "stage checking"
+    gzip -t "$file" 2>/dev/null || fail "this backup is damaged"
+    gzip -dc "$file" | tar -tf - > "$names" 2>/dev/null || fail "this backup is damaged"
+    grep -qx '\(\./\)\{0,1\}\.pocketos/backup-info' "$names" || fail "this is not a PocketOS backup"
+    if grep -vE '^(\./)?(\.pocketos|saves|states)(/|$)' "$names" | grep -q . ||
+       grep -qE '(^|/)\.\.(/|$)' "$names"; then
+        fail "this backup has files outside settings and saves"
+    fi
+    total=$(grep -vc '/$' "$names" || true)
+    emit "stage restoring"
+    emit "progress 0 $total"
+    if ! { gzip -dc "$file" | tar -xvof - -C "$DATA"; } 2>&1 | grep -v '/$' | count_progress "$total"; then
+        fail "restoring stopped part way: try again"
+    fi
+    sync
+    # pocket-inputd re-reads buttons / sticks / hotkeys on SIGHUP.
+    [ -f "$INPUTD_PID" ] && kill -HUP "$(cat "$INPUTD_PID")" 2>/dev/null || true
+    emit "ok restored"
+}
+
+cmd_reset() {
+    cd "$DATA" || fail "the card is not available"
+    found=""
+    for f in $RESET_FILES; do
+        [ -e ".pocketos/$f" ] && found="$found .pocketos/$f"
+    done
+    if [ -z "$found" ]; then emit "ok nothing to reset"; return 0; fi
+    # Undo path: the removed files go into a normal, restorable backup first.
+    mkdir -p "$BK" || fail "can't create the backups folder"
+    out="$BK/pocketos-before-reset-$(stamp).tar.gz"
+    tmp="$BK/.before-reset.partial"
+    TMP_FILES="$tmp"
+    emit "stage saving a copy"
+    write_info
+    # shellcheck disable=SC2086
+    { tar -cf - .pocketos/backup-info $found | gzip -c > "$tmp"; } 2>/dev/null || fail "can't save a copy first: nothing was reset"
+    mv -f "$tmp" "$out"
+    emit "stage resetting"
+    # shellcheck disable=SC2086
+    rm -rf $found
+    sync
+    emit "ok $out"
+}
+
+case "${1:-}" in
+    create)  cmd_create ;;
+    restore) shift; cmd_restore "${1:-}" ;;
+    reset)   cmd_reset ;;
+    *)
+        echo "Usage: pocket-backup {create|restore <file>|reset}" >&2
+        exit 1
+        ;;
+esac

@@ -1,0 +1,161 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Bluetooth audio output: A2DP source through bluez-alsa. docs/bluetooth-audio.md
+#
+#   pocket-bt-audio start           start bluealsa + the connection watcher (pocket-net, radio on)
+#   pocket-bt-audio stop            route back to the speaker/headphones, stop both (radio off)
+#   pocket-bt-audio sync            re-read the connected A2DP sinks and set the route
+#   pocket-bt-audio volume <0..100> bluealsa software volume of the connected sink (0 = mute)
+#   pocket-bt-audio status          "bluetooth <name>" or "local"
+#
+# Nothing here runs at boot and nothing scans: bluealsa only lives while the user has
+# bluetooth on. The watcher is one dbus-monitor process that sleeps until bluealsa
+# adds or removes a PCM (a sink connected or disconnected).
+#
+# Route files (tmpfs):
+#   /run/pocketos/asound-route.conf  read by /etc/asound.conf on every snd_pcm_open of
+#                                    "default": pocket_route.pcm "pocket_dmix" | "bluealsa"
+#   /run/pocketos/audio-out          only while a sink is connected: "bluetooth", the
+#                                    device name, the bluealsa PCM object path (3 lines).
+#                                    The UI polls it (frontend/src/main_btaudio.c) to reopen
+#                                    players, pause on disconnect and show the toast.
+# The jack route (/run/pocketos/audio-route, pocket-audio-route) is kept as is: it
+# describes the codec; while audio-out exists the speaker amp stays off.
+RUN=/run/pocketos
+ROUTE_CONF=$RUN/asound-route.conf
+OUT=$RUN/audio-out
+WATCH_PID=$RUN/bt-audio-watch.pid
+LOG=/var/log/pocketos-bt.log
+AMP=/sys/class/gpio/gpio230/value
+MIRROR=/var/lib/pocketos/boot.conf   # master_vol= (core/sfx.c sfx_boot_mirror)
+BA_DEST=org.bluealsa
+
+log() { echo "[pocket-bt-audio] $*" >> "$LOG"; logger -t pocket-bt-audio "$*" 2>/dev/null || true; }
+
+lock() {
+    mkdir -p "$RUN"
+    if command -v flock >/dev/null 2>&1; then
+        exec 8>"$RUN/bt-audio.lock"
+        flock 8
+    fi
+}
+
+write_route() {   # <pcm name>
+    printf 'pocket_route.pcm "%s"\n' "$1" > "$ROUTE_CONF.tmp" && mv -f "$ROUTE_CONF.tmp" "$ROUTE_CONF"
+}
+
+# Connected A2DP sinks: bluealsa PCM object paths, oldest first.
+sinks() {
+    dbus-send --system --print-reply --dest=$BA_DEST /org/bluealsa \
+        org.freedesktop.DBus.ObjectManager.GetManagedObjects 2>/dev/null |
+        sed -n 's|^ *object path "\(/org/bluealsa/hci[0-9]*/dev_[0-9A-F_]*/a2dpsrc/sink\)"$|\1|p'
+}
+
+dev_name() {   # <pcm path> -> BlueZ alias of the device, else its address
+    dev=${1#/org/bluealsa/}; dev=${dev%/a2dpsrc/sink}           # hci0/dev_XX_..
+    name=$(dbus-send --system --print-reply --dest=org.bluez "/org/bluez/$dev" \
+        org.freedesktop.DBus.Properties.Get string:org.bluez.Device1 string:Alias 2>/dev/null |
+        sed -n 's/^ *variant *string "\(.*\)"$/\1/p' | head -n 1)
+    [ -n "$name" ] || name=$(echo "${dev#*/dev_}" | tr '_' ':')
+    printf '%s' "$name" | tr '\n|' '  '
+}
+
+set_volume() {   # <pcm path> <0..100>
+    pct=$2
+    case "$pct" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$pct" -gt 100 ] && pct=100
+    if [ "$pct" -le 0 ]; then
+        v=$(( (0x80 << 8) | 0x80 ))                          # both channels muted
+    else
+        c=$(( (127 * pct + 50) / 100 ))
+        v=$(( (c << 8) | c ))
+    fi
+    dbus-send --system --print-reply=literal --dest=$BA_DEST "$1" \
+        org.freedesktop.DBus.Properties.Set string:org.bluealsa.PCM1 string:Volume \
+        variant:uint16:$v >/dev/null 2>&1
+}
+
+saved_volume() {
+    v=$(sed -n 's/^master_vol=\([0-9][0-9]*\)$/\1/p' "$MIRROR" 2>/dev/null | head -n 1)
+    echo "${v:-80}"
+}
+
+route_local() {
+    write_route pocket_dmix
+    if [ -f "$OUT" ]; then
+        rm -f "$OUT"
+        log "route: local"
+        # Jack state decides headphones vs speaker (amp only on the speaker route).
+        /usr/libexec/pocketos/pocket-audio-route auto >/dev/null 2>&1
+    fi
+}
+
+sync_route() {
+    lock
+    path=$(sinks | tail -n 1)                                # most recent = bluealsa's "default" device
+    if [ -z "$path" ]; then route_local; return 0; fi
+    old=$(sed -n 3p "$OUT" 2>/dev/null)
+    [ "$old" = "$path" ] && return 0
+    name=$(dev_name "$path")
+    set_volume "$path" "$(saved_volume)"
+    [ -w "$AMP" ] && echo 0 > "$AMP"                         # speaker amp off while on bluetooth
+    write_route bluealsa
+    printf 'bluetooth\n%s\n%s\n' "$name" "$path" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT"
+    log "route: bluetooth ($name)"
+}
+
+watch_loop() {
+    # One line per matching signal header; the bodies are ignored.
+    dbus-monitor --system "type='signal',path='/org/bluealsa',interface='org.freedesktop.DBus.ObjectManager'" 2>/dev/null |
+    while read -r line; do
+        case "$line" in
+            *member=InterfacesAdded*|*member=InterfacesRemoved*) "$0" sync ;;
+        esac
+    done
+}
+
+start() {
+    mkdir -p "$RUN"
+    [ -f "$ROUTE_CONF" ] || write_route pocket_dmix
+    command -v bluealsa >/dev/null 2>&1 || { log "bluealsa missing"; return 1; }
+    if ! pidof bluealsa >/dev/null 2>&1; then
+        # a2dp-source only: no HFP/HSP (no microphone path), SBC (mandatory codec).
+        # keep-alive: hold the link a few seconds after the last client closes so
+        # track changes and player reopen do not renegotiate the stream.
+        bluealsa -S -p a2dp-source --keep-alive=5 >/dev/null 2>&1 &
+        i=0
+        while [ "$i" -lt 30 ]; do
+            dbus-send --system --print-reply --dest=$BA_DEST /org/bluealsa \
+                org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
+            sleep 0.1; i=$((i + 1))
+        done
+        log "bluealsa started"
+    fi
+    if ! { [ -f "$WATCH_PID" ] && kill -0 "$(cat "$WATCH_PID")" 2>/dev/null; }; then
+        setsid "$0" watch </dev/null >/dev/null 2>&1 &
+        echo $! > "$WATCH_PID"
+    fi
+    sync_route
+}
+
+stop() {
+    if [ -f "$WATCH_PID" ]; then
+        pid=$(cat "$WATCH_PID")
+        kill -TERM "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null   # setsid: the group holds dbus-monitor too
+        rm -f "$WATCH_PID"
+    fi
+    killall bluealsa 2>/dev/null
+    lock
+    route_local
+    log "stopped"
+}
+
+case "${1:-status}" in
+    start)  start ;;
+    stop)   stop ;;
+    sync)   sync_route ;;
+    watch)  watch_loop ;;
+    volume) p=$(sed -n 3p "$OUT" 2>/dev/null); [ -n "$p" ] && set_volume "$p" "${2:-}" ;;
+    status) if [ -f "$OUT" ]; then echo "bluetooth $(sed -n 2p "$OUT")"; else echo local; fi ;;
+    *) echo "usage: $0 start|stop|sync|volume <0..100>|status" >&2; exit 2 ;;
+esac

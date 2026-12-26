@@ -1,0 +1,13 @@
+config BR2_PACKAGE_LIBRETRO_MGBA
+	bool "libretro-mgba"
+	depends on BR2_INSTALL_LIBSTDCPP # CMake project language
+	help
+	  libretro core: Game Boy Advance (mGBA).
+	  Installs /usr/lib/libretro/mgba_libretro.so for the PocketOS
+	  in-process libretro host. Systems: gba (GBA BIOS optional,
+	  HLE built in).
+
+	  https://github.com/libretro/mgba
+
+comment "libretro-mgba needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

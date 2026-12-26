@@ -1,0 +1,52 @@
+#!/bin/sh
+# PowerVR GE8300 kernel driver bring-up (brick-pro-vendor package).
+# Order follows MustardOS 2606.0 on tui-brick-pro: pvrsrvkm (eudev would load it
+# by its "img,gpu" OF alias; PocketOS blacklists that, see
+# /etc/modprobe.d/brick-pro-gpu.conf, so this script owns the order), then
+# dc_sunxi (depends on pvrsrvkm), then PVRDebugLevel=0 (muOS S05device.sh).
+# DDK 1.19 starts the GPU on first open, so muOS does not run pvrsrvctl;
+# /usr/bin/pvrsrvctl is shipped for manual testing only.
+# Failure is logged, never fatal. Result: /run/pocketos/gpu = 1 (loaded) or 0.
+# Kill switch: create an empty file "pocketos-no-gpu" on the BOOT partition.
+MODDIR=/lib/modules/4.9.191/extra
+LOG=/var/log/pocketos-gpu.log
+STATE=/run/pocketos/gpu
+
+log() { echo "[pocket-gpu] $*" >> "$LOG"; logger -t pocket-gpu "$*" 2>/dev/null || true; }
+
+loaded() { grep -q "^$1 " /proc/modules 2>/dev/null; }
+
+load() {
+    name=$1; shift
+    loaded "$name" && return 0
+    if insmod "$MODDIR/$name.ko" "$@" >> "$LOG" 2>&1; then
+        log "loaded $name"
+        return 0
+    fi
+    log "FAILED to load $name (see dmesg)"
+    return 1
+}
+
+case "$1" in
+  start)
+    mkdir -p /run/pocketos /var/log
+    echo 0 > "$STATE"
+    if [ -e /boot/pocketos-no-gpu ]; then
+        log "skipped: /boot/pocketos-no-gpu present"
+        exit 0
+    fi
+    if [ "$(uname -r)" != "4.9.191" ]; then
+        log "skipped: kernel $(uname -r) is not 4.9.191"
+        exit 0
+    fi
+    if load pvrsrvkm && load dc_sunxi; then
+        p=/sys/module/pvrsrvkm/parameters/PVRDebugLevel
+        [ -w "$p" ] && echo 0 > "$p" 2>/dev/null
+        echo 1 > "$STATE"
+    fi
+    ;;
+  stop)
+    # Leave the driver loaded: unloading PVR while a client holds it can oops.
+    ;;
+esac
+exit 0

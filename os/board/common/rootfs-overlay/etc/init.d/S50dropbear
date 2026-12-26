@@ -1,0 +1,56 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS: dropbear sshd, OFF unless Settings -> network -> ssh is on
+# (flag file .pocketos/ssh-enabled on the ROMS partition). Login: root, with
+# this handheld's own password (pocket-login-pass), or keys from .pocketos/authorized_keys on the
+# ROMS partition (copied to /root/.ssh at start). Replaces Buildroot's script.
+
+FLAG="${POCKET_FILES_ROOT:-/mnt/SD1}/.pocketos/ssh-enabled"
+KEYS="${POCKET_FILES_ROOT:-/mnt/SD1}/.pocketos/authorized_keys"
+PIDFILE=/var/run/dropbear.pid
+
+start() {
+    # Never open the network with the password every image has.
+    /usr/libexec/pocketos/pocket-login-pass || { logger -t dropbear "no login password: not started"; return 1; }
+    # Buildroot ships /etc/dropbear -> /var/run/dropbear (dangling until
+    # created). Without a writable key directory dropbear -R cannot create
+    # host keys and drops every connection during key exchange. Prefer a
+    # real directory (keys persist); fall back to the tmpfs target.
+    if [ -L /etc/dropbear ]; then
+        target=$(readlink /etc/dropbear)
+        if rm -f /etc/dropbear 2>/dev/null; then mkdir -p /etc/dropbear; else mkdir -p "$target"; fi
+    else
+        mkdir -p /etc/dropbear
+    fi
+    if [ -f "$KEYS" ]; then
+        mkdir -p /root/.ssh && chmod 700 /root/.ssh
+        cp -f "$KEYS" /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
+    fi
+    # USB debugging may hold a USB-only dropbear on port 22; stop our own
+    # instance before binding the all-interface Wi-Fi SSH server.
+    USB_PID=/run/pocketos/dropbear-usb.pid
+    if [ -f "$USB_PID" ]; then
+        upid=$(cat "$USB_PID" 2>/dev/null)
+        if [ -n "$upid" ] && grep -q "192.168.7.2" "/proc/$upid/cmdline" 2>/dev/null; then
+            kill "$upid" 2>/dev/null
+        fi
+        rm -f "$USB_PID"
+        sleep 0.2
+    fi
+    umask 077
+    # -R: create host keys on first use (kept in /etc/dropbear on the rootfs).
+    start-stop-daemon -S -q -p "$PIDFILE" --exec /usr/sbin/dropbear -- -R
+}
+
+stop() {
+    start-stop-daemon -K -q -p "$PIDFILE"
+    rm -f "$PIDFILE"
+}
+
+case "$1" in
+    start)   [ -f "$FLAG" ] || [ "${2:-}" = "force" ] && start ;;
+    stop)    stop ;;
+    restart) stop; [ -f "$FLAG" ] && start ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac
+exit 0

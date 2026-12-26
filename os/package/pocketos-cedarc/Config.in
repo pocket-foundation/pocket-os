@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKETOS_CEDARC
+	bool "pocketos-cedarc"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_PACKAGE_FFMPEG
+	help
+	  A133P hardware H.264 / HEVC decode
+	  (docs/brick-pro-hardware.md, "Video decode"): Allwinner
+	  libcedarc for glibc (github.com/CalvinXu17/libcedarc, pinned
+	  commit) installed to /usr/lib/cedarc with /etc/cedarc.conf,
+	  plus the FFmpeg "h264_cedar" and "hevc_cedar" decoders
+	  (os/patches/ffmpeg) that dlopen() it only when a video is
+	  opened with them. mpv tries them first and falls back to
+	  software decoding. One instruction of libvideoengine.so is
+	  patched at build time so the H.265 plugin is used on the
+	  A133's VE.
+
+	  Licence: the closed libs (libVE, libvideoengine, libawh264,
+	  libawh265, wrappers) are proprietary Allwinner binaries; the framework
+	  sources carry "Copyright Allwinner, All rights reserved" and
+	  the repo ships no licence file. Nothing is stored in git: the
+	  build downloads the pinned commit.
+
+comment "pocketos-cedarc needs an aarch64 glibc toolchain and ffmpeg"
+	depends on !BR2_aarch64 || !BR2_TOOLCHAIN_USES_GLIBC || !BR2_PACKAGE_FFMPEG

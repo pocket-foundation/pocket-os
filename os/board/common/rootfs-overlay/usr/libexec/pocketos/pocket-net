@@ -1,0 +1,950 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS network helper: Wi-Fi (XR829 / wpa_supplicant + udhcpc + NTP),
+# Bluetooth (bluetoothctl) and SSH (dropbear). Contract: docs/ux/network-settings.md §11.
+#
+# Wi-Fi model: one long-running wpa_supplicant holds every saved network and
+# rejoins on its own; udhcpc and a wpa_cli action script (pocket-net-event)
+# follow it. Saved networks live on the ROMS partition so they survive OTA:
+#   $DATA/.pocketos/wifi/networks   seq|autojoin|hidden|key|ssid_hex
+#   $DATA/.pocketos/wifi/off        present = the user turned Wi-Fi off
+#   $DATA/.pocketos/wifi/mac        this device's Wi-Fi MAC (XR829 has none; made once)
+# key = 64-hex WPA PSK (wpa_passphrase) or NONE. The typed password is read
+# from stdin (never argv, never written anywhere, including wifi.log).
+# Network names are always the last field of an output line.
+set -u
+
+IFACE="${POCKET_WIFI_IFACE:-wlan0}"
+DATA="${POCKET_FILES_ROOT:-/mnt/SD1}"
+CFG_DIR="${DATA}/.pocketos"
+WIFI_DIR="${CFG_DIR}/wifi"
+NETS="${WIFI_DIR}/networks"
+OFF_FLAG="${WIFI_DIR}/off"
+OLD_CONF="${CFG_DIR}/wpa_supplicant.conf"
+RUN_DIR="${POCKET_NET_RUN:-/run/pocketos}"
+RUN_CONF="${POCKET_NET_CONF:-/var/run/pocketos-wpa.conf}"
+CTRL="${POCKET_NET_CTRL:-/var/run/wpa_supplicant}"
+EVENT="${POCKET_NET_EVENT:-/usr/libexec/pocketos/pocket-net-event}"
+WPA_PID="${RUN_DIR}/wpa_supplicant.pid"
+DHCP_PID="${RUN_DIR}/udhcpc.${IFACE}.pid"
+CLI_PID="${RUN_DIR}/wpa_cli.pid"
+IFINDEX_FILE="${RUN_DIR}/wifi-ifindex"
+FAIL_FILE="${RUN_DIR}/wifi-fail"
+CONN_PID="${RUN_DIR}/wifi-connect.pid"
+CONN_SSID="${RUN_DIR}/wifi-connect.ssid"
+CANCEL_FILE="${RUN_DIR}/wifi-cancel"
+LOCK="${RUN_DIR}/wifi.lock"
+PS_DESIRED="${RUN_DIR}/wifi-ps-desired"   # on | off; written only by wifi-powersave (core/net_power.c)
+PS_LOCK="${RUN_DIR}/wifi-ps.lock"
+RELINK_PID="${RUN_DIR}/wifi-relink.pid"
+SUSPENDED="${RUN_DIR}/wifi-suspended"
+# Written by pocket-net-event (docs/wifi-diagnostics.md): uptime of the last
+# CONNECTED, uptime of an unasked drop until the rejoin, "<epoch>|<code>|<words>" of the last one.
+SINCE_FILE="${RUN_DIR}/wifi-since"
+DOWN_FILE="${RUN_DIR}/wifi-down"
+DROP_FILE="${RUN_DIR}/wifi-last-drop"
+INET_FILE="${RUN_DIR}/wifi-inet"         # "<result>|<uptime>" of the last wifi-inet-check
+INET_PID="${RUN_DIR}/wifi-inet.pid"
+NUDGE_AT="${RUN_DIR}/wifi-nudge-at"      # uptime of the last data-path reassociate (wifi-inet-check)
+RELOAD_AT="${RUN_DIR}/wifi-reload-at"    # uptime of the last driver reload (wifi-relink)
+# Link events (drops, rejoin attempts, rejoins) and wpa_supplicant's own log
+# (-f, info level: CTRL-EVENT-*, "Trying to associate", ...). tmpfs, trimmed.
+LINK_LOG="${POCKET_NET_LINK_LOG:-/var/log/pocketos-wifi.log}"
+WPA_LOG="${POCKET_NET_WPA_LOG:-/var/log/wpa_supplicant.log}"
+SYS="${POCKET_NET_SYSFS:-/sys/class}"   # overridable only for dry runs
+MAX_SAVED=32
+mkdir -p "$CFG_DIR" "$RUN_DIR" 2>/dev/null || true
+
+# Last connect attempt's log, on the ROMS partition so it can be read on a PC.
+WIFI_LOG="${CFG_DIR}/wifi.log"
+wlog() { echo "[$(date '+%H:%M:%S')] $*" >> "$WIFI_LOG" 2>/dev/null; }
+llog() { echo "[$(date '+%H:%M:%S')] [link] $*" >> "$LINK_LOG" 2>/dev/null; }
+# Persistent Wi-Fi journal (pocket-net-event writes connects / drops): ROMS partition, events only.
+JOURNAL="${POCKET_NET_JOURNAL:-${CFG_DIR}/logs/wifi-events.log}"
+jlog() { grep -q " $DATA " /proc/mounts 2>/dev/null && mkdir -p "${JOURNAL%/*}" 2>/dev/null && echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$JOURNAL" 2>/dev/null; return 0; }
+# Keep the newest ~48 KiB of a log in place (same inode: wpa_supplicant appends to it).
+log_trim() {
+    for f in "$LINK_LOG" "$WPA_LOG"; do
+        [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 131072 ] || continue
+        tail -c 49152 "$f" > "$f.tmp" 2>/dev/null && cat "$f.tmp" > "$f"; rm -f "$f.tmp"
+    done
+}
+
+# ---- helpers ---------------------------------------------------------------
+
+hex_of() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+
+# Hex -> raw bytes. Octal escapes work in every printf (BusyBox and bash).
+unhex() {
+    printf "$(printf '%s' "$1" | awk '{
+        h = "0123456789abcdef"; s = tolower($0); o = ""
+        for (i = 1; i < length(s); i += 2)
+            o = o sprintf("\\%03o", (index(h, substr(s, i, 1)) - 1) * 16 + index(h, substr(s, i + 1, 1)) - 1)
+        print o }')"
+}
+
+is_hex() { case "$1" in ''|*[!0-9a-fA-F]*) return 1 ;; esac; return 0; }
+
+pid_alive() { [ -f "$1" ] && kill -0 "$(cat "$1" 2>/dev/null)" 2>/dev/null; }
+up_s() { cut -d. -f1 /proc/uptime; }
+age_of() { a=$(cat "$1" 2>/dev/null | cut -d'|' -f"${2:-1}"); [ -n "$a" ] && echo $(( $(up_s) - a )) || echo 999999; }
+
+lock() {
+    i=0
+    while ! mkdir "$LOCK" 2>/dev/null; do
+        i=$((i + 1))
+        [ "$i" -gt 50 ] && { rm -rf "$LOCK"; i=0; }   # stale lock after 5 s
+        sleep 0.1
+    done
+}
+unlock() { rmdir "$LOCK" 2>/dev/null; }
+
+wcli() { wpa_cli -p "$CTRL" -i "$IFACE" "$@" 2>/dev/null; }
+daemon_up() { [ "$(wcli ping)" = "PONG" ]; }
+have_iface() { [ -d "$SYS/net/$IFACE" ]; }
+wifi_ip() { ip -4 addr show dev "$IFACE" 2>/dev/null | awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }'; }
+
+# ---- saved networks (networks file) ----------------------------------------
+
+# Old single-network .pocketos/wpa_supplicant.conf -> networks (seq 1, auto-join on).
+migrate() {
+    [ -f "$NETS" ] && return 0
+    [ -f "$OLD_CONF" ] || return 0
+    mkdir -p "$WIFI_DIR" 2>/dev/null || return 0
+    line=$(awk '
+        /^[[:space:]]*ssid=/      { s = $0; sub(/^[[:space:]]*ssid=/, "", s) }
+        /^[[:space:]]*psk=/       { p = $0; sub(/^[[:space:]]*psk=/, "", p) }
+        /^[[:space:]]*scan_ssid=/ { h = $0; sub(/^[[:space:]]*scan_ssid=/, "", h) }
+        END { print (h == "1" ? 1 : 0) "|" p "|" s }' "$OLD_CONF")
+    hidden=${line%%|*}; rest=${line#*|}; psk=${rest%%|*}; ssid=${rest#*|}
+    case "$ssid" in \"*\") ssid=$(hex_of "$(printf '%s' "$ssid" | sed 's/^"//; s/"$//')") ;; esac
+    is_hex "$ssid" || return 0
+    if [ -z "$psk" ]; then key=NONE
+    elif [ "${#psk}" -eq 64 ] && is_hex "$psk"; then key=$psk
+    else return 0   # quoted passphrase: cannot be kept without storing the password
+    fi
+    printf '1|1|%s|%s|%s\n' "$hidden" "$key" "$ssid" > "$NETS.tmp" && sync && mv -f "$NETS.tmp" "$NETS" \
+        && rm -f "$OLD_CONF"
+}
+
+nets() { [ -f "$NETS" ] && grep '^[0-9]' "$NETS"; return 0; }
+nets_get() { nets | awk -F'|' -v h="$1" 'tolower($5) == tolower(h) { print; exit }'; }   # whole line
+nets_write() { mkdir -p "$WIFI_DIR" && cat > "$NETS.tmp" && sync && mv -f "$NETS.tmp" "$NETS"; }
+
+# nets_upsert hex key hidden autojoin: (re)saved as the most recently used.
+nets_upsert() {
+    lock
+    n=$(nets | awk -F'|' 'BEGIN { m = 0 } $1 + 0 > m { m = $1 + 0 } END { print m + 1 }')
+    { nets | awk -F'|' -v h="$1" 'tolower($5) != tolower(h)'; echo "$n|$4|$3|$2|$1"; } \
+        | sort -t'|' -k1,1nr | head -n "$MAX_SAVED" | nets_write
+    unlock
+}
+
+nets_bump() {
+    [ -n "$(nets_get "$1")" ] || return 0
+    lock
+    n=$(nets | awk -F'|' 'BEGIN { m = 0 } $1 + 0 > m { m = $1 + 0 } END { print m + 1 }')
+    nets | awk -F'|' -v h="$1" -v n="$n" 'BEGIN { OFS = "|" } tolower($5) == tolower(h) { $1 = n } { print }' | nets_write
+    unlock
+}
+
+nets_remove() {
+    [ -n "$(nets_get "$1")" ] || return 0
+    lock
+    nets | awk -F'|' -v h="$1" 'tolower($5) != tolower(h)' | nets_write
+    unlock
+}
+
+nets_set_autojoin() {
+    lock
+    nets | awk -F'|' -v h="$1" -v a="$2" 'BEGIN { OFS = "|" } tolower($5) == tolower(h) { $2 = a } { print }' | nets_write
+    unlock
+}
+
+# networks -> wpa_supplicant.conf on tmpfs (mode 600), priority = rank by seq.
+gen_conf() {
+    mkdir -p "$(dirname "$RUN_CONF")"
+    (
+        umask 077
+        {
+            echo "ctrl_interface=$CTRL"
+            echo "update_config=0"
+            # No bgscan, ever: a scan while associated makes the XR829 miss
+            # beacons and drop the link. ap_scan=1: the supplicant picks the AP.
+            # A dropped link is rejoined by pocket-net wifi-relink (pocket-net-event).
+            echo "ap_scan=1"
+            nets | sort -t'|' -k1,1n | awk -F'|' '$5 ~ /^[0-9a-fA-F]+$/ {
+                print "network={"
+                print "\tssid=" $5
+                print "\tid_str=\"" $5 "\""
+                print "\tscan_ssid=" ($3 == "1" ? 1 : 0)
+                if ($4 == "NONE") print "\tkey_mgmt=NONE"
+                else { print "\tkey_mgmt=WPA-PSK WPA-PSK-SHA256"; print "\tpsk=" $4 }
+                print "\tpriority=" NR
+                if ($2 == "0") print "\tdisabled=1"
+                print "}" }'
+        } > "$RUN_CONF.tmp" && chmod 600 "$RUN_CONF.tmp" && mv -f "$RUN_CONF.tmp" "$RUN_CONF"
+    )
+}
+
+# ---- live wpa_supplicant networks -------------------------------------------
+
+live_ids() { wcli list_networks | awk -F'\t' 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1 }'; }
+live_hex() { wcli get_network "$1" id_str | sed -n 's/^"\([0-9a-fA-F]*\)"$/\1/p'; }
+live_ids_for() { for id in $(live_ids); do [ "$(live_hex "$id")" = "$1" ] && echo "$id"; done; return 0; }
+cur_id() { wcli status | sed -n 's/^id=//p'; }
+
+# Enable every live network whose saved entry has auto-join on, disable the rest
+# (never the one in use: changing auto-join must not disconnect).
+live_sync_enabled() {
+    cur=$(cur_id)
+    for id in $(live_ids); do
+        h=$(live_hex "$id")
+        a=$(nets_get "$h" | cut -d'|' -f2)
+        if [ "$a" = "1" ]; then wcli enable_network "$id" >/dev/null
+        elif [ "$id" != "$cur" ]; then wcli disable_network "$id" >/dev/null
+        fi
+    done
+}
+
+# ---- daemons ------------------------------------------------------------------
+
+stop_daemons() {
+    for p in "$RELINK_PID" "$CLI_PID" "$DHCP_PID" "$WPA_PID"; do
+        q=$(cat "$p" 2>/dev/null)
+        [ -n "$q" ] && [ "$q" != "$$" ] && kill "$q" 2>/dev/null
+        rm -f "$p"
+    done
+    killall wpa_cli udhcpc wpa_supplicant 2>/dev/null
+    i=0
+    while pidof wpa_supplicant >/dev/null 2>&1 && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    killall -9 wpa_supplicant 2>/dev/null
+    rm -rf "$CTRL" "$IFINDEX_FILE"
+    ip addr flush dev "$IFACE" 2>/dev/null
+    return 0
+}
+
+# The XR829 has no factory MAC: xradio picks a random one at every driver load
+# (boot and every wake), so each one asked the router for a new DHCP lease and
+# could drain a small pool (joined, then "no_address"). One locally administered
+# unicast MAC per device, made once and kept with the saved networks.
+MAC_FILE="${WIFI_DIR}/mac"
+stable_mac() {
+    m=$(cat "$MAC_FILE" 2>/dev/null | tr -d ' \n')
+    case "$m" in
+        02:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+        *)  m="02$(od -An -N5 -tx1 /dev/urandom | tr -s ' \n' ':' | sed 's/:$//')"
+            mkdir -p "$WIFI_DIR" 2>/dev/null && echo "$m" > "$MAC_FILE" 2>/dev/null ;;
+    esac
+    echo "$m"
+}
+
+radio_up() {
+    for r in "$SYS"/rfkill/rfkill*; do
+        [ "$(cat "$r/type" 2>/dev/null)" = "wlan" ] && echo 1 > "$r/state" 2>/dev/null
+    done
+    mac=$(stable_mac)
+    if [ "$(cat "$SYS/net/$IFACE/address" 2>/dev/null)" != "$mac" ]; then
+        ip link set "$IFACE" down 2>/dev/null
+        ip link set "$IFACE" address "$mac" 2>/dev/null || wlog "cannot set MAC $mac"
+    fi
+    ip link set "$IFACE" up 2>/dev/null
+    return 0
+}
+
+start_daemons() {
+    radio_up
+    gen_conf || { wlog "cannot write $RUN_CONF"; return 1; }
+    log_trim
+    if ! wpa_supplicant -B -i "$IFACE" -c "$RUN_CONF" -D nl80211 -P "$WPA_PID" -t -f "$WPA_LOG" >> "$WIFI_LOG" 2>&1; then
+        wlog "wpa_supplicant failed to start"; return 1
+    fi
+    i=0
+    while ! daemon_up && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    daemon_up || { wlog "wpa_supplicant control socket missing"; return 1; }
+    cat "$SYS/net/$IFACE/ifindex" > "$IFINDEX_FILE" 2>/dev/null
+    ps_apply   # off unless the UI asked for power save (wifi-powersave)
+    # Short retry cycle (4 x 2 s, then 2 s pause; BusyBox default 3 x 3 s then 20 s):
+    # its first DISCOVERs go out before the join, and a 20 s pause outlasts
+    # wifi-connect's wait. -S: log to syslog for the no_address diagnosis.
+    udhcpc -i "$IFACE" -b -S -t 4 -T 2 -A 2 -p "$DHCP_PID" >/dev/null 2>&1
+    wpa_cli -p "$CTRL" -i "$IFACE" -B -a "$EVENT" -P "$CLI_PID" >/dev/null 2>&1
+    return 0
+}
+
+# Daemons up, answering, and bound to the current wlan0 (a resume reloads the driver).
+daemons_healthy() {
+    daemon_up || return 1
+    [ "$(wcli status | sed -n 's/^wpa_state=//p')" != "INTERFACE_DISABLED" ] || return 1
+    [ "$(cat "$IFINDEX_FILE" 2>/dev/null)" = "$(cat "$SYS/net/$IFACE/ifindex" 2>/dev/null)" ] || return 1
+    pidof udhcpc >/dev/null 2>&1 || return 1
+    return 0
+}
+
+# Radio power save. CFG80211_DEFAULT_PS=y made the XR829 miss ARP / SSH /
+# companion packets, so it is off unless the UI asked for it (screen off, the
+# companion idle, no ssh session, no download: core/net_power.c). Every
+# (re)join applies the recorded wish, so a reconnect while the screen is off
+# does not undo it. The only place that runs `iw ... power_save`.
+ps_apply() {
+    m=off; [ "$(cat "$PS_DESIRED" 2>/dev/null)" = "on" ] && m=on
+    iw dev "$IFACE" set power_save "$m" >/dev/null 2>&1
+}
+
+wifi_powersave() {   # on | off
+    case "${1:-}" in on|off) ;; *) echo "result=error"; exit 1 ;; esac
+    i=0   # serialise: the UI starts these detached, two edges may overlap
+    while ! mkdir "$PS_LOCK" 2>/dev/null; do
+        i=$((i + 1)); [ "$i" -gt 20 ] && { rmdir "$PS_LOCK" 2>/dev/null; i=0; continue; }; sleep 0.1
+    done
+    echo "$1" > "$PS_DESIRED"
+    have_iface && ps_apply
+    rmdir "$PS_LOCK" 2>/dev/null
+    echo "result=ok"
+}
+
+# ---- wifi subcommands ------------------------------------------------------------
+
+wifi_autoconnect() {
+    migrate
+    [ -f "$OFF_FLAG" ] && return 0
+    have_iface || return 0
+    nets | awk -F'|' '$2 == "1" { f = 1 } END { exit !f }' || return 0
+    lock
+    if ! daemons_healthy; then
+        stop_daemons
+        start_daemons
+    fi
+    unlock
+    return 0
+}
+
+# Suspend: the XR829 can block or break suspend, and a supplicant that
+# survives a driver reload keeps a dead interface ("connected", no address).
+# Stop everything, link down, unload the driver (muOS / spruce order).
+wifi_suspend() {
+    lock; stop_daemons; unlock
+    rm -f "$FAIL_FILE" "$PS_DESIRED" "$DOWN_FILE" "$INET_FILE"   # the wake has the screen on: power save off
+    ip link set "$IFACE" down 2>/dev/null
+    unloaded=0
+    for m in xradio_wlan xradio_core xradio_mac; do
+        grep -q "^$m " /proc/modules 2>/dev/null && rmmod "$m" 2>/dev/null && unloaded=1
+    done
+    echo "$unloaded" > "$SUSPENDED"
+    echo "result=ok"
+}
+
+# Resume (run in the background by the UI): reload the driver, wait for
+# wlan0, then auto-join so the saved network gets a fresh DHCP lease.
+wifi_resume() {
+    if [ "$(cat "$SUSPENDED" 2>/dev/null)" = "1" ] || ! have_iface; then
+        modprobe xradio_wlan 2>/dev/null || /etc/init.d/S25pocket-wifi start >/dev/null 2>&1
+    fi
+    rm -f "$SUSPENDED"
+    i=0
+    while ! have_iface && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    have_iface || { echo "result=no_hardware"; exit 1; }
+    [ -f "$OFF_FLAG" ] && { echo "result=ok"; return 0; }
+    radio_up
+    lock; daemons_healthy || stop_daemons; unlock
+    wifi_autoconnect
+    echo "result=ok"
+}
+
+# A dropped link nobody asked for (pocket-net-event, on DISCONNECTED). The XR829
+# loses the AP on beacon loss ("[CQM] BSS lost, Beacon miss=50") and the
+# supplicant then took ~30 s to rejoin on its own. Ask it to rejoin at once and
+# again with a short backoff (1, 3, 6, 10, 15, 20, 30 s after the drop), then
+# leave it to its own scans. Only while disconnected (never a scan while
+# associated), never when Wi-Fi is off or suspended, a user join
+# (wifi-connect) runs, or no saved network is enabled. One loop at a time;
+# stop_daemons ends it, and so does the next CONNECTED (pocket-net-event).
+#
+# Slow phase, when the fast one did not bring it back. A router that is off or
+# out of range needs nothing: the supplicant keeps scanning and rejoins when it
+# is back. So it only looks (local control socket, every 5 s) and acts on a
+# specific fault, each at most once per backoff step (1, 2, 4, 8, 15 min):
+#   - the supplicant is gone            -> start the daemons again (saved networks kept);
+#   - wlan0 is gone / INTERFACE_DISABLED, or two looks in a row find no network
+#     at all in the scan table (a deaf radio, not a missing router)
+#                                       -> reload the driver (last resort, >= 30 min apart).
+live_enabled() { wcli list_networks | awk -F'\t' 'NR > 1 && $1 ~ /^[0-9]+$/ && $4 !~ /DISABLED/ { f = 1 } END { exit !f }'; }
+wifi_relink() {
+    pid_alive "$RELINK_PID" && return 0
+    [ -f "$OFF_FLAG" ] || [ -f "$SUSPENDED" ] || pid_alive "$CONN_PID" && return 0   # the user's doing
+    echo $$ > "$RELINK_PID"
+    log_trim
+    t0=$(date +%s); n=0; fin=""
+    ap=$(cat "$RUN_DIR/wifi-bssid" 2>/dev/null)   # last joined AP (pocket-net-event, CONNECTED)
+    llog "link lost (ap ${ap:-?})"
+    for d in 1 2 3 4 5 5 10; do
+        sleep "$d"
+        [ "$(cat "$RELINK_PID" 2>/dev/null)" = "$$" ] || return 0   # stop_daemons took over
+        if [ -f "$OFF_FLAG" ]; then fin="stopped: wi-fi off"
+        elif [ -f "$SUSPENDED" ]; then fin="stopped: suspended"
+        elif pid_alive "$CONN_PID"; then fin="stopped: user join"
+        fi
+        [ -n "$fin" ] && break
+        daemon_up || break   # crashed supplicant: the slow phase restarts it
+        ws=$(wcli status | sed -n 's/^wpa_state=//p')
+        [ "$ws" = COMPLETED ] && { fin="rejoined after $(($(date +%s) - t0)) s, $n rejoin requests"; break; }
+        # The lost AP in the supplicant's scan table (no new scan): seen again or not.
+        seen=""; [ -n "$ap" ] && seen=$(wcli bss "$ap" | awk -F= '$1 == "age" { a = $2 } $1 == "level" { l = $2 } END { if (a != "") print "age " a " s, " l " dBm" }')
+        case "$ws" in
+            DISCONNECTED|INACTIVE|SCANNING)
+                live_enabled || { fin="stopped: no saved network enabled"; break; }
+                # SCANNING: only when the AP was heard in the last scan yet not
+                # joined (rejoin it now); otherwise let the scan run.
+                if [ "$ws" = SCANNING ]; then
+                    case "$seen" in "age "[0-5]" s"*) ;; *) llog "at $(($(date +%s) - t0)) s: $ws, ap ${seen:-not in scan results}"; continue ;; esac
+                fi
+                n=$((n + 1))
+                wcli bssid_ignore clear >/dev/null   # a drop counts as a failure against the only AP
+                wcli reassociate >/dev/null
+                llog "rejoin request $n at $(($(date +%s) - t0)) s (was $ws, ap ${seen:-not in scan results})" ;;
+            *) llog "at $(($(date +%s) - t0)) s: $ws" ;;   # joining already
+        esac
+    done
+    if [ -z "$fin" ]; then
+        llog "not back after $(($(date +%s) - t0)) s, $n rejoin requests (state ${ws:-?}): watching"
+        jlog "relink: not back after $(($(date +%s) - t0)) s, $n rejoin requests (state ${ws:-?}, ap ${seen:-not in scan results})"
+        relink_slow "$t0"
+        fin=$RS_FIN
+    fi
+    [ -n "$fin" ] && llog "$fin"
+    case "$fin" in rejoined*|"") ;; *) jlog "relink: $fin" ;; esac   # a rejoin is journaled by pocket-net-event
+    [ "$(cat "$RELINK_PID" 2>/dev/null)" = "$$" ] && rm -f "$RELINK_PID"
+    return 0
+}
+
+relink_slow() {   # t0; sets RS_FIN
+    RS_FIN=""; step=60; next=$(( $(date +%s) + step )); empty=0
+    while :; do
+        sleep 5
+        [ "$(cat "$RELINK_PID" 2>/dev/null)" = "$$" ] || { RS_FIN=""; return 0; }   # rejoined (pocket-net-event) or stopped
+        if [ -f "$OFF_FLAG" ]; then RS_FIN="stopped: wi-fi off"; return 0
+        elif [ -f "$SUSPENDED" ]; then RS_FIN="stopped: suspended"; return 0
+        elif pid_alive "$CONN_PID"; then RS_FIN="stopped: user join"; return 0
+        fi
+        ws=""; daemon_up && ws=$(wcli status | sed -n 's/^wpa_state=//p')
+        [ "$ws" = COMPLETED ] && { RS_FIN="rejoined after $(($(date +%s) - $1)) s"; return 0; }
+        now=$(date +%s)
+        [ "$now" -ge "$next" ] || continue
+        if ! have_iface || [ "$ws" = INTERFACE_DISABLED ]; then
+            driver_reload "interface ${ws:-gone}" || { RS_FIN="stopped: driver reload failed"; return 0; }
+        elif [ -z "$ws" ]; then
+            jlog "relink: supplicant gone, starting it again"
+            lock; stop_daemons; echo $$ > "$RELINK_PID"; start_daemons; unlock
+        else
+            live_enabled || { RS_FIN="stopped: no saved network enabled"; return 0; }
+            nb=$(wcli scan_results | awk 'NR > 1 && NF' | wc -l)
+            if [ "$nb" -eq 0 ]; then empty=$((empty + 1)); else empty=0; fi
+            llog "at $((now - $1)) s: $ws, $nb networks in the scan table"
+            [ "$empty" -ge 2 ] && { driver_reload "no network heard for $((empty * step / 2)) s"; empty=0; }
+        fi
+        [ "$step" -lt 900 ] && step=$((step * 2)); [ "$step" -gt 900 ] && step=900
+        next=$((now + step))
+    done
+}
+
+# Last resort (relink_slow only): unload and load the XR829 driver, start the
+# daemons again. Saved networks, the MAC and the power save wish are kept.
+driver_reload() {   # why
+    [ "$(age_of "$RELOAD_AT")" -ge 1800 ] || { llog "driver reload skipped ($1): one ran < 30 min ago"; return 0; }
+    up_s > "$RELOAD_AT"
+    jlog "relink: driver reload ($1)"
+    lock; stop_daemons; echo $$ > "$RELINK_PID"
+    ip link set "$IFACE" down 2>/dev/null
+    for m in xradio_wlan xradio_core xradio_mac; do
+        grep -q "^$m " /proc/modules 2>/dev/null && rmmod "$m" 2>/dev/null
+    done
+    sleep 1
+    modprobe xradio_wlan 2>/dev/null || /etc/init.d/S25pocket-wifi start >/dev/null 2>&1
+    i=0; while ! have_iface && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    if ! have_iface; then unlock; jlog "relink: driver reload: no $IFACE"; return 1; fi
+    start_daemons; unlock
+    return 0
+}
+
+# One-shot layered check (docs/wifi-diagnostics.md): after every DHCP bound /
+# renew (udhcpc hook) and when wifi-status finds the last result older than
+# 60 s while the UI is asking; never on a timer. Writes INET_FILE:
+#   ok | no_dns (gateway + internet, names fail) | no_internet (gateway only)
+#   | no_gateway (associated with an address, yet the router does not answer).
+# Gateway by ARP (every router answers it; ICMP may be filtered), ping as a
+# fallback. Internet: ICMP to two public resolvers, or a name resolved through
+# the router (its forwarder had to reach out). An external failure changes
+# nothing. Only a dead data path does: no_gateway three times over ~40 s while
+# associated -> one reassociate (>= 10 min apart), journaled.
+inet_once() {
+    ip=$(wifi_ip); gw=$(ip route show default dev "$IFACE" 2>/dev/null | awk '{ print $3; exit }')
+    [ -n "$ip" ] || { echo none; return; }
+    [ -n "$gw" ] || { echo no_gateway; return; }
+    arping -q -f -c 2 -w 3 -I "$IFACE" "$gw" >/dev/null 2>&1 || ping -c 1 -W 2 "$gw" >/dev/null 2>&1 || { echo no_gateway; return; }
+    dns=0; timeout 5 nslookup pool.ntp.org >/dev/null 2>&1 && dns=1
+    icmp=0; { ping -c 1 -W 3 1.1.1.1 || ping -c 1 -W 3 8.8.8.8; } >/dev/null 2>&1 && icmp=1
+    if [ "$dns" = 1 ]; then echo ok; elif [ "$icmp" = 1 ]; then echo no_dns; else echo no_internet; fi
+}
+wifi_inet_check() {
+    pid_alive "$INET_PID" && return 0
+    echo $$ > "$INET_PID"
+    r=$(inet_once); tries=1
+    while [ "$r" = no_gateway ] && [ "$tries" -lt 3 ]; do sleep $((tries * 10)); r=$(inet_once); tries=$((tries + 1)); done
+    [ "$r" = none ] && { rm -f "$INET_FILE" "$INET_PID"; return 0; }
+    prev=$(cut -d'|' -f1 "$INET_FILE" 2>/dev/null)
+    echo "$r|$(up_s)" > "$INET_FILE"
+    [ "$r" != "${prev:-ok}" ] && jlog "inet-check: $r (was ${prev:-?})"   # changes only (and a first bad result)
+    if [ "$r" = no_gateway ] && [ "$(wcli status | sed -n 's/^wpa_state=//p')" = COMPLETED ] && [ "$(age_of "$NUDGE_AT")" -ge 600 ]; then
+        up_s > "$NUDGE_AT"
+        jlog "inet-check: associated but the router does not answer for ~40 s: reassociate"
+        wcli reassociate >/dev/null
+    fi
+    rm -f "$INET_PID"
+}
+
+wifi_toggle() {
+    if [ "${1:-on}" = "on" ]; then
+        rm -f "$OFF_FLAG" "$FAIL_FILE"
+        have_iface || /etc/init.d/S25pocket-wifi start >/dev/null 2>&1
+        have_iface || { echo "result=no_hardware"; exit 1; }
+        radio_up
+        wifi_autoconnect
+    else
+        mkdir -p "$WIFI_DIR" && : > "$OFF_FLAG"
+        lock; stop_daemons; unlock
+        rm -f "$FAIL_FILE" "$DOWN_FILE" "$INET_FILE"
+        ip link set "$IFACE" down 2>/dev/null
+    fi
+    echo "result=ok"
+}
+
+wifi_status() {
+    migrate
+    enabled=0; state=off; ssid=""; signal=""; ip=""; saved=0; autojoin=0; reason=""; hw=1; h=""; since=""; inet=""
+    if ! have_iface; then
+        hw=0
+    elif [ ! -f "$OFF_FLAG" ]; then
+        enabled=1; state=idle
+        if pid_alive "$CONN_PID"; then
+            state=connecting; h=$(cat "$CONN_SSID" 2>/dev/null)
+        elif daemon_up; then
+            st=$(wcli status)
+            ws=$(printf '%s\n' "$st" | sed -n 's/^wpa_state=//p')
+            id=$(printf '%s\n' "$st" | sed -n 's/^id=//p')
+            [ -n "$id" ] && h=$(live_hex "$id")
+            case "$ws" in
+                COMPLETED)
+                    ip=$(wifi_ip)
+                    if [ -n "$ip" ]; then
+                        state=connected
+                        signal=$(wcli signal_poll | sed -n 's/^RSSI=//p')
+                        [ -n "$signal" ] || signal=$(iw dev "$IFACE" link 2>/dev/null | awk '/signal:/ { print int($2); exit }')
+                    else
+                        state=connecting
+                    fi ;;
+                AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE) state=connecting ;;
+                *)
+                    h=""
+                    if [ -s "$FAIL_FILE" ]; then
+                        h=$(cat "$FAIL_FILE")
+                    else
+                        # A secured saved network the supplicant gave up on: almost always a changed password.
+                        tid=$(wcli list_networks | awk -F'\t' 'NR > 1 && $4 ~ /TEMP-DISABLED/ { print $1; exit }')
+                        [ -n "$tid" ] && h=$(live_hex "$tid")
+                        [ -n "$h" ] && [ "$(nets_get "$h" | cut -d'|' -f4)" = "NONE" ] && h=""
+                    fi
+                    [ -n "$h" ] && { state=failed; reason=wrong_password; } ;;
+            esac
+        else
+            [ -n "$(wifi_ip)" ] && iw dev "$IFACE" link 2>/dev/null | grep -q SSID && state=connected
+        fi
+        # An unasked drop in the last 2 min (pocket-net-event) that is not back yet:
+        # "reconnecting". Later it reads "not connected"; the supplicant still
+        # rejoins on its own when the network is back.
+        if [ "$state" = idle ] || [ "$state" = connecting ]; then
+            if [ -f "$DOWN_FILE" ] && [ "$(age_of "$DOWN_FILE")" -lt 120 ] && ! pid_alive "$CONN_PID"; then
+                state=reconnecting
+                [ -n "$h" ] || h=$(cat "$RUN_DIR/wifi-cur-hex" 2>/dev/null)   # the network it was on (pocket-net-event)
+            fi
+        fi
+        if [ "$state" = connected ]; then
+            [ -f "$SINCE_FILE" ] && since=$(age_of "$SINCE_FILE")
+            inet=$(cut -d'|' -f1 "$INET_FILE" 2>/dev/null)
+            # Stale or missing (asked only while the UI reads status): look again,
+            # detached so this answer does not wait for it.
+            if [ "$(age_of "$INET_FILE" 2)" -ge 60 ] && ! pid_alive "$INET_PID"; then
+                "$0" wifi-inet-check </dev/null >/dev/null 2>&1 &   # nothing of it on our stdout (the UI pipe)
+            fi
+        fi
+        if [ -n "$h" ]; then
+            ssid=$(unhex "$h")
+            e=$(nets_get "$h")
+            [ -n "$e" ] && { saved=1; autojoin=$(printf '%s' "$e" | cut -d'|' -f2); }
+        fi
+    fi
+    # since = seconds connected; inet = ok | no_dns | no_internet | no_gateway | "" (not checked yet);
+    # drop = "<epoch>|<802.11 reason>|<words>" of the last unasked drop this boot. ssid stays last.
+    printf 'hw=%d\nenabled=%d\nstate=%s\nsignal=%s\nip=%s\nsaved=%d\nautojoin=%s\nreason=%s\nsince=%s\ninet=%s\ndrop=%s\nssid=%s\n' \
+        "$hw" "$enabled" "$state" "$signal" "$ip" "$saved" "$autojoin" "$reason" "$since" "$inet" "$(cat "$DROP_FILE" 2>/dev/null)" "$ssid"
+}
+
+# Raw scan lines "dBm|sec|ssid" (escaped names as iw / wpa_cli print them).
+scan_raw() {   # [fresh]
+    if daemon_up; then
+        # Scanning while associated makes the XR829 miss beacons and drop the
+        # link: when joined, reuse the supplicant's results unless asked.
+        if [ "${1:-}" = fresh ] || [ "$(wcli status | sed -n 's/^wpa_state=//p')" != COMPLETED ]; then
+            wcli scan >/dev/null
+            sleep 3
+        fi
+        wcli scan_results | awk -F'\t' 'NR > 1 && $5 != "" {
+            f = $4
+            sec = (f ~ /PSK/) ? "PSK" : (f ~ /EAP/) ? "EAP" : (f ~ /SAE/) ? "SAE" : (f ~ /WEP/) ? "WEP" : "OPEN"
+            printf "%d|%s|%s\n", $3, sec, $5 }'
+    else
+        ip link set "$IFACE" up 2>/dev/null
+        out=$(iw dev "$IFACE" scan 2>/dev/null) || { sleep 1; out=$(iw dev "$IFACE" scan 2>/dev/null); }
+        printf '%s\n' "$out" | parse_iw_scan
+    fi
+}
+
+parse_iw_scan() {
+    awk '
+    function flush() {
+        if (have && ssid != "") {
+            s = psk ? "PSK" : eap ? "EAP" : sae ? "SAE" : rsn ? "PSK" : priv ? "WEP" : "OPEN"
+            printf "%d|%s|%s\n", sig, s, ssid
+        }
+        have = 0; ssid = ""; psk = eap = sae = rsn = priv = 0; sig = -100
+    }
+    /^BSS /                         { flush(); have = 1; next }
+    /^[[:space:]]*signal:/          { sig = int($2); next }
+    /^[[:space:]]*capability:/      { if ($0 ~ /Privacy/) priv = 1; next }
+    /^[[:space:]]*SSID:/            { s = $0; sub(/^[[:space:]]*SSID: ?/, "", s); ssid = s; next }
+    /^[[:space:]]*(RSN|WPA):/       { rsn = 1; next }
+    /Authentication suites:/        { if ($0 ~ /PSK/) psk = 1; if ($0 ~ /802\.1X/) eap = 1; if ($0 ~ /SAE/) sae = 1; next }
+    END { flush() }'
+}
+
+wifi_scan() {   # [fresh]
+    have_iface || return 0
+    scan_raw "${1:-}" | grep -v '|\\x00' | sort -t'|' -k1,1nr | awk '{
+        s = $0; sub(/^[^|]*\|[^|]*\|/, "", s)
+        if (s == "" || seen[s]++) next
+        split($0, f, "|"); printf "%s|%d|%s\n", s, f[1], f[2] }' | head -n 24
+}
+
+wifi_saved() {
+    migrate
+    nets | sort -t'|' -k1,1nr | while IFS='|' read -r seq aj hid key hex; do
+        [ "$key" = "NONE" ] && sec=OPEN || sec=PSK
+        printf '%s|%s|%s|%s\n' "$aj" "$hid" "$sec" "$(unhex "$hex")"
+    done
+}
+
+conn_end() {   # result [exit]
+    rm -f "$CONN_PID" "$CONN_SSID" "$CANCEL_FILE"
+    wlog "result=$1"
+    echo "result=$1"
+    exit "${2:-1}"
+}
+
+conn_abort() {   # undo the new live network, re-enable the saved ones
+    [ -n "${nid:-}" ] && wcli remove_network "$nid" >/dev/null
+    live_sync_enabled
+    wcli reassociate >/dev/null   # back to the best saved network in range
+    conn_end "$1"
+}
+
+# wifi-connect <ssid> [hidden]; the password (or nothing) arrives on stdin.
+wifi_connect() {
+    ssid="${1:-}"; hidden=0; [ "${2:-}" = "hidden" ] && hidden=1
+    [ -n "$ssid" ] || { echo "result=unreachable"; exit 1; }
+    pass=""
+    [ -t 0 ] || IFS= read -r pass || true
+    migrate
+    : > "$WIFI_LOG" 2>/dev/null || WIFI_LOG=/tmp/pocketos-wifi.log
+    wlog "connect: name length ${#ssid}, password length ${#pass}, hidden $hidden"
+    hex=$(hex_of "$ssid")
+    echo $$ > "$CONN_PID"; echo "$hex" > "$CONN_SSID"; rm -f "$CANCEL_FILE" "$FAIL_FILE"
+    nid=""
+
+    have_iface || /etc/init.d/S25pocket-wifi start >/dev/null 2>&1
+    have_iface || { wlog "no $IFACE: $(tail -n 3 /var/log/pocketos-wifi.log 2>/dev/null | tr '\n' ' ')"; conn_end no_hardware; }
+    rm -f "$OFF_FLAG"
+
+    old=$(nets_get "$hex")
+    if [ -n "$pass" ]; then
+        if [ "${#pass}" -eq 64 ] && is_hex "$pass"; then key=$pass
+        elif [ "${#pass}" -lt 8 ] || [ "${#pass}" -gt 63 ]; then conn_end wrong_password
+        else
+            key=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" 2>/dev/null \
+                  | sed -n 's/^[[:space:]]*psk=\([0-9a-fA-F]\{64\}\)$/\1/p')
+            [ -n "$key" ] || { wlog "wpa_passphrase failed"; conn_end wrong_password; }
+        fi
+    elif [ -n "$old" ]; then
+        key=$(printf '%s' "$old" | cut -d'|' -f4)
+        [ "$(printf '%s' "$old" | cut -d'|' -f3)" = "1" ] && hidden=1
+    else
+        key=NONE
+    fi
+    pass=""
+
+    lock
+    daemons_healthy || { stop_daemons; start_daemons; } || { unlock; conn_end unreachable; }
+    unlock
+    nid=$(wcli add_network | tail -n 1)
+    case "$nid" in ''|*[!0-9]*) nid=""; conn_abort unreachable ;; esac
+    wcli set_network "$nid" ssid "$hex" >/dev/null
+    wcli set_network "$nid" id_str "\"$hex\"" >/dev/null
+    wcli set_network "$nid" scan_ssid "$hidden" >/dev/null
+    if [ "$key" = "NONE" ]; then
+        wcli set_network "$nid" key_mgmt NONE >/dev/null
+    else
+        wcli set_network "$nid" key_mgmt WPA-PSK WPA-PSK-SHA256 >/dev/null
+        wcli set_network "$nid" psk "$key" >/dev/null
+    fi
+    wcli set_network "$nid" priority 1000 >/dev/null
+    wcli select_network "$nid" >/dev/null   # disables the others while joining
+
+    # Up to 20 s for the WPA handshake.
+    i=0; seen_hs=0; ws=""
+    while [ "$i" -lt 40 ]; do
+        [ -f "$CANCEL_FILE" ] && conn_abort cancelled
+        st=$(wcli status)
+        ws=$(printf '%s\n' "$st" | sed -n 's/^wpa_state=//p')
+        sid=$(printf '%s\n' "$st" | sed -n 's/^id=//p')
+        case "$ws" in
+            COMPLETED) [ "$sid" = "$nid" ] && break ;;
+            4WAY_HANDSHAKE|GROUP_HANDSHAKE) seen_hs=1 ;;
+        esac
+        if [ "$seen_hs" -eq 1 ] && wcli list_networks | awk -F'\t' -v n="$nid" '$1 == n && $4 ~ /TEMP-DISABLED/ { f = 1 } END { exit !f }'; then
+            break
+        fi
+        sleep 0.5; i=$((i + 1))
+    done
+    wlog "wpa_state=$ws handshake_seen=$seen_hs"
+    if [ "$ws" != "COMPLETED" ]; then
+        if [ "$seen_hs" -eq 1 ] && [ "$key" != "NONE" ]; then conn_abort wrong_password; fi
+        conn_abort unreachable
+    fi
+
+    # Up to 30 s for an address (udhcpc renews on USR1; pocket-net-event does the same).
+    [ -f "$DHCP_PID" ] && kill -USR1 "$(cat "$DHCP_PID")" 2>/dev/null
+    i=0
+    while [ -z "$(wifi_ip)" ] && [ "$i" -lt 60 ]; do
+        [ -f "$CANCEL_FILE" ] && conn_abort cancelled
+        sleep 0.5; i=$((i + 1))
+    done
+    if [ -z "$(wifi_ip)" ]; then
+        wlog "mac $(cat "$SYS/net/$IFACE/address" 2>/dev/null), udhcpc pid $(pidof udhcpc | tr -d '\n'), link: $(iw dev "$IFACE" link 2>/dev/null | sed -n 's/^[[:space:]]*\(freq\|signal\|tx bitrate\):/\1:/p' | tr '\n' ' ')"
+        grep 'udhcpc' /var/log/messages 2>/dev/null | tail -n 8 | sed 's/^/  /' >> "$WIFI_LOG" 2>/dev/null
+        conn_abort no_address
+    fi
+
+    # Saved: auto-join on, most recent. Drop the old live copy, rank it first.
+    nets_upsert "$hex" "$key" "$hidden" 1
+    for id in $(live_ids_for "$hex"); do [ "$id" != "$nid" ] && wcli remove_network "$id" >/dev/null; done
+    wcli set_network "$nid" priority "$(nets | wc -l)" >/dev/null
+    live_sync_enabled
+    ps_apply
+    /usr/libexec/pocketos/pocket-time sync --if-auto </dev/null >/dev/null 2>&1 &   # docs/date-time.md
+    conn_end ok 0
+}
+
+wifi_cancel() {
+    pid_alive "$CONN_PID" && : > "$CANCEL_FILE"
+    echo "result=ok"
+}
+
+wifi_forget() {
+    hex=$(hex_of "${1:-}")
+    [ -n "$hex" ] || exit 1
+    nets_remove "$hex"
+    [ "$(cat "$FAIL_FILE" 2>/dev/null)" = "$hex" ] && rm -f "$FAIL_FILE"
+    if daemon_up; then
+        for id in $(live_ids_for "$hex"); do wcli remove_network "$id" >/dev/null; done
+        wcli scan >/dev/null   # join the next saved network in range sooner
+    fi
+    echo "result=ok"
+}
+
+wifi_autojoin() {
+    hex=$(hex_of "${1:-}")
+    [ -n "$(nets_get "$hex")" ] || { echo "result=not_saved"; exit 1; }
+    [ "${2:-on}" = "on" ] && a=1 || a=0
+    nets_set_autojoin "$hex" "$a"
+    daemon_up && live_sync_enabled
+    echo "result=ok"
+}
+
+# ---- SSH (dropbear) ---------------------------------------------------------------
+# Off by default; the flag on the ROMS partition keeps the choice across reboots.
+SSH_FLAG="${CFG_DIR}/ssh-enabled"
+
+ssh_status() {
+    on=0; [ -f "$SSH_FLAG" ] && on=1
+    run=0; pidof dropbear >/dev/null 2>&1 && run=1
+    printf 'enabled=%d\nrunning=%d\nip=%s\n' "$on" "$run" "$(wifi_ip)"
+}
+
+ssh_toggle() {
+    if [ "${1:-on}" = "on" ]; then
+        touch "$SSH_FLAG" || { echo "result=error"; exit 1; }
+        /etc/init.d/S50dropbear start >/dev/null 2>&1
+        pidof dropbear >/dev/null 2>&1 || { echo "result=error"; exit 1; }
+        printf 'result=ok\nip=%s\n' "$(wifi_ip)"
+    else
+        rm -f "$SSH_FLAG"
+        /etc/init.d/S50dropbear stop >/dev/null 2>&1
+        echo "result=ok"
+    fi
+}
+
+# ---- Bluetooth ----------------------------------------------------------------------
+
+have_btctl() { command -v bluetoothctl >/dev/null 2>&1; }
+# bluetoothctl waits forever for a missing bluetoothd: every query checks this first.
+bt_daemon() { pidof bluetoothd >/dev/null 2>&1; }
+
+bt_status() {
+    enabled=0; connected=0; dev=""
+    if have_btctl && bt_daemon; then
+        bluetoothctl show 2>/dev/null | grep -q "Powered: yes" && enabled=1
+        dev=$(bluetoothctl devices Connected 2>/dev/null | head -n1 | cut -d' ' -f3-)
+        [ -n "$dev" ] && connected=1
+    fi
+    printf 'enabled=%d\nconnected=%d\ndevice=%s\n' "$enabled" "$connected" "$dev"
+}
+
+# Radio power (D28): Bluetooth off = rfkill "bluetooth" blocked, no rtk_hciattach,
+# no bluetoothd. Paired devices stay in /var/lib/bluetooth. S40bluetoothd only
+# blocks the radio at boot; the daemon starts here, on demand.
+bt_rfkill() {   # 1 = unblock, 0 = block
+    for r in "$SYS"/rfkill/rfkill*; do
+        [ "$(cat "$r/type" 2>/dev/null)" = "bluetooth" ] && echo "$1" > "$r/state" 2>/dev/null
+    done
+    return 0
+}
+
+# XR829 needs an HCI attach (rtk_hciattach) before bluetoothctl sees hci0.
+bt_attach() {
+    bt_rfkill 1
+    [ -x /usr/libexec/pocketos/pocket-bt-attach ] && /usr/libexec/pocketos/pocket-bt-attach start >/dev/null 2>&1
+    bt_daemon || sleep 0.3   # pocket-bt-attach starts bluetoothd in the background
+    if ! bt_daemon && [ -x /usr/libexec/bluetooth/bluetoothd ]; then
+        /usr/libexec/bluetooth/bluetoothd >/dev/null 2>&1 </dev/null
+    fi
+    i=0   # the adapter registers a moment after bluetoothd starts
+    while bt_daemon && ! bluetoothctl --timeout 1 show 2>/dev/null | grep -q Powered && [ "$i" -lt 30 ]; do
+        sleep 0.1; i=$((i + 1))
+    done
+    return 0
+}
+
+bt_radio_off() {
+    bt_daemon && bluetoothctl power off >/dev/null 2>&1
+    killall bluetoothd 2>/dev/null
+    [ -x /usr/libexec/pocketos/pocket-bt-attach ] && /usr/libexec/pocketos/pocket-bt-attach stop >/dev/null 2>&1
+    bt_rfkill 0
+}
+
+# Bluetooth audio (bluealsa + connection watcher) lives exactly as long as the radio
+# is on: docs/bluetooth-audio.md.
+BT_AUDIO=/usr/libexec/pocketos/pocket-bt-audio
+bt_audio() { [ -x "$BT_AUDIO" ] && "$BT_AUDIO" "$1" </dev/null >/dev/null 2>&1; return 0; }
+
+bt_toggle() {
+    want="${1:-on}"
+    have_btctl || { echo "result=no_hardware"; exit 1; }
+    if [ "$want" = "off" ]; then
+        bt_audio stop
+        bt_radio_off
+        echo "result=ok"; return 0
+    fi
+    bt_attach
+    bt_daemon && bluetoothctl power on >/dev/null 2>&1 || { echo "result=error"; exit 1; }
+    bt_audio start
+    echo "result=ok"
+}
+
+# "mac name" lines of paired devices (BlueZ >= 5.65 "devices Paired", else paired-devices).
+bt_paired_raw() {
+    out=$(bluetoothctl devices Paired 2>/dev/null | grep '^Device ')
+    [ -n "$out" ] || out=$(bluetoothctl paired-devices 2>/dev/null | grep '^Device ')
+    printf '%s\n' "$out" | awk 'NF >= 2 { mac = $2; $1 = ""; $2 = ""; sub(/^ +/, ""); print mac " " $0 }'
+}
+
+bt_paired() {
+    have_btctl && bt_daemon || return 0
+    bt_paired_raw | while read -r mac name; do
+        [ -n "$mac" ] || continue
+        info=$(bluetoothctl info "$mac" 2>/dev/null)
+        c=0; printf '%s\n' "$info" | grep -q "Connected: yes" && c=1
+        # BlueZ device class icon (audio-headphones, input-gaming, ...) rides after the
+        # connected flag: "1:audio-headphones" still reads as 1 for an older parser.
+        ic=$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*Icon: *//p' | head -n 1)
+        printf '%s|%d%s|%s\n' "$mac" "$c" "${ic:+:$ic}" "${name:-$mac}"
+    done | sort -t'|' -k2,2nr
+}
+
+bt_scan() {
+    have_btctl || exit 0
+    bt_attach
+    bt_daemon || exit 0
+    bluetoothctl power on >/dev/null 2>&1 || true
+    bt_audio start
+    bluetoothctl --timeout 5 scan on >/dev/null 2>&1 || true
+    paired=$(bt_paired_raw | awk '{ print $1 }')
+    bluetoothctl devices 2>/dev/null | awk -v p="$paired" '
+        BEGIN { n = split(p, a, "\n"); for (i = 1; i <= n; i++) skip[a[i]] = 1 }
+        $1 == "Device" { mac = $2; if (mac == "" || skip[mac]) next; $1 = ""; $2 = ""; sub(/^ +/, ""); printf "%s|%s\n", mac, $0 }' | head -n 16
+}
+
+bt_pair() {
+    mac="${1:-}"
+    [ -n "$mac" ] || { echo "result=error"; exit 1; }
+    have_btctl || { echo "result=no_hardware"; exit 1; }
+    bt_daemon || { echo "result=error"; exit 1; }
+    bluetoothctl pair "$mac" >/dev/null 2>&1 || true
+    bluetoothctl trust "$mac" >/dev/null 2>&1 || true
+    bluetoothctl connect "$mac" >/dev/null 2>&1 && echo "result=ok" || { echo "result=error"; exit 1; }
+}
+
+bt_simple() {   # connect / disconnect / remove <mac>
+    [ -n "${2:-}" ] || { echo "result=error"; exit 1; }
+    have_btctl || { echo "result=no_hardware"; exit 1; }
+    bt_daemon || { echo "result=error"; exit 1; }
+    bluetoothctl "$1" "$2" >/dev/null 2>&1 && echo "result=ok" || { echo "result=error"; exit 1; }
+}
+
+case "${1:-wifi-status}" in
+    wifi-status)      wifi_status ;;
+    wifi-scan)        wifi_scan "${2:-}" ;;
+    wifi-saved)       wifi_saved ;;
+    wifi-connect)     wifi_connect "${2:-}" "${3:-}" ;;
+    wifi-cancel)      wifi_cancel ;;
+    wifi-forget)      wifi_forget "${2:-}" ;;
+    wifi-autojoin)    wifi_autojoin "${2:-}" "${3:-on}" ;;
+    wifi-autoconnect) wifi_autoconnect ;;
+    wifi-toggle)      wifi_toggle "${2:-on}" ;;
+    wifi-bump)        is_hex "${2:-}" && nets_bump "$2" ;;          # pocket-net-event, on CONNECTED
+    wifi-stop)        lock; stop_daemons; unlock ;;                 # S27pocket-netup stop
+    wifi-suspend)     wifi_suspend ;;                               # sys_hw_sleep, before suspend
+    wifi-resume)      wifi_resume ;;                                # sys_hw_sleep, after resume (background)
+    wifi-powersave)   wifi_powersave "${2:-}" ;;                    # core/net_power.c, on screen / companion edges
+    wifi-ps-apply)    have_iface && ps_apply; : ;;                  # pocket-net-event, on CONNECTED
+    wifi-relink)      wifi_relink ;;                                # pocket-net-event, on DISCONNECTED (background)
+    wifi-inet-check)  wifi_inet_check ;;                            # udhcpc hook (bound/renew), wifi-status when stale
+    bt-status)        bt_status ;;
+    bt-toggle)        bt_toggle "${2:-on}" ;;
+    bt-scan)          bt_scan ;;
+    bt-paired)        bt_paired ;;
+    bt-pair)          bt_pair "${2:-}" ;;
+    bt-connect)       bt_simple connect "${2:-}" ;;
+    bt-disconnect)    bt_simple disconnect "${2:-}" ;;
+    bt-forget)        bt_simple remove "${2:-}" ;;
+    ssh-status)       ssh_status ;;
+    ssh-toggle)       ssh_toggle "${2:-on}" ;;
+    *) echo "Usage: pocket-net {wifi-status|wifi-scan|wifi-saved|wifi-connect <ssid> [hidden] (password on stdin)|wifi-cancel|wifi-forget <ssid>|wifi-autojoin <ssid> on|off|wifi-autoconnect|wifi-toggle on|off|wifi-powersave on|off|bt-status|bt-toggle|bt-scan|bt-paired|bt-pair|bt-connect|bt-disconnect|bt-forget <mac>|ssh-status|ssh-toggle}" >&2; exit 1 ;;
+esac

@@ -1,0 +1,578 @@
+GLES: keep the driver's finished programs on disk
+
+After loading a state PPSSPP compiled all shaders of the scene at once: five
+seconds of silence on this driver. Now they come from
+PSP/SYSTEM/CACHE/<disc id>.glprograms (checksum, driver version, at most 24 MB,
+written by a thread of its own); shaders are compiled for new ones only.
+
+--- a/Common/CMakeLists.txt
++++ b/Common/CMakeLists.txt
+@@ -23,6 +23,8 @@ if(NOT NO_OPENGL)
+ 		GPU/OpenGL/GLMemory.h
+ 		GPU/OpenGL/GLRenderManager.cpp
+ 		GPU/OpenGL/GLRenderManager.h
++		GPU/OpenGL/GLProgramCache.cpp
++		GPU/OpenGL/GLProgramCache.h
+ 		GPU/OpenGL/GLQueueRunner.cpp
+ 		GPU/OpenGL/GLQueueRunner.h
+ 		GPU/OpenGL/GLProfiler.cpp
+--- /dev/null
++++ b/Common/GPU/OpenGL/GLProgramCache.cpp
+@@ -0,0 +1,240 @@
++#include <algorithm>
++#include <chrono>
++#include <cstring>
++#include <string>
++
++#include "Common/File/FileUtil.h"
++#include "Common/GPU/OpenGL/GLFeatures.h"
++#include "Common/GPU/OpenGL/GLProgramCache.h"
++#include "Common/Log.h"
++#include "Common/TimeUtil.h"
++#include "ext/xxhash.h"
++
++#ifndef GL_PROGRAM_BINARY_LENGTH
++#define GL_PROGRAM_BINARY_LENGTH 0x8741
++#endif
++#ifndef GL_PROGRAM_BINARY_RETRIEVABLE_HINT
++#define GL_PROGRAM_BINARY_RETRIEVABLE_HINT 0x8257
++#endif
++#ifndef GL_NUM_PROGRAM_BINARY_FORMATS
++#define GL_NUM_PROGRAM_BINARY_FORMATS 0x87FE
++#endif
++
++static constexpr uint32_t FILE_MAGIC = 0x42504C47;  // GLPB
++static constexpr uint32_t FILE_VERSION = 1;
++// Seconds. Some drivers finish a program only when it is used, or later on a thread of their own, and what they hand
++// out right after linking has to be finished again after loading.
++static constexpr double TAKE_AFTER = 10.0;
++static constexpr size_t MAX_FILE_SIZE = 24 * 1024 * 1024;
++
++struct FileHeader {
++	uint32_t magic;
++	uint32_t version;
++	uint64_t driver;
++};
++
++struct EntryHeader {
++	uint64_t key;
++	uint64_t check;
++	uint32_t format;
++	uint32_t size;
++};
++
++static uint64_t CheckSum(uint64_t key, const uint8_t *data, size_t size) {
++	return XXH3_64bits_withSeed(data, size, key);
++}
++
++GLProgramCache::~GLProgramCache() {
++	Close();
++}
++
++void GLProgramCache::Close() {
++	if (writer_.joinable()) {
++		{
++			std::lock_guard<std::mutex> lock(mutex_);
++			quit_ = true;
++		}
++		cond_.notify_one();
++		writer_.join();
++	}
++	open_ = false;
++	driverChecked_ = usable_ = startOver_ = quit_ = false;
++	data_.clear();
++	pending_.clear();
++	entries_.clear();
++	waiting_.clear();
++	fileDriver_ = 0;
++}
++
++void GLProgramCache::Open(const Path &path) {
++	if (open_ && path == path_)
++		return;
++	Close();
++	path_ = path;
++	FILE *f = File::OpenCFile(path, "rb");
++	if (f) {
++		uint64_t size = File::GetFileSize(f);
++		if (size >= sizeof(FileHeader) && size <= MAX_FILE_SIZE) {
++			data_.resize((size_t)size);
++			if (fread(data_.data(), 1, data_.size(), f) != data_.size())
++				data_.clear();
++		}
++		fclose(f);
++	}
++	size_t pos = sizeof(FileHeader);
++	FileHeader header{};
++	if (data_.size() >= sizeof(header))
++		memcpy(&header, data_.data(), sizeof(header));
++	if (header.magic == FILE_MAGIC && header.version == FILE_VERSION) {
++		fileDriver_ = header.driver;
++		EntryHeader entry;
++		while (pos + sizeof(entry) <= data_.size()) {
++			memcpy(&entry, &data_[pos], sizeof(entry));
++			pos += sizeof(entry);
++			if (entry.size > data_.size() - pos || entry.check != CheckSum(entry.key, &data_[pos], entry.size)) {
++				// Cut off while writing, most likely. What follows can't be found, so start over.
++				fileDriver_ = 0;
++				break;
++			}
++			entries_[entry.key] = { pos, entry.size, entry.format };
++			pos += entry.size;
++		}
++		if (pos != data_.size())
++			fileDriver_ = 0;
++	}
++	INFO_LOG(Log::G3D, "%d programs in the program cache", (int)entries_.size());
++	open_ = true;
++}
++
++bool GLProgramCache::CheckDriver() {
++	if (driverChecked_)
++		return usable_;
++	driverChecked_ = true;
++#if defined(USING_GLES2)
++	GLint formats = 0;
++	if (gl_extensions.GLES3 && glProgramBinary && glGetProgramBinary)
++		glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
++	usable_ = formats > 0;
++#endif
++	std::string name;
++	for (GLenum e : { GL_VENDOR, GL_RENDERER, GL_VERSION, GL_SHADING_LANGUAGE_VERSION }) {
++		const char *str = (const char *)glGetString(e);
++		name += str ? str : "?";
++		name += '\n';
++	}
++	uint64_t driver = XXH3_64bits(name.data(), name.size());
++	if (driver != fileDriver_) {
++		entries_.clear();
++		data_.clear();
++		fileDriver_ = driver;
++		startOver_ = true;
++	}
++	return usable_;
++}
++
++bool GLProgramCache::Load(uint64_t key, GLuint program) {
++	if (!open_ || !CheckDriver())
++		return false;
++#if defined(USING_GLES2)
++	auto iter = entries_.find(key);
++	if (iter == entries_.end())
++		return false;
++	const Entry entry = iter->second;
++	glProgramBinary(program, entry.format, &data_[entry.offset], entry.size);
++	GLint status = GL_FALSE;
++	glGetProgramiv(program, GL_LINK_STATUS, &status);
++	if (status == GL_TRUE)
++		return true;
++	// The driver doesn't want it anymore. The next Store() for the key wins.
++	while (glGetError() != GL_NO_ERROR) {}
++	entries_.erase(iter);
++#endif
++	return false;
++}
++
++void GLProgramCache::PrepareLink(GLuint program) {
++#if defined(USING_GLES2)
++	if (gl_extensions.GLES3 && glProgramParameteri)
++		glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
++#endif
++}
++
++void GLProgramCache::Store(uint64_t key, GLuint program) {
++	if (!open_ || !CheckDriver())
++		return;
++	// The name may have belonged to a deleted one.
++	waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [=](const Waiting &w) { return w.program == program; }), waiting_.end());
++	waiting_.push_back({ key, program, time_now_d() });
++}
++
++void GLProgramCache::Tick() {
++	if (waiting_.empty() || time_now_d() < waiting_.front().time + TAKE_AFTER)
++		return;
++	Take(waiting_.front());
++	waiting_.erase(waiting_.begin());
++}
++
++void GLProgramCache::Finish() {
++	for (const Waiting &w : waiting_)
++		Take(w);
++	waiting_.clear();
++}
++
++void GLProgramCache::Take(const Waiting &w) {
++#if defined(USING_GLES2)
++	if (!glIsProgram(w.program))
++		return;
++	GLint size = 0;
++	glGetProgramiv(w.program, GL_PROGRAM_BINARY_LENGTH, &size);
++	if (size <= 0 || data_.size() + size > MAX_FILE_SIZE)
++		return;
++	std::vector<uint8_t> binary(size);
++	GLsizei length = 0;
++	GLenum format = 0;
++	glGetProgramBinary(w.program, size, &length, &format, binary.data());
++	if (glGetError() != GL_NO_ERROR || length <= 0 || length > size)
++		return;
++	Append(w.key, format, binary.data(), (uint32_t)length);
++#endif
++}
++
++void GLProgramCache::Append(uint64_t key, uint32_t format, const uint8_t *data, uint32_t size) {
++	// Also kept here: the same program is created again after a reset or when the shaders are cleared.
++	entries_[key] = { data_.size(), size, format };
++	data_.insert(data_.end(), data, data + size);
++
++	const EntryHeader entry{ key, CheckSum(key, data, size), format, size };
++	{
++		std::lock_guard<std::mutex> lock(mutex_);
++		pending_.insert(pending_.end(), (const uint8_t *)&entry, (const uint8_t *)(&entry + 1));
++		pending_.insert(pending_.end(), data, data + size);
++	}
++	if (!writer_.joinable())
++		writer_ = std::thread([this] { WriteLoop(); });
++	cond_.notify_one();
++}
++
++void GLProgramCache::WriteLoop() {
++	std::unique_lock<std::mutex> lock(mutex_);
++	while (true) {
++		cond_.wait(lock, [this] { return quit_ || !pending_.empty(); });
++		if (pending_.empty())
++			return;
++		// They come in groups. One write for a group is enough, and it shouldn't be in the way of the next.
++		cond_.wait_for(lock, std::chrono::seconds(3), [this] { return quit_; });
++		std::vector<uint8_t> data;
++		data.swap(pending_);
++		bool startOver = startOver_;
++		startOver_ = false;
++		lock.unlock();
++		FILE *f = File::OpenCFile(path_, startOver ? "wb" : "ab");
++		if (f) {
++			const FileHeader header{ FILE_MAGIC, FILE_VERSION, fileDriver_ };
++			if (startOver)
++				fwrite(&header, sizeof(header), 1, f);
++			fwrite(data.data(), data.size(), 1, f);
++			fclose(f);
++		}
++		lock.lock();
++	}
++}
+--- /dev/null
++++ b/Common/GPU/OpenGL/GLProgramCache.h
+@@ -0,0 +1,66 @@
++#pragma once
++
++#include <atomic>
++#include <condition_variable>
++#include <cstdint>
++#include <mutex>
++#include <thread>
++#include <unordered_map>
++#include <vector>
++
++#include "Common/File/Path.h"
++#include "Common/GPU/OpenGL/GLCommon.h"
++
++// The driver's finished programs, kept on disk per game.
++//
++// Some drivers need 20 to 50 ms to compile and link one program (PowerVR GE8300), so a new scene with a hundred
++// of them stopped the game for seconds. The list of shader IDs in the shader cache doesn't help with that, it only
++// moves the time. glProgramBinary takes a fraction of a millisecond.
++//
++// The file only ever grows at its end: a header with a hash of the driver's name and version, then entries with
++// the hash of the program's sources and one of the data. Damaged or foreign files are started over. All but Open()
++// is called on the render thread; a thread of its own writes.
++class GLProgramCache {
++public:
++	~GLProgramCache();
++
++	void Open(const Path &path);
++	bool IsOpen() const { return open_; }
++
++	// True if the program is linked now. If not, it can be used as if nothing had been tried.
++	bool Load(uint64_t key, GLuint program);
++	// To be called before linking a program that will be passed to Store().
++	static void PrepareLink(GLuint program);
++	void Store(uint64_t key, GLuint program);
++	// Once per frame.
++	void Tick();
++	// The context goes away soon.
++	void Finish();
++
++private:
++	struct Waiting { uint64_t key; GLuint program; double time; };
++
++	void Take(const Waiting &w);
++	struct Entry { size_t offset; uint32_t size; uint32_t format; };
++
++	void Close();
++	bool CheckDriver();
++	void Append(uint64_t key, uint32_t format, const uint8_t *data, uint32_t size);
++	void WriteLoop();
++
++	Path path_;
++	std::atomic<bool> open_{false};  // Opened by the emulation thread.
++	bool driverChecked_ = false;
++	bool usable_ = false;
++	uint64_t fileDriver_ = 0;
++	std::vector<uint8_t> data_;
++	std::unordered_map<uint64_t, Entry> entries_;
++	std::vector<Waiting> waiting_;
++
++	std::thread writer_;
++	std::mutex mutex_;
++	std::condition_variable cond_;
++	std::vector<uint8_t> pending_;  // What the file still lacks.
++	bool startOver_ = false;
++	bool quit_ = false;
++};
+--- a/Common/GPU/OpenGL/GLQueueRunner.cpp
++++ b/Common/GPU/OpenGL/GLQueueRunner.cpp
+@@ -1,5 +1,6 @@
+ #include "ppsspp_config.h"
+ 
++#include "ext/xxhash.h"
+ #include "Common/GPU/OpenGL/GLCommon.h"
+ #include "Common/GPU/OpenGL/GLDebugLog.h"
+ #include "Common/GPU/OpenGL/GLFeatures.h"
+@@ -122,6 +123,61 @@ static std::string GetInfoLog(GLuint name, Getiv getiv, GetLog getLog) {
+ 	return infoLog;
+ }
+ 
++void GLQueueRunner::CompileShader(GLRShader *shader) {
++	if (shader->shader)
++		return;
++	shader->shader = glCreateShader(shader->stage);
++	const char *code = shader->code.c_str();
++	glShaderSource(shader->shader, 1, &code, nullptr);
++	glCompileShader(shader->shader);
++	GLint success = 0;
++	glGetShaderiv(shader->shader, GL_COMPILE_STATUS, &success);
++	if (!success) {
++		std::string infoLog = GetInfoLog(shader->shader, glGetShaderiv, glGetShaderInfoLog);
++		std::string errorString = StringFromFormat(
++			"Error in shader compilation for: %s\n"
++			"Info log: %s\n"
++			"Shader source:\n%s\n//END\n\n",
++			shader->desc.c_str(),
++			infoLog.c_str(),
++			LineNumberString(code).c_str());
++		std::vector<std::string_view> lines;
++		SplitString(errorString, '\n', lines);
++		for (const auto &line : lines) {
++			ERROR_LOG(Log::G3D, "%.*s", (int)line.size(), line.data());
++		}
++		if (errorCallback_) {
++			std::string desc = StringFromFormat("Shader compilation failed: %s", shader->stage == GL_VERTEX_SHADER ? "vertex" : "fragment");
++			errorCallback_(desc.c_str(), errorString.c_str(), errorCallbackUserData_);
++		}
++		Reporting::ReportMessage("Error in shader compilation: info: %s\n%s\n%s", infoLog.c_str(), shader->desc.c_str(), (const char *)code);
++#ifdef SHADERLOG
++		OutputDebugStringUTF8(infoLog.c_str());
++#endif
++		shader->failed = true;
++		shader->error = infoLog;  // Hm, we never use this.
++	}
++}
++
++static uint64_t ProgramKey(const GLRInitStep &step) {
++	XXH3_state_t *state = XXH3_createState();
++	XXH3_64bits_reset(state);
++	for (int j = 0; j < step.create_program.num_shaders; j++) {
++		const GLRShader *shader = step.create_program.shaders[j];
++		XXH3_64bits_update(state, &shader->stage, sizeof(shader->stage));
++		XXH3_64bits_update(state, shader->code.c_str(), shader->code.size() + 1);
++	}
++	for (const auto &iter : step.create_program.program->semantics_) {
++		XXH3_64bits_update(state, &iter.location, sizeof(iter.location));
++		XXH3_64bits_update(state, iter.attrib, strlen(iter.attrib) + 1);
++	}
++	const uint8_t dualSource = step.create_program.support_dual_source;
++	XXH3_64bits_update(state, &dualSource, sizeof(dualSource));
++	const uint64_t key = XXH3_64bits_digest(state);
++	XXH3_freeState(state);
++	return key;
++}
++
+ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun) {
+ 	if (dryRun) {
+ 		// Steps that will never run (left over at shutdown): only free what they own.
+@@ -211,14 +267,19 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
+ 			GLRProgram *program = step.create_program.program;
+ 			program->program = glCreateProgram();
+ 			_assert_msg_(step.create_program.num_shaders > 0, "Can't create a program with zero shaders");
++			const uint64_t cacheKey = programCache.IsOpen() ? ProgramKey(step) : 0;
++			const bool cached = programCache.Load(cacheKey, program->program);
+ 			bool anyFailed = false;
+-			for (int j = 0; j < step.create_program.num_shaders; j++) {
++			for (int j = 0; j < step.create_program.num_shaders && !cached; j++) {
++				CompileShader(step.create_program.shaders[j]);
+ 				_dbg_assert_msg_(step.create_program.shaders[j]->shader, "Can't create a program with a null shader");
+ 				anyFailed = anyFailed || step.create_program.shaders[j]->failed;
+ 				glAttachShader(program->program, step.create_program.shaders[j]->shader);
+ 			}
+ 
+ 			for (const auto &iter : program->semantics_) {
++				if (cached)
++					break;
+ 				glBindAttribLocation(program->program, iter.location, iter.attrib);
+ 			}
+ 
+@@ -232,14 +293,17 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
+ 				glBindFragDataLocation(program->program, 0, "fragColor0");
+ 			}
+ #elif !PPSSPP_PLATFORM(IOS)
+-			if (gl_extensions.GLES3 && step.create_program.support_dual_source) {
++			if (gl_extensions.GLES3 && step.create_program.support_dual_source && !cached) {
+ 				// For GLES2, we use gl_SecondaryFragColorEXT as fragColor1.
+ 				_dbg_assert_msg_(gl_extensions.EXT_blend_func_extended, "EXT_blend_func_extended required for dual src");
+ 				glBindFragDataLocationIndexedEXT(program->program, 0, 0, "fragColor0");
+ 				glBindFragDataLocationIndexedEXT(program->program, 0, 1, "fragColor1");
+ 			}
+ #endif
+-			glLinkProgram(program->program);
++			if (!cached) {
++				GLProgramCache::PrepareLink(program->program);
++				glLinkProgram(program->program);
++			}
+ 
+ 			GLint linkStatus = GL_FALSE;
+ 			glGetProgramiv(program->program, GL_LINK_STATUS, &linkStatus);
+@@ -273,6 +337,9 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
+ 				break;
+ 			}
+ 
++			if (!cached)
++				programCache.Store(cacheKey, program->program);
++
+ 			glUseProgram(program->program);
+ 
+ 			// Query all the uniforms.
+@@ -306,40 +373,9 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
+ 		case GLRInitStepType::CREATE_SHADER:
+ 		{
+ 			CHECK_GL_ERROR_IF_DEBUG();
+-			GLuint shader = glCreateShader(step.create_shader.stage);
+-			step.create_shader.shader->shader = shader;
+-			const char *code = step.create_shader.code;
+-			glShaderSource(shader, 1, &code, nullptr);
+-			glCompileShader(shader);
+-			GLint success = 0;
+-			glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+-			if (!success) {
+-				std::string infoLog = GetInfoLog(shader, glGetShaderiv, glGetShaderInfoLog);
+-				std::string errorString = StringFromFormat(
+-					"Error in shader compilation for: %s\n"
+-					"Info log: %s\n"
+-					"Shader source:\n%s\n//END\n\n",
+-					step.create_shader.shader->desc.c_str(),
+-					infoLog.c_str(),
+-					LineNumberString(code).c_str());
+-				std::vector<std::string_view> lines;
+-				SplitString(errorString, '\n', lines);
+-				for (const auto &line : lines) {
+-					ERROR_LOG(Log::G3D, "%.*s", (int)line.size(), line.data());
+-				}
+-				if (errorCallback_) {
+-					std::string desc = StringFromFormat("Shader compilation failed: %s", step.create_shader.stage == GL_VERTEX_SHADER ? "vertex" : "fragment");
+-					errorCallback_(desc.c_str(), errorString.c_str(), errorCallbackUserData_);
+-				}
+-				Reporting::ReportMessage("Error in shader compilation: info: %s\n%s\n%s", infoLog.c_str(), step.create_shader.shader->desc.c_str(), (const char *)code);
+-#ifdef SHADERLOG
+-				OutputDebugStringUTF8(infoLog.c_str());
+-#endif
+-				step.create_shader.shader->failed = true;
+-				step.create_shader.shader->error = infoLog;  // Hm, we never use this.
+-			}
+-			// Before we throw away the code, attach it to the shader for debugging.
+-			step.create_shader.shader->code = code;
++			// Compiled by the first program that needs it, see CompileShader(): not at all, if that's in the cache.
++			step.create_shader.shader->stage = step.create_shader.stage;
++			step.create_shader.shader->code = step.create_shader.code;
+ 			delete[] step.create_shader.code;
+ 			step.create_shader.shader->valid = true;
+ 			CHECK_GL_ERROR_IF_DEBUG();
+@@ -667,6 +703,8 @@ retry_depth:
+ }
+ 
+ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &frameData, bool dryRun) {
++	if (!dryRun)
++		programCache.Tick();
+ 	if (dryRun) {
+ 		// Dry run
+ 		for (size_t i = 0; i < steps.size(); i++) {
+--- a/Common/GPU/OpenGL/GLQueueRunner.h
++++ b/Common/GPU/OpenGL/GLQueueRunner.h
+@@ -5,6 +5,7 @@
+ #include <set>
+ #include <unordered_map>
+ 
++#include "Common/GPU/OpenGL/GLProgramCache.h"
+ #include "Common/GPU/OpenGL/GLCommon.h"
+ #include "Common/GPU/OpenGL/GLFrameData.h"
+ #include "Common/GPU/OpenGL/GLProfiler.h"
+@@ -392,7 +393,10 @@ public:
+ 
+ 	std::string GetGLString(int name) const;
+ 
++	GLProgramCache programCache;
++
+ private:
++	void CompileShader(GLRShader *shader);
+ 	void InitCreateFramebuffer(const GLRInitStep &step);
+ 
+ 	void PerformBindFramebufferAsRenderTarget(const GLRStep &pass);
+--- a/Common/GPU/OpenGL/GLRenderManager.cpp
++++ b/Common/GPU/OpenGL/GLRenderManager.cpp
+@@ -102,6 +102,7 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
+ void GLRenderManager::ThreadEnd() {
+ 	INFO_LOG(Log::G3D, "GLRenderManager::ThreadEnd begin");
+ 
++	queueRunner_.programCache.Finish();
+ 	queueRunner_.DestroyDeviceObjects();
+ 
+ 	VLOG("  PULL: Quitting");
+--- a/Common/GPU/OpenGL/GLRenderManager.h
++++ b/Common/GPU/OpenGL/GLRenderManager.h
+@@ -103,6 +103,7 @@ public:
+ 	}
+ 
+ 	GLuint shader = 0;
++	GLenum stage = 0;
+ 	bool valid = false;
+ 	// Warning: Won't know until a future frame.
+ 	bool failed = false;
+@@ -327,6 +328,11 @@ public:
+ 		return step.create_buffer.buffer;
+ 	}
+ 
++	// Keeps the finished programs in this file from now on, see GLProgramCache. Call it before creating any.
++	void OpenProgramCache(const Path &path) {
++		queueRunner_.programCache.Open(path);
++	}
++
+ 	GLRShader *CreateShader(GLuint stage, const std::string &code, std::string_view desc) {
+ 		std::lock_guard<std::mutex> lock(initStepsMutex_);
+ 		GLRInitStep &step = initSteps_.push_uninitialized();
+--- a/GPU/GLES/GPU_GLES.cpp
++++ b/GPU/GLES/GPU_GLES.cpp
+@@ -90,6 +90,7 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
+ 		if (g_Config.bShaderCache) {
+ 			File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
+ 			shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".glshadercache");
++			((GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER))->OpenProgramCache(GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".glprograms"));
+ 			// Actually precompiled by IsReady() since we're single-threaded.
+ 			File::IOFile f(shaderCachePath_, "rb");
+ 			if (f.IsOpen() && !VerifyShaderCacheChecksum(shaderCachePath_)) {
+--- a/libretro/Makefile.common
++++ b/libretro/Makefile.common
+@@ -500,6 +500,7 @@ SOURCES_CXX += \
+ 	$(COMMONDIR)/GPU/OpenGL/GLFrameData.cpp \
+ 	$(COMMONDIR)/GPU/OpenGL/GLRenderManager.cpp \
+ 	$(COMMONDIR)/GPU/OpenGL/GLMemory.cpp \
++	$(COMMONDIR)/GPU/OpenGL/GLProgramCache.cpp \
+ 	$(COMMONDIR)/GPU/OpenGL/GLQueueRunner.cpp \
+ 	$(COMMONDIR)/GPU/OpenGL/GLProfiler.cpp \
+ 	$(COMMONDIR)/GPU/OpenGL/DataFormatGL.cpp

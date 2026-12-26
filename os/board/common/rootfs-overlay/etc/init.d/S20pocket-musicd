@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Start/stop pocket-musicd (PocketOS always-on background music daemon)
+
+DAEMON=/usr/bin/pocket-musicd
+PIDFILE=/var/run/pocket-musicd.pid
+export POCKET_MUSIC_SOCK=/run/pocket-musicd.sock
+export POCKET_MUSIC_DIR=/mnt/SD1/musics
+
+case "$1" in
+  start)
+    printf "Starting pocket-musicd: "
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON"
+    echo "OK"
+    ;;
+  stop)
+    printf "Stopping pocket-musicd: "
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    start-stop-daemon -K -p "$PIDFILE"
+    # Wait for it to exit: an old instance removes the socket on its way out,
+    # which would delete the socket of a new instance started by "restart".
+    i=0
+    while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
+    rm -f "$PIDFILE" "$POCKET_MUSIC_SOCK"
+    echo "OK"
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"
+    exit 1
+    ;;
+esac

@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_GENESIS_PLUS_GX
+	bool "libretro-genesis-plus-gx"
+	help
+	  libretro core: Sega 8/16-bit + Sega CD (Genesis Plus GX).
+	  Installs /usr/lib/libretro/genesis_plus_gx_libretro.so for the PocketOS
+	  in-process libretro host. Systems: mastersystem, sg-1000, megadrive, genesis, gamegear, segacd. NOTE: non-commercial licence.
+
+	  https://github.com/libretro/Genesis-Plus-GX

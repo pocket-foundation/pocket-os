@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS: join saved Wi-Fi networks at boot, in the background.
+# After S06pocket-growroms (mounts /mnt/SD1, where the saved list lives) and
+# S25pocket-wifi (loads the XR829 driver, writes /run/pocketos/wifi); before
+# S30pocket-webd / S50dropbear / S99pocketos-ui, which never wait for Wi-Fi.
+# docs/ux/network-settings.md §11.4.
+NET=/usr/libexec/pocketos/pocket-net
+LOG=/var/log/pocketos-wifi.log
+
+case "$1" in
+  start)
+    [ -x "$NET" ] || exit 0
+    if [ "$(cat /run/pocketos/wifi 2>/dev/null)" != "1" ]; then
+        echo "[pocket-netup] skipped: no wi-fi adapter" >> "$LOG"
+        exit 0
+    fi
+    if ! grep -q ' /mnt/SD1 ' /proc/mounts 2>/dev/null; then
+        echo "[pocket-netup] skipped: /mnt/SD1 not mounted" >> "$LOG"
+        exit 0
+    fi
+    # Never blocks boot: auto-join runs detached.
+    POCKET_FILES_ROOT=/mnt/SD1 "$NET" wifi-autoconnect >/dev/null 2>&1 </dev/null &
+    ;;
+  stop)
+    # Before S25pocket-wifi stop unloads the driver.
+    [ -x "$NET" ] && "$NET" wifi-stop >/dev/null 2>&1
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+esac
+exit 0

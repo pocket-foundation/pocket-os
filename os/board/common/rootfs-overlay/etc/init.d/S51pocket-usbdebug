@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS USB debugging: restore the saved choice at boot after S50dropbear
+# (so an enabled Wi-Fi SSH dropbear is already up and can be reused).
+FLAG="${POCKET_FILES_ROOT:-/mnt/SD1}/.pocketos/usb-debug-enabled"
+HELPER=/usr/libexec/pocketos/pocket-usbdebug
+
+case "$1" in
+    start)
+        [ -f "$FLAG" ] && [ -x "$HELPER" ] && "$HELPER" on >/dev/null 2>&1 &
+        ;;
+    stop)
+        # keep the saved flag: boot/restart must restore USB debugging
+        [ -x "$HELPER" ] && "$HELPER" stop >/dev/null 2>&1
+        ;;
+    restart)
+        [ -x "$HELPER" ] && "$HELPER" stop >/dev/null 2>&1
+        [ -f "$FLAG" ] && [ -x "$HELPER" ] && "$HELPER" on >/dev/null 2>&1 &
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}" >&2
+        exit 1 ;;
+esac
+exit 0

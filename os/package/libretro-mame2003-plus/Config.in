@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_MAME2003_PLUS
+	bool "libretro-mame2003-plus"
+	help
+	  libretro core: Arcade (MAME 2003-Plus).
+	  Installs mame2003_plus_libretro.so to the ROMS partition (/cores) for the PocketOS
+	  in-process libretro host. Systems: mame. NOTE: MAME non-commercial licence. Large build (~20+ min, ~30 MiB .so).
+
+	  https://github.com/libretro/mame2003-plus-libretro

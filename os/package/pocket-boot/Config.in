@@ -1,0 +1,8 @@
+config BR2_PACKAGE_POCKET_BOOT
+	bool "pocket-boot"
+	select BR2_PACKAGE_ALSA_LIB
+	help
+	  PocketOS boot animation (docs/ux/boot-animation.md): a tiny C
+	  program that animates the U-Boot splash on /dev/fb0 (dirty-rect
+	  redraws, no SDL, no font engine) and plays boot.wav through ALSA
+	  until pocketos-ui signals that Home is ready.

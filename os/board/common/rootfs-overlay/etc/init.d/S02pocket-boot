@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS boot animation (docs/ux/boot-animation.md). Starts on top of the U-Boot
+# splash, before the slow services; pocketos-ui sends SIGUSR1 when Home is ready,
+# pocket-boot plays its exit part and leaves. It never clears the screen and exits
+# by itself after --timeout seconds if the UI never signals.
+DAEMON=/usr/bin/pocket-boot
+PIDFILE=/run/pocket-boot.pid
+
+case "$1" in
+  start)
+    # Unblank here (moved from S99pocketos-ui): the animation must be visible now.
+    [ -w /sys/class/graphics/fb0/blank ] && echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null || true
+    # Backlight only if it is off (the UI applies the saved brightness later).
+    if [ -w /sys/class/disp/disp/attr/lcdbl ] && [ "$(cat /sys/class/disp/disp/attr/lcdbl 2>/dev/null)" = "0" ]; then
+        echo 180 > /sys/class/disp/disp/attr/lcdbl 2>/dev/null || true
+    fi
+    mkdir -p /run/pocketos
+    if [ -x "$DAEMON" ]; then
+        # pocket-boot writes its own pid file and waits (<= 800 ms, on the static
+        # first frame) for the codec marker before boot.wav and the clock start.
+        start-stop-daemon -S -b -x "$DAEMON" -- --audio-marker /run/pocketos/audio-init --timeout 90
+    fi
+    # Codec + amp now, so boot.wav is audible; S15's own run is then a no-op.
+    [ -x /etc/init.d/S15pocket-audio ] && /etc/init.d/S15pocket-audio start
+    ;;
+  stop)
+    [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null
+    rm -f "$PIDFILE"
+    ;;
+esac
+exit 0

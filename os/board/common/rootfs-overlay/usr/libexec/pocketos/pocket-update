@@ -1,0 +1,741 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS A/B Atomic OTA Updater (TrimUI Brick Pro)
+# Modelled on BananaLinux's dual-slot zero-brick update design:
+#   - Active slot (a or b) is NEVER modified during an update.
+#   - New rootfs image is written to the inactive slot, verified with sha256sum,
+#     and only then is /boot/pocket-slot atomically flipped (temp + sync + mv -f).
+#
+# Subcommands:
+#   pocket-update status            print running slot, default slot, version, board
+#   pocket-update list              list staged .update.tar packages in updates/
+#   pocket-update check             ask this device's release file for a newer version
+#   pocket-update download          resumable download + SHA-256 verify of latest release
+#   pocket-update cancel            stop active download (keeps .partial for resume)
+#   pocket-update discard           delete a paused download (.partial)
+#   pocket-update apply <package>   flash package to inactive slot & flip default
+#   pocket-update switch [a|b]      flip next-boot slot (instant rollback)
+#   pocket-update settle            S99zpocket-bootok: put the running slot's cores in place
+#
+# apply and switch start a trial: /boot/pocket-boot-try = 0. The initramfs
+# (os/board/tui-brick-pro/initramfs/rdinit) boots the new slot at most 3 times
+# without S99zpocket-bootok confirming it, then returns to the other slot and
+# writes /boot/pocket-boot-fallback. boot.img (p1, kernel + initramfs) is shared
+# by both slots and is never written here (see docs/ota-architecture.md).
+#
+# Machine-readable lines on stdout (Settings -> system -> updates reads them):
+#   stage <name>              a new step started (downloading, verifying, unpacking, writing, ...)
+#   progress <done> <total>   bytes of the current step (download: package bytes, apply: slot bytes)
+#   ready <path>              download finished and verified
+#   done <version> (slot x)   apply finished; the next boot uses slot x
+# Failures print "pocket-update: <reason>" on stderr (short, lowercase, shown to the
+# user as is) and exit 1. check writes key=value lines (state, current, latest, url,
+# sha, size, serial, blocked=flash, checked=<epoch>, partial=<bytes>, note...) to stdout and updates/.check.
+# A failed check prints state=error and leaves the last good updates/.check alone.
+# The UI decides WHEN to check (automatic updates: settings_update_auto.c); this
+# script never runs by itself and never turns the radio on.
+#
+# apply records updates/.pending (versions, slots, boot id); the UI compares it with
+# the running system on the next boot to say "updated to X" or "the update to X didn't
+# start". apply also records the version each slot holds in updates/.slots
+# (a=<ver> b=<ver>) for "previous system · <ver>" (status: previous_version=).
+#
+# Release file (docs/ota-architecture.md §3.2): $FEED, one per device, signed as a
+# whole. It names the version, package URL, size and SHA-256. A copy older than the
+# last one seen (serial) is ignored.
+#
+# Signatures (§3.1): when this system carries the release public key ($PUBKEY, or
+# the spare one beside it), the release file and the package's sha256sums must be
+# signed (Ed25519) by one of the two; anything else is refused.
+# <card>/.pocketos/allow-unsigned-updates (developers, off by default) lets
+# unsigned, self-signed and older packages through.
+set -eu
+
+RUN="${POCKET_RUN:-/run/pocketos}"
+DATA="${POCKET_DATA:-/mnt/SD1}"
+BOOT="${POCKET_BOOT:-/boot}"
+DISK="${POCKET_DISK:-$(cat "$RUN/disk" 2>/dev/null || echo /dev/mmcblk0)}"
+SLOT="${POCKET_SLOT:-$(cat "$RUN/slot" 2>/dev/null || echo a)}"
+BOARD="${POCKET_BOARD:-$(cat /etc/pocketos/board 2>/dev/null || echo tui-brick-pro)}"
+VERSION="${POCKET_VERSION:-$(cat /etc/pocketos/version 2>/dev/null || echo 0.1.0)}"
+FEED="${POCKET_UPDATE_FEED:-https://raw.githubusercontent.com/pocket-foundation/pocket-os-releases/main/stable/$BOARD.json}"
+BOOT_ID="${POCKET_BOOT_ID:-$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)}"
+PUBKEY="${POCKET_PUBKEY:-/usr/share/pocketos/update-signing.pub}"
+PUBKEY2="${PUBKEY%.pub}-spare.pub"
+HANDOFF="${POCKET_HANDOFF:-/dev/.pocketos}"   # written by the initramfs
+CORES="$DATA/cores"
+ALLOW_UNSIGNED="$DATA/.pocketos/allow-unsigned-updates"
+
+UPDATES="$DATA/updates"
+CHECK="$UPDATES/.check"
+PARTIAL="$UPDATES/.partial"
+PENDING="$UPDATES/.pending"
+SERIAL="$UPDATES/.serial"     # highest release-file serial seen
+FETCHED="$UPDATES/.fetched"   # package file this script downloaded (not one the user copied)
+SLOTS="$UPDATES/.slots"
+STATUS_FILE="$RUN/update-status"
+DL_FILE="$RUN/update-download"
+DL_PID="$RUN/update-download.pid"
+LOCK_FILE="$RUN/update-apply.lock"
+CHUNK_MB=8
+WATCH="${POCKET_WATCH:-/var/lib/pocketos/update-watch}"
+MOUNTS="${POCKET_MOUNTS:-/proc/mounts}"
+
+mkdir -p "$RUN" "$UPDATES" 2>/dev/null || true
+
+other_slot() { [ "$1" = "a" ] && echo "b" || echo "a"; }
+
+slot_dev() {
+    if [ "$1" = "a" ]; then
+        echo "${POCKET_SLOT_A:-${DISK}p5}"
+    else
+        echo "${POCKET_SLOT_B:-${DISK}p6}"
+    fi
+}
+
+default_slot() {
+    s=$(tr -dc 'ab' < "$BOOT/pocket-slot" 2>/dev/null || true)
+    echo "${s:-a}"
+}
+
+set_status() {
+    printf '%s\n' "$*" > "$STATUS_FILE.new" && mv -f "$STATUS_FILE.new" "$STATUS_FILE"
+}
+
+set_dl() {
+    printf '%s\n' "$*" > "$DL_FILE.new" 2>/dev/null && mv -f "$DL_FILE.new" "$DL_FILE" 2>/dev/null || true
+}
+
+emit() { printf '%s\n' "$*"; }
+fsize() { if [ -f "$1" ]; then wc -c < "$1" | tr -d '[:space:]'; else echo 0; fi; }
+
+# Free KiB on the filesystem holding $1 (empty when df cannot tell).
+free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
+# Exit 0 when version $1 is newer than $2 (numeric dotted compare, "v" ignored).
+ver_newer() {
+    awk -v a="${1#v}" -v b="${2#v}" 'BEGIN {
+        na = split(a, x, /[.+-]/); nb = split(b, y, /[.+-]/); n = na > nb ? na : nb
+        for (i = 1; i <= n; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+        exit 1 }'
+}
+
+# /boot (BOOT VFAT) is mounted read-only after boot (S05pocket-slot); open it for
+# writing only while this script changes it. Both are no-ops when $BOOT is not a
+# mount point (desktop tests with POCKET_BOOT).
+boot_rw() { mount -o remount,rw "$BOOT" 2>/dev/null || true; }
+boot_ro() { sync; mount -o remount,ro "$BOOT" 2>/dev/null || true; }
+
+fail_apply() {
+    boot_ro
+    set_status "failed: $*"
+    echo "pocket-update: $*" >&2
+    exit 1
+}
+
+fail_dl() {
+    rm -f "$DL_PID" "$DL_PID.curl"
+    set_dl "failed: $*"
+    echo "pocket-update: $*" >&2
+    exit 1
+}
+
+# write_boot_slot <slot>: the next boot uses <slot> on TRIAL. The counter goes
+# first (a power cut before the flip leaves the old slot on a harmless trial); the
+# initramfs counts boots and falls back after 3, S99zpocket-bootok clears it.
+# A failure puts the old choice back and ends in fail_apply. The counter goes only when
+# the new slot is not the chosen one: a new system never starts without its trial.
+write_boot_slot() {
+    target="$1"
+    before=$(default_slot)
+    rm -f "$WATCH" 2>/dev/null || true   # this system's own watch (S07pocket-rescue) is over
+    boot_ready || fail_apply "can't reach the boot partition: restart, then try again"
+    boot_rw
+    { rm -f "$BOOT/pocket-boot-fallback" &&
+        put_boot pocket-boot-try 0 && put_boot pocket-slot "$target"; } || {
+        [ "$(default_slot)" = "$before" ] || put_boot pocket-slot "$before" || true
+        [ "$(default_slot)" != "$before" ] || rm -f "$BOOT/pocket-boot-try" "$BOOT/pocket-boot-try.new" 2>/dev/null || true
+        fail_apply "can't write the boot partition: restart, then try again"
+    }
+    boot_ro
+}
+
+# put_boot <name> <text>: a whole small file on /boot, read back. New file, sync, rename, sync.
+put_boot() {
+    printf '%s\n' "$2" > "$BOOT/$1.new" 2>/dev/null || return 1
+    sync
+    mv -f "$BOOT/$1.new" "$BOOT/$1" 2>/dev/null || return 1
+    sync
+    [ "$(cat "$BOOT/$1" 2>/dev/null)" = "$2" ]
+}
+
+# On the handheld /boot must be the mounted partition: a plain folder there would
+# take the switch and the next start would never see it.
+boot_ready() { [ "$BOOT" != /boot ] || mountpoint -q /boot; }
+
+# sig_check_key <pubkey> <file> <sig>: Ed25519 signature of <file>. 0 good, 1 bad,
+# 2 nothing here can check it. The image has OpenSSL 3's libcrypto but no openssl
+# binary: python3 (also in the image) calls libcrypto through ctypes; an openssl
+# binary with -rawin (1.1.1+) is the fallback (desktop tests).
+sig_check_key() {
+    rc=2
+    if command -v python3 >/dev/null 2>&1; then
+        rc=0
+        python3 - "$1" "$2" "$3" <<'PYEOF' || rc=$?
+import base64, ctypes, os, sys
+pub, data, sig = sys.argv[1:4]
+try:
+    der = base64.b64decode("".join(l.strip() for l in open(pub) if l.strip() and not l.startswith("-----")))
+    s = open(sig, "rb").read()
+    d = open(data, "rb").read()
+except Exception:
+    sys.exit(1)
+# SubjectPublicKeyInfo of an Ed25519 key: fixed 12-byte header + the 32-byte key
+if len(der) != 44 or der[:12] != bytes.fromhex("302a300506032b6570032100"):
+    sys.exit(2)
+if len(s) != 64:
+    sys.exit(1)
+lib = None
+for name in (os.environ.get("POCKET_LIBCRYPTO"), "libcrypto.so.3", "libcrypto.so"):
+    if not name:
+        continue
+    try:
+        lib = ctypes.CDLL(name)
+        break
+    except OSError:
+        pass
+if lib is None:
+    sys.exit(2)
+P, C, Z, I = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int
+try:
+    lib.EVP_PKEY_new_raw_public_key.restype = P
+    lib.EVP_PKEY_new_raw_public_key.argtypes = [I, P, C, Z]
+    lib.EVP_MD_CTX_new.restype = P
+    lib.EVP_MD_CTX_new.argtypes = []
+    lib.EVP_DigestVerifyInit.restype = I
+    lib.EVP_DigestVerifyInit.argtypes = [P, P, P, P, P]
+    lib.EVP_DigestVerify.restype = I
+    lib.EVP_DigestVerify.argtypes = [P, C, Z, C, Z]
+    lib.EVP_MD_CTX_free.argtypes = [P]
+    lib.EVP_PKEY_free.argtypes = [P]
+except AttributeError:
+    sys.exit(2)
+key = lib.EVP_PKEY_new_raw_public_key(1087, None, der[12:], 32)   # NID_ED25519
+ctx = lib.EVP_MD_CTX_new()
+if not key or not ctx:
+    sys.exit(2)
+ok = lib.EVP_DigestVerifyInit(ctx, None, None, None, key) == 1 and \
+     lib.EVP_DigestVerify(ctx, s, len(s), d, len(d)) == 1
+lib.EVP_MD_CTX_free(ctx)
+lib.EVP_PKEY_free(key)
+sys.exit(0 if ok else 1)
+PYEOF
+    fi
+    if [ "$rc" -eq 2 ] && command -v openssl >/dev/null 2>&1 && openssl pkeyutl -help 2>&1 | grep -q rawin; then
+        if openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1; then
+            rc=0
+        elif openssl pkey -pubin -in "$1" -noout >/dev/null 2>&1; then
+            rc=1   # openssl reads the key, so the signature is what failed
+        fi
+    fi
+    return "$rc"
+}
+
+# sig_check <file> <sig>: by the release key or the spare one (same results).
+sig_check() {
+    res=0
+    sig_check_key "$PUBKEY" "$1" "$2" || res=$?
+    if [ "$res" -ne 0 ] && [ -f "$PUBKEY2" ]; then
+        res=0
+        sig_check_key "$PUBKEY2" "$1" "$2" || res=$?
+    fi
+    return "$res"
+}
+
+# Level of the boot partition (kernel + initramfs; never updated over the air):
+# what the initramfs reports, 1 for the first PocketOS one, 0 for a vendor ramdisk.
+boot_level() {
+    l=$(sed -n 's/^boot=//p' "$HANDOFF/slot" 2>/dev/null | tr -dc '0-9')
+    if [ -n "$l" ]; then echo "$l"; elif [ -f "$HANDOFF/slot" ]; then echo 1; else echo 0; fi
+}
+
+# Large cores live on the card, shared by both slots. A core that differs waits in
+# cores/.slot-<slot>/ until that slot has proved itself; cores/.live names the slot
+# whose cores are in place. Renames only, and safe to run again after a power cut.
+settle_cores() {
+    [ -d "$CORES" ] || return 0
+    live=$(tr -dc 'ab' < "$CORES/.live" 2>/dev/null || true)
+    [ "$live" != "$SLOT" ] || return 0
+    o=$(other_slot "$SLOT")
+    for so in "$CORES/.slot-$SLOT"/*.so; do
+        [ -f "$so" ] || continue
+        n=${so##*/}
+        if [ -f "$CORES/$n" ]; then
+            mkdir -p "$CORES/.slot-$o"
+            mv -f "$CORES/$n" "$CORES/.slot-$o/$n" || return 1
+        fi
+        mv -f "$so" "$CORES/$n" || return 1
+    done
+    printf '%s\n' "$SLOT" > "$CORES/.live.new" && mv -f "$CORES/.live.new" "$CORES/.live"
+    rmdir "$CORES/.slot-$SLOT" 2>/dev/null || true
+    sync
+}
+
+# require_signed <file> <sig> <fail function>: returns when <file> may be trusted.
+require_signed() {
+    [ -f "$PUBKEY" ] || return 0   # no release key in this system: checksums only
+    rc=1
+    if [ -s "$2" ]; then
+        rc=0
+        sig_check "$1" "$2" || rc=$?
+        [ "$rc" -eq 0 ] && return 0
+    fi
+    if [ -f "$ALLOW_UNSIGNED" ]; then
+        # Not "pocket-update:": the UI would take that line for the failure reason.
+        echo "note: not signed by PocketOS, going on (allow-unsigned-updates is on)" >&2
+        return 0
+    fi
+    [ "$rc" -eq 2 ] && "$3" "can't check the update's signature: nothing was changed"
+    "$3" "this update isn't signed by PocketOS"
+}
+
+slot_version() { sed -n "s/^$1=//p" "$SLOTS" 2>/dev/null | head -n1; }
+
+# slots_set <slot> <version>: what <slot> holds (empty = unknown, e.g. half written).
+slots_set() {
+    va=$(slot_version a)
+    vb=$(slot_version b)
+    if [ "$1" = "a" ]; then va=$2; else vb=$2; fi
+    printf 'a=%s\nb=%s\n' "$va" "$vb" > "$SLOTS.new" && mv -f "$SLOTS.new" "$SLOTS"
+}
+
+# Version in the other slot: updates/.slots, else the .pending of an install.
+other_version() {
+    o=$(other_slot "$SLOT")
+    v=$(slot_version "$o")
+    if [ -z "$v" ] && [ -f "$PENDING" ]; then
+        if [ "$(sed -n 's/^from_slot=//p' "$PENDING")" = "$o" ]; then v=$(sed -n 's/^from_version=//p' "$PENDING")
+        elif [ "$(sed -n 's/^to_slot=//p' "$PENDING")" = "$o" ]; then v=$(sed -n 's/^to_version=//p' "$PENDING"); fi
+    fi
+    echo "$v"
+}
+
+# slot_blank <dev>: its first 4 KiB (the file system's head) hold nothing.
+slot_blank() { [ -e "$1" ] && [ "$(head -c 4096 "$1" 2>/dev/null | tr -d '\000' | wc -c | tr -d '[:space:]')" = 0 ]; }
+
+blank_slot() { dd if=/dev/zero of="$1" bs=1M count=1 conv=notrunc,fsync 2>/dev/null; }
+
+verify_slot_sha() {
+    dev="$1"
+    bytes="$2"
+    want="$3"
+    sync
+    # Read the card, not the copy of it that is still in memory.
+    [ ! -w /proc/sys/vm/drop_caches ] || echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+    got=$(head -c "$bytes" "$dev" | sha256sum | cut -d' ' -f1)
+    [ "$got" = "$want" ]
+}
+
+cmd_status() {
+    def=$(default_slot)
+    echo "running=$SLOT"
+    echo "default=$def"
+    echo "version=$VERSION"
+    echo "board=$BOARD"
+    echo "previous=$(other_slot "$SLOT")"
+    echo "previous_version=$(other_version)"
+    echo "signing=$([ -f "$PUBKEY" ] && echo required || echo off)$([ -f "$PUBKEY" ] && [ -f "$ALLOW_UNSIGNED" ] && echo ' (unsigned allowed)')"
+    echo "boot_level=$(boot_level)"
+    echo "slot_a=$(slot_dev a)"
+    echo "slot_b=$(slot_dev b)"
+    echo "trial=$(cat "$BOOT/pocket-boot-try" 2>/dev/null || echo none)"
+    echo "last_fallback=$(cat "$BOOT/pocket-boot-fallback" 2>/dev/null || echo none)"
+}
+
+cmd_list() {
+    found=0
+    for f in "$UPDATES"/*.update.tar; do
+        [ -f "$f" ] || continue
+        found=1
+        echo "$f"
+    done
+    [ "$found" -eq 1 ] || echo "none"
+}
+
+# Release file -> $2 (the signed text), $2.sig, and key=value lines (ver, url, size,
+# sha, serial, min_boot, note...) on stdout. Nothing on stdout = not a release file.
+# The signature sits in the same file as the text, so a cache can never serve a new
+# text with an old signature.
+parse_feed() {
+    python3 - "$1" "$2" "$BOARD" <<'EOF'
+import base64, json, re, sys
+src, out, board = sys.argv[1:4]
+try:
+    env = json.load(open(src, encoding="utf-8"))
+    text = env["payload"]
+    d = json.loads(text)
+    sig = base64.b64decode(env.get("sig") or "")
+    open(out, "w", encoding="utf-8", newline="").write(text)
+    open(out + ".sig", "wb").write(sig)
+    if d["format"] != 1:
+        print("problem=this update needs a newer PocketOS: flash the full image to the card")
+        sys.exit(0)
+    if d["device"] != board:
+        print("problem=the update server answered for another device")
+        sys.exit(0)
+    ver, url, sha = str(d["version"]), str(d["url"]), str(d["sha256"]).lower()
+    size, serial, min_boot = int(d["size"]), int(d["serial"]), int(d.get("min_boot", 0))
+    if not (re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,30}", ver) and re.fullmatch(r"https?://[!-~]+", url)
+            and re.fullmatch(r"[0-9a-f]{64}", sha) and size > 0):
+        sys.exit(0)
+except Exception:
+    sys.exit(0)
+print("ver=%s\nurl=%s\nsize=%d\nsha=%s\nserial=%d\nmin_boot=%d" % (ver, url, size, sha, serial, min_boot))
+notes = d.get("notes")
+for n in (notes if isinstance(notes, list) else [])[:24]:
+    n = " ".join(str(n).split())
+    if n:
+        print("note=" + n[:200])
+EOF
+}
+
+fail_check() {
+    rm -f "$RUN/release.json" "$RUN/release.txt" "$RUN/release.txt.sig"
+    # The last good result stays in updates/.check (the UI still knows what it found).
+    printf 'state=error\nmessage=%s\n' "$*"
+    echo "pocket-update: $*" >&2
+    exit 1
+}
+
+cmd_check() {
+    # A leftover unpack from an interrupted apply only wastes card space.
+    if [ -d "$UPDATES/.unpack" ]; then
+        ( exec 7>"$LOCK_FILE"; flock -n 7 && rm -rf "$UPDATES/.unpack" ) 2>/dev/null || true
+    fi
+    tmp="$RUN/release.json"
+    txt="$RUN/release.txt"
+    rm -f "$tmp" "$txt" "$txt.sig"
+    rc=0
+    code=$(curl -sSL --connect-timeout 15 --max-time 60 -w '%{http_code}' "$FEED" -o "$tmp" 2>/dev/null) || rc=$?
+    case "$rc:$code" in
+        0:200) ;;
+        0:404) fail_check "there is no release for this handheld yet" ;;
+        60:*)  fail_check "can't trust the update server: check the date and time" ;;
+        *)     fail_check "can't reach the update server" ;;
+    esac
+    parsed=$(parse_feed "$tmp" "$txt")
+    # A sign-in page of a public wi-fi, or a broken file: like an unreachable server.
+    [ -n "$parsed" ] || fail_check "the update server sent something unexpected"
+    require_signed "$txt" "$txt.sig" fail_check
+    fget() { printf '%s\n' "$parsed" | sed -n "s/^$1=//p" | head -n1; }
+    problem=$(fget problem)
+    [ -z "$problem" ] || fail_check "$problem"
+    ver=$(fget ver)
+    serial=$(fget serial)
+    seen=$(tr -dc '0-9' < "$SERIAL" 2>/dev/null || true)
+    [ "$serial" -ge "${seen:-0}" ] || fail_check "the update server sent an old answer: try again later"
+    rm -f "$tmp" "$txt" "$txt.sig"
+    printf '%s\n' "$serial" > "$SERIAL.new" && mv -f "$SERIAL.new" "$SERIAL"
+
+    # A package downloaded for another version was replaced or withdrawn.
+    mine=$(cat "$FETCHED" 2>/dev/null || true)
+    if [ -n "$mine" ] && [ "$mine" != "pocketos-${BOARD}-${ver}.update.tar" ]; then
+        rm -f "$UPDATES/${mine##*/}" "$FETCHED"
+    fi
+    now=$(date +%s 2>/dev/null || echo 0)
+    if ! ver_newer "$ver" "$VERSION"; then
+        printf 'state=uptodate\ncurrent=%s\nlatest=%s\nchecked=%s\n' "$VERSION" "$ver" "$now" > "$CHECK.new"
+        rm -f "$PARTIAL" "$PARTIAL.ver"   # a leftover download is for a withdrawn release
+    else
+        { printf 'state=available\ncurrent=%s\nlatest=%s\nchecked=%s\n' "$VERSION" "$ver" "$now"
+          [ "$(fget min_boot)" -le "$(boot_level)" ] || echo "blocked=flash"
+          printf '%s\n' "$parsed" | grep -E '^(url|sha|size|note)=' || true
+          dest="$UPDATES/pocketos-${BOARD}-${ver}.update.tar"
+          if [ -f "$dest" ]; then echo "staged=$dest"
+          elif [ "$(cat "$PARTIAL.ver" 2>/dev/null || true)" = "$ver" ]; then echo "partial=$(fsize "$PARTIAL")"; fi
+        } > "$CHECK.new"
+    fi
+    mv -f "$CHECK.new" "$CHECK"
+    cat "$CHECK"
+}
+
+cmd_download() {
+    [ -f "$CHECK" ] || fail_dl "check for updates first"
+    url=$(sed -n 's/^url=//p' "$CHECK" | head -n1)
+    want=$(sed -n 's/^sha=//p' "$CHECK" | head -n1)
+    ver=$(sed -n 's/^latest=//p' "$CHECK" | head -n1)
+    size=$(sed -n 's/^size=//p' "$CHECK" | head -n1)
+    size=${size:-0}
+    [ -n "$url" ] || fail_dl "no update available"
+    [ -n "$want" ] || fail_dl "check for updates again first"
+    ! grep -q "^blocked=flash" "$CHECK" || fail_dl "this update needs the full image: flash it to the card from a computer"
+    dest="$UPDATES/pocketos-${BOARD}-${ver}.update.tar"
+    if [ -f "$dest" ]; then   # moved here only after a good checksum
+        set_dl "ready $dest"
+        emit "ready $dest"
+        return 0
+    fi
+
+    # Room for the package and for unpacking it again at install time.
+    fk=$(free_kb "$UPDATES")
+    if [ -n "$fk" ] && [ "$size" -gt 0 ]; then
+        need=$(( size / 1024 * 2 + 65536 ))
+        [ "$fk" -ge "$need" ] || fail_dl "not enough free space: needs $(( need / 1024 )) MB"
+    fi
+
+    # A partial download belongs to one version; a newer release starts over.
+    if [ "$(cat "$PARTIAL.ver" 2>/dev/null || true)" != "$ver" ]; then
+        rm -f "$PARTIAL"
+        printf '%s\n' "$ver" > "$PARTIAL.ver"
+    fi
+
+    echo $$ > "$DL_PID"
+    NICE=""
+    command -v nice >/dev/null 2>&1 && NICE="nice -n 19"
+    emit "stage downloading"
+    tries=0
+    while :; do
+        have=$(fsize "$PARTIAL")
+        if [ "$size" -gt 0 ] && [ "$have" -ge "$size" ]; then break; fi
+        # Lowest CPU priority: a download must never cost a game or a video frames.
+        $NICE curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -C - "$url" -o "$PARTIAL" 2>/dev/null &
+        cpid=$!
+        echo "$cpid" > "$DL_PID.curl"
+        while kill -0 "$cpid" 2>/dev/null; do
+            have=$(fsize "$PARTIAL")
+            emit "progress $have $size"
+            set_dl "downloading $have $size"
+            sleep 1
+        done
+        rc=0
+        wait "$cpid" || rc=$?
+        [ "$rc" -eq 0 ] && break
+        # 33: the server ignores ranges; 36: bad resume offset. Start over once.
+        if { [ "$rc" -eq 33 ] || [ "$rc" -eq 36 ]; } && [ "$tries" -eq 0 ]; then
+            tries=1
+            rm -f "$PARTIAL"
+            continue
+        fi
+        fail_dl "download stopped: check wi-fi and try again"
+    done
+    have=$(fsize "$PARTIAL")
+    [ "$size" -gt 0 ] || size=$have
+    emit "progress $have $size"
+
+    emit "stage verifying"
+    set_dl "verifying"
+    got=$(sha256sum "$PARTIAL" | cut -d' ' -f1)
+    if [ "$got" != "$want" ]; then
+        rm -f "$PARTIAL" "$PARTIAL.ver"
+        fail_dl "the download is damaged (checksum mismatch): try again"
+    fi
+    printf '%s\n' "${dest##*/}" > "$FETCHED"
+    mv -f "$PARTIAL" "$dest"
+    rm -f "$PARTIAL.ver" "$DL_PID" "$DL_PID.curl"
+    set_dl "ready $dest"
+    emit "ready $dest"
+}
+
+cmd_cancel() {
+    for pf in "$DL_PID.curl" "$DL_PID"; do
+        [ -f "$pf" ] || continue
+        pid=$(cat "$pf" 2>/dev/null || true)
+        [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+        rm -f "$pf"
+    done
+    set_dl "cancelled"
+}
+
+cmd_discard() {
+    cmd_cancel
+    rm -f "$PARTIAL" "$PARTIAL.ver"
+    set_dl "discarded"
+    echo "ok discarded"
+}
+
+cmd_apply() {
+    pkg="${1:-}"
+    [ -f "$pkg" ] || fail_apply "package not found: $pkg"
+
+    exec 7>"$LOCK_FILE"
+    flock -n 7 || fail_apply "another update is already running"
+    # Until a new system has proved itself, the other slot is the way back: keep it.
+    boot_ready || fail_apply "can't reach the boot partition: restart, then try again"
+    [ ! -f "$BOOT/pocket-boot-try" ] || fail_apply "the last update is still being checked: restart, then try again in a minute"
+
+    # Unpack on the SD card, not in RAM (/run): the package can carry
+    # ~125 MiB of cores next to the 288 MiB rootfs image.
+    work="$UPDATES/.unpack"
+    # A power cut can leave a folder on the card that can't be deleted any more (seen on
+    # exFAT): put it aside, or no update could ever be installed again.
+    rm -rf "$work" 2>/dev/null || mv "$work" "$work.bad-$(date +%s)" 2>/dev/null ||
+        fail_apply "can't clear the last unpacked update: check the card in a computer"
+    pkg_kb=$(( $(wc -c < "$pkg" | tr -d '[:space:]') / 1024 ))
+    fk=$(free_kb "$UPDATES")
+    if [ -n "$fk" ] && [ "$fk" -lt $(( pkg_kb + 32768 )) ]; then
+        fail_apply "not enough free space to unpack: needs $(( (pkg_kb + 32768) / 1024 )) MB"
+    fi
+    mkdir -p "$work"
+    set_status "unpacking"
+    emit "stage unpacking"
+    tar -xf "$pkg" -C "$work" || fail_apply "the update file is damaged"
+    sync   # a power cut during the long write below then finds the card in order
+
+    ROOTFS_FILE=""
+    [ -f "$work/rootfs.ext4" ]     && ROOTFS_FILE="$work/rootfs.ext4"
+    [ -f "$work/rootfs.squashfs" ] && ROOTFS_FILE="$work/rootfs.squashfs"
+    [ -n "$ROOTFS_FILE" ]          || fail_apply "the update has no system image"
+    [ -f "$work/sha256sums" ]      || fail_apply "the update has no checksums"
+
+    pkg_board=$(cat "$work/board" 2>/dev/null || true)
+    [ -n "$pkg_board" ] || fail_apply "the update doesn't say which device it is for"
+    [ "$pkg_board" = "$BOARD" ] || fail_apply "this update is for another device ($pkg_board)"
+    pkg_ver=$(cat "$work/VERSION" 2>/dev/null || true)
+    [ -n "$pkg_ver" ] || fail_apply "the update has no version"
+    if ver_newer "$VERSION" "$pkg_ver" && [ ! -f "$ALLOW_UNSIGNED" ]; then
+        fail_apply "this update ($pkg_ver) is older than the installed $VERSION"
+    fi
+    min_boot=$(tr -dc '0-9' < "$work/min-boot" 2>/dev/null || true)
+    [ "${min_boot:-0}" -le "$(boot_level)" ] || fail_apply "this update needs the full image: flash it to the card from a computer"
+
+    set_status "verifying package"
+    emit "stage verifying"
+    # The signature covers sha256sums; sha256sums covers every file in the package
+    # (a file it does not list is refused, so nothing unchecked gets installed).
+    require_signed "$work/sha256sums" "$work/sha256sums.sig" fail_apply
+    (cd "$work" && sha256sum -c sha256sums >/dev/null 2>&1) || fail_apply "the update file is damaged (checksum)"
+    extra=$(cd "$work" && find . -type f ! -name sha256sums ! -name sha256sums.sig | sed 's|^\./||' |
+        awk 'NR == FNR { f = $2; sub(/^\*/, "", f); ok[f] = 1; next } !($0 in ok) { print; exit }' sha256sums -)
+    [ -z "$extra" ] || fail_apply "the update file is damaged (unlisted file: $extra)"
+
+    target_slot=$(other_slot "$SLOT")
+    target_dev=$(slot_dev "$target_slot")
+    [ -e "$target_dev" ] || fail_apply "target slot missing: $target_dev"
+    # Never write over a mounted system, whatever $RUN/slot says.
+    if awk -v d="$target_dev" '$1 == d { f = 1 } END { exit !f }' "$MOUNTS" 2>/dev/null; then
+        fail_apply "the system partition to write is in use: restart, then try again"
+    fi
+
+    rootfs_size=$(wc -c < "$ROOTFS_FILE" | tr -d '[:space:]')
+    # Cards flashed before the 1G slots (256M) cannot take a bigger image: say so
+    # instead of writing past the end of the slot.
+    slot_sectors=$(cat "/sys/class/block/$(basename "$target_dev")/size" 2>/dev/null || echo 0)
+    if [ "$slot_sectors" -gt 0 ] && [ "$rootfs_size" -gt $(( slot_sectors * 512 )) ]; then
+        fail_apply "this update needs bigger system partitions: flash the full image to the card"
+    fi
+    # The checksum that was signed, not a new one of the unpacked file.
+    rootfs_sha=$(awk -v f="${ROOTFS_FILE##*/}" '{ n = $2; sub(/^\*/, "", n) } n == f { print $1; exit }' "$work/sha256sums")
+    [ -n "$rootfs_sha" ] || fail_apply "the update has no checksums"
+
+    set_status "writing slot $target_slot"
+    emit "stage writing"
+    slots_set "$SLOT" "$VERSION"
+    slots_set "$target_slot" ""   # unknown until it verifies
+    sync                          # on the card before the slot changes
+    blocks=$(( (rootfs_size + 1048575) / 1048576 ))
+    # The first MiB (it makes the slot a file system) is blanked now and written last:
+    # an install that is cut off leaves a slot that can't be started, never half a system.
+    blank_slot "$target_dev" || fail_apply "writing the new system failed"
+    i=1
+    while [ "$i" -lt "$blocks" ]; do
+        dd if="$ROOTFS_FILE" of="$target_dev" bs=1M skip="$i" seek="$i" count="$CHUNK_MB" conv=notrunc,fsync 2>/dev/null \
+            || fail_apply "writing the new system failed"
+        i=$(( i + CHUNK_MB ))
+        done_b=$(( i * 1048576 ))
+        [ "$done_b" -gt "$rootfs_size" ] && done_b=$rootfs_size
+        emit "progress $done_b $rootfs_size"
+    done
+    dd if="$ROOTFS_FILE" of="$target_dev" bs=1M count=1 conv=notrunc,fsync 2>/dev/null \
+        || fail_apply "writing the new system failed"
+    emit "progress $rootfs_size $rootfs_size"
+
+    set_status "verifying slot $target_slot"
+    emit "stage checking"
+    if ! verify_slot_sha "$target_dev" "$rootfs_size" "$rootfs_sha"; then
+        blank_slot "$target_dev" || true
+        fail_apply "the card did not keep the new system: this system stays. Try again, or use another card"
+    fi
+
+    # Large cores on the card (fbneo, mame2003_plus): the running system keeps its
+    # own until the new one has proved itself (settle_cores). Same filesystem as
+    # $work, so each mv is atomic and costs no space.
+    rm -rf "$CORES/.slot-$target_slot" 2>/dev/null || fail_apply "can't clear old files in $CORES: check the card in a computer"
+    if ls "$work"/cores/*.so >/dev/null 2>&1; then
+        set_status "installing cores"
+        emit "stage cores"
+        mkdir -p "$CORES/.slot-$target_slot" || fail_apply "cannot create $CORES"
+        for so in "$work"/cores/*.so; do
+            n=${so##*/}
+            cmp -s "$so" "$CORES/$n" && continue   # unchanged: both systems share it
+            mv -f "$so" "$CORES/.slot-$target_slot/$n" || fail_apply "installing $n failed"
+        done
+        rmdir "$CORES/.slot-$target_slot" 2>/dev/null || true
+    fi
+    printf '%s\n' "$SLOT" > "$CORES/.live.new" 2>/dev/null && mv -f "$CORES/.live.new" "$CORES/.live"
+    sync
+
+    slots_set "$target_slot" "$pkg_ver"
+    # After the switch: without one there is no result to report at the next start.
+    write_boot_slot "$target_slot"
+    { printf 'from_version=%s\nfrom_slot=%s\nto_version=%s\nto_slot=%s\nboot_id=%s\n' \
+        "$VERSION" "$SLOT" "$pkg_ver" "$target_slot" "$BOOT_ID" > "$PENDING.new" &&
+        mv -f "$PENDING.new" "$PENDING"; } || true
+    # The switch is done: nothing below may turn it into a failure.
+    rm -rf "$work" 2>/dev/null || true
+    rm -f "$FETCHED" "$pkg" 2>/dev/null || true   # installed: the slot holds it now, free the card space
+    sync
+    set_status "done $pkg_ver (slot $target_slot)"
+    echo "done $pkg_ver (slot $target_slot)"
+}
+
+cmd_switch() {
+    want="${1:-$(other_slot "$(default_slot)")}"
+    case "$want" in
+        a|b) ;;
+        *) echo "pocket-update: slot must be 'a' or 'b'" >&2; exit 1 ;;
+    esac
+    can_start "$want" || fail_apply "there is no complete system to go back to"
+    write_boot_slot "$want"
+    rm -f "$PENDING"   # a manual switch is not an update result
+    set_status "switched to slot $want"
+    echo "switched to slot $want"
+}
+
+# cmd_rescue: S07pocket-rescue gives this system up. The other one comes back on trial,
+# says so ("X didn't start: back on Y") and does not start a watch of its own.
+cmd_rescue() {
+    want=$(other_slot "$SLOT")
+    can_start "$want" || fail_apply "there is no complete system to go back to"
+    write_boot_slot "$want"
+    boot_rw
+    put_boot pocket-boot-fallback "from=$SLOT to=$want tries=cuts" || true
+    boot_ro
+    { printf 'from_version=%s\nfrom_slot=%s\nto_version=%s\nto_slot=%s\nboot_id=%s\n' \
+        "$(slot_version "$want")" "$want" "$VERSION" "$SLOT" "$BOOT_ID" > "$PENDING.new" &&
+        mv -f "$PENDING.new" "$PENDING"; } 2>/dev/null || true
+    sync
+    echo "back to slot $want"
+}
+
+can_start() {
+    # An install that was cut off left nothing that can start there: "b=" with no version,
+    # and (the note may be lost with the power) a blank start of the slot.
+    [ "$1" = "$SLOT" ] || ! { grep -q "^$1=\$" "$SLOTS" 2>/dev/null || slot_blank "$(slot_dev "$1")"; }
+}
+
+case "${1:-status}" in
+    status)   cmd_status ;;
+    list)     cmd_list ;;
+    check)    cmd_check ;;
+    download) cmd_download ;;
+    cancel)   cmd_cancel ;;
+    discard)  cmd_discard ;;
+    apply)    shift; cmd_apply "${1:-}" ;;
+    switch)   shift; cmd_switch "${1:-}" ;;
+    rescue)   cmd_rescue ;;
+    settle)   settle_cores ;;
+    *)
+        echo "Usage: pocket-update {status|list|check|download|cancel|discard|apply <pkg>|switch [a|b]|rescue|settle}" >&2
+        exit 1
+        ;;
+esac

@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_STELLA2014
+	bool "libretro-stella2014"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: Atari 2600 (Stella 2014).
+	  Installs /usr/lib/libretro/stella2014_libretro.so for the PocketOS
+	  in-process libretro host. Systems: atari2600.
+
+	  https://github.com/libretro/stella2014-libretro
+
+comment "libretro-stella2014 needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

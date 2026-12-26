@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Pause drawer sub-views: display & sound (core options: games_core_opts.c). Both
+ * looks from gp_lay() (modern 56-64 px rows in the 408 px drawer, console
+ * 84 px rows in the 520 px drawer). Cheats moved to games_cheats.c. */
+#include "domains/games/games_menu_sub.h"
+#include "domains/games/games_core_opts.h"
+#include "domains/games/games_fx_sys.h"
+#include "domains/games/games_pause_priv.h"
+#include "domains/games/retroarch.h"
+#include "domains/games/retroarch_bezel.h"
+#include "domains/games/retroarch_fx.h"
+#include "domains/games/retroarch_tone.h"
+#include "core/draw.h"
+#include "domains/games/games_ui.h"
+#include "core/icons.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int g_sel = 0, g_last = -1;
+static kb_slide_t g_slide;
+
+void games_sub_reset(gmenu_view_t view) { if (view == GMENU_CORE_OPTS) games_core_opts_open(); g_sel = 0; g_last = -1; kb_slide_jump(&g_slide); }
+
+/* Display rows: picture, shape, bezel (systems that have one), sound filter, reset. */
+enum { D_PICTURE, D_SHAPE, D_BEZEL, D_SOUND, D_RESET };
+static int disp_rows(void) { return ra_bezel_has() ? 5 : 4; }
+static int disp_row(int i) { return i >= D_BEZEL && !ra_bezel_has() ? i + 1 : i; }
+
+int games_sub_on_action(app_ctx_t *ctx, gmenu_view_t view, input_action_t act) {
+    if (view == GMENU_CORE_OPTS) return games_core_opts_on_action(ctx, act);
+    if (act == ACT_BACK) return 1;
+    if (view == GMENU_DISPLAY) {
+        if (act == ACT_UP)   { g_sel = (g_sel + disp_rows() - 1) % disp_rows(); return 0; }
+        if (act == ACT_DOWN) { g_sel = (g_sel + 1) % disp_rows(); return 0; }
+        ra_fx_cfg_t *fx = ra_fx_cfg();
+        int d = (act == ACT_RIGHT || act == ACT_CONFIRM) ? +1 : (act == ACT_LEFT ? -1 : 0);
+        int row = disp_row(g_sel);
+        if (row == D_PICTURE && d) { fx->shader = (ra_shader_t)((fx->shader + d + RA_SHADER_COUNT) % RA_SHADER_COUNT); retroarch_mark_fx_dirty(); }
+        else if (row == D_SHAPE && d) { fx->aspect = (ra_aspect_t)((fx->aspect + d + RA_ASPECT_COUNT) % RA_ASPECT_COUNT); retroarch_mark_fx_dirty(); }
+        else if (row == D_BEZEL && d) { fx->bezel = !fx->bezel; retroarch_mark_fx_dirty(); }
+        else if (row == D_SOUND && d) fx->tone = (fx->tone + d + RA_TONE_COUNT) % RA_TONE_COUNT;
+        else if (row == D_RESET && act == ACT_CONFIRM) {
+            games_fx_sys_defaults();
+            shell_toast(ctx, "Display and sound are back to their defaults", 0);
+        } else return 0;
+        games_fx_sys_save();   /* kept for every game of this system */
+        return 0;
+    }
+    return 0;
+}
+
+static void render_display(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t hcap) {
+    const theme_t *th = app_theme(ctx);
+    font_ctx_t *f = app_font(ctx);
+    gp_lay_t L = gp_lay();
+    const ra_fx_cfg_t *fx = ra_fx_cfg();
+    gp_header(ctx, r, "Display & sound", NULL, th->muted);
+    char v0[40], v1[40];
+    kb_copy(v0, sizeof(v0), ra_fx_shader_name(fx->shader));
+    kb_copy(v1, sizeof(v1), ra_fx_aspect_name(fx->aspect));
+    static const char *const lbl[5] = {"Picture", "Shape", "Bezel", "Sound filter", "Reset"};
+    int n = disp_rows();
+    gui_slide_hold(&g_slide, NULL, &g_last, g_sel, n - 1);
+    const char *val[4] = {v0, v1, fx->bezel ? "On" : "Off", ra_tone_name(fx->tone)};
+    int rh = L.console ? L.row_h + 32 : 62, fit = L.console ? (L.bot - L.top + L.gap) / n - L.gap : rh;
+    if (rh > fit) rh = fit;   /* five rows in the console drawer */
+    int pitch = rh + (L.console ? L.gap : 10), y0 = L.console ? L.top : 88;
+    for (int i = 0; i < n; ++i) kb_row(r, th, L.x, y0 + i * pitch, L.w, rh, 0);
+    kb_focus_slide(r, th, &g_slide, L.x, y0 + g_sel * pitch, L.w, rh);
+    for (int k = 0; k < n; ++k) {
+        int i = disp_row(k), ry = y0 + k * pitch, foc = (k == g_sel);
+        SDL_Color fg = kb_row_fg(th, foc), mu = kb_row_muted(th, foc);
+        if (L.console) {   /* title on top, a full-width stepper under it */
+            font_draw(f, r, lbl[i], L.x + 20, ry + (rh - 62 - L.px1) / 2 - 1, L.px1, FONT_SEMIBOLD, fg);
+            if (i < D_RESET) gp_stepper(ctx, r, L.x + 16, ry + rh - 62, L.w - 32, 48, val[i], foc);
+            else font_draw_ellipsis(f, r, "How this system starts out", L.x + 20, ry + rh - 50, L.w - 40, L.px2, FONT_REGULAR, mu);
+        } else if (i < D_RESET) {
+            font_draw(f, r, lbl[i], L.x + 16, kb_ty(ry + rh / 2, 18), 18, FONT_MEDIUM, fg);
+            gp_stepper(ctx, r, L.x + L.w - 196, ry + 14, 184, 34, val[i], foc);
+        } else {
+            font_draw(f, r, lbl[i], L.x + 16, ry + 8, 18, FONT_MEDIUM, fg);
+            font_draw_ellipsis(f, r, "How this system starts out", L.x + 16, ry + 34, L.w - 32, 16, FONT_REGULAR, mu);
+        }
+    }
+    int row = disp_row(g_sel);
+    if (row == D_PICTURE)    snprintf(help, hcap, "%s kept for this system's games.", ra_fx_shader_desc(fx->shader));
+    else if (row == D_SHAPE) snprintf(help, hcap, "%s kept for this system's games.", ra_fx_aspect_desc(fx->aspect));
+    else if (row == D_BEZEL) snprintf(help, hcap, "%s kept for this system's games.", fx->aspect == RA_ASPECT_4_3
+                                      ? "No room for it while the picture fills the screen." : "The handheld's own frame around the picture.");
+    else if (row == D_SOUND) snprintf(help, hcap, "%s you hear it when you resume. Kept for this system's games.", ra_tone_desc(fx->tone));
+    else                     snprintf(help, hcap, "A puts back the look and sound this system starts with.");
+}
+
+void games_sub_render(app_ctx_t *ctx, SDL_Renderer *r, gmenu_view_t view,
+                      const char *con_tag, SDL_Color brand, char *help_out, size_t help_cap) {
+    (void)brand; (void)con_tag;
+    if (view == GMENU_DISPLAY) render_display(ctx, r, help_out, help_cap);
+    else                       games_core_opts_render(ctx, r, help_out, help_cap);
+}
+
+const char *games_sub_hint(gmenu_view_t view) {
+    if (view == GMENU_DISPLAY)   return disp_row(g_sel) == D_RESET ? "[A] Reset  [Up/Dn] Move  [B] Back" : "[</>] Change  [Up/Dn] Move  [B] Back";
+    return games_core_opts_hint();
+}

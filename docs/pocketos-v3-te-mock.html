@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="frost">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PocketOS V3 · Keybed mock</title>
+<style>
+/* ==========================================================================
+   PocketOS V3 "Keybed": pocket-instrument UI on a frosted keyboard colourway.
+   9 screens x 3 themes, 1024x768, flat SDL2-mappable primitives only.
+   URL params for screenshots: ?s=<screen-id>&t=<theme>[&z=0.5][&d=1 white shell]
+   Fonts: Inter is loaded from the repo (frontend/assets/fonts), no network.
+   Palette families: white, grey, yellow, blue, green, red (+ near-black ink).
+   ========================================================================== */
+@font-face{font-family:"Inter";src:url("../frontend/assets/fonts/Inter-Regular.ttf") format("truetype");font-weight:100 900}
+
+[data-theme="frost"]{            /* 1. Frost (light, default): white band and keys on a very light grey case, sage modifiers */
+  --bg:#E8EAE9; --band:#FFFFFF; --surface:#FFFFFF; --surface_2:#C4CCC8; --track:#D3D7D5; --control:#7C8381; --focus_fill:#FFFFFF;
+  --text:#1C201F; --muted:#4A504E; --focus_ring:#1C201F;
+  --accent:#2F62D0; --accent_fg:#FFFFFF; --accent_ink:#2857BE;
+  --esc:#4CAC45; --esc_fg:#1C201F; --esc_ink:#1F7322;
+  --play:#F5C400; --play_fg:#1C201F;
+  --danger:#D23227; --danger_fg:#FFFFFF; --danger_ink:#BC2A20;
+  --display_bg:#161718; --display_ink:#F2F4F3; --display_muted:#A3A9A7; --display_line:#343637; --display_yellow:#F8C800; --display_red:#F0554A;
+  --veil:rgba(255,255,255,.86);
+  --icon_line:#1C201F; --icon_body:#FFFFFF; --icon_ink:#1C201F; --icon_esc:#1F7322;   /* app icons: ink outline around a white body */
+}
+[data-theme="onyx"]{             /* 2. Onyx (night): near-black case, charcoal keys, soft grey legends; no bright white */
+  --bg:#18181A; --band:#2D2D2F; --surface:#2D2D2F; --surface_2:#414143; --track:#3E3E40; --control:#7C7C7E; --focus_fill:#2D2D2F;
+  --text:#D2D2CE; --muted:#9A9A97; --focus_ring:#C4C4C0;
+  --accent:#2F5EC0; --accent_fg:#E6E6E2; --accent_ink:#7C9DE6;
+  --esc:#46A040; --esc_fg:#111213; --esc_ink:#5BB354;
+  --play:#E0B400; --play_fg:#111213;
+  --danger:#B8302A; --danger_fg:#E6E6E2; --danger_ink:#E8857B;
+  --display_bg:#060607; --display_ink:#CDCDC9; --display_muted:#8F8F8C; --display_line:#252527; --display_yellow:#E0B400; --display_red:#E0564C;
+  --veil:rgba(6,6,7,.88);
+  --icon_line:#B4B4B0; --icon_body:#B4B4B0; --icon_ink:#18181A; --icon_esc:#1E6E22;   /* app icons: solid soft-grey body, dark details (never light line art) */
+}
+[data-theme="smoke"]{            /* 3. Smoke (dim rooms): mid-charcoal case, graphite keys, soft grey legends */
+  --bg:#353535; --band:#474747; --surface:#474747; --surface_2:#595959; --track:#575757; --control:#989898; --focus_fill:#474747;
+  --text:#D4D4D0; --muted:#B8B8B5; --focus_ring:#C8C8C4;
+  --accent:#2F5EC0; --accent_fg:#E6E6E2; --accent_ink:#8AA8EA;
+  --esc:#46A040; --esc_fg:#111213; --esc_ink:#68BE60;
+  --play:#E0B400; --play_fg:#111213;
+  --danger:#B8302A; --danger_fg:#E6E6E2; --danger_ink:#EE958B;
+  --display_bg:#232323; --display_ink:#CFCFCB; --display_muted:#9C9C99; --display_line:#343434; --display_yellow:#E0B400; --display_red:#E0564C;
+  --veil:rgba(28,28,28,.88);
+  --icon_line:#C2C2BE; --icon_body:#C2C2BE; --icon_ink:#2A2A2A; --icon_esc:#1E6E22;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{--ui:"Inter","Noto Sans","Helvetica Neue","Segoe UI","DejaVu Sans",Arial,sans-serif;
+     --mono:"JetBrains Mono","IBM Plex Mono","Noto Sans Mono","DejaVu Sans Mono",monospace}
+.scr{--mono:var(--ui);font-feature-settings:"tnum" 1,"ss01" 1,"cv11" 1}
+body{background:#E3E6E5;color:#1C201F;font:16px/1.5 var(--ui);padding:0 0 80px}
+
+/* ------------------------------ doc chrome ------------------------------ */
+.doc{max-width:1080px;margin:0 auto;padding:44px 28px 8px}
+.doc h1{font:600 44px/1.1 var(--ui);letter-spacing:-2px}
+.doc h1 small{font:700 14px var(--mono);letter-spacing:2px;color:#2857BE;display:block;margin-bottom:8px}
+.doc h2{font:800 20px var(--ui);margin:30px 0 10px;padding-top:14px;border-top:2px solid #1C201F}
+.doc h2 i{font:700 14px var(--mono);font-style:normal;color:#4A504E;margin-right:10px}
+.doc p,.doc li{max-width:900px;color:#2B302E}
+.doc ul{padding-left:20px}.doc li{margin:5px 0}
+.doc code{font:13px var(--mono);background:#FFFFFF;border:1px solid #CBD1CE;border-radius:4px;padding:1px 5px}
+.doc table{border-collapse:collapse;margin:8px 0;font-size:14px;width:100%;background:#FFFFFF}
+.doc th,.doc td{border:1px solid #CBD1CE;padding:5px 9px;text-align:left;vertical-align:top}
+.doc th{background:#C6CDCA;font:700 13px var(--mono)}
+td.n{text-align:right;font-family:var(--mono)} td.bad{background:#D23227;color:#fff;font-weight:700}
+.sw{display:inline-block;width:18px;height:18px;border:1px solid #1C201F;vertical-align:-4px;margin-right:6px}
+.fnrow{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.fnrow div{border-radius:12px;padding:6px 12px;font:600 14px var(--mono)}
+.bar{position:sticky;top:0;z-index:9;background:#1C201F;padding:10px 20px;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.bar b{font:700 13px var(--mono);letter-spacing:2px;color:#A3A9A7;margin:0 4px 0 12px}
+.bar button,.bar a{font:700 14px var(--ui);color:#1C201F;background:#FFFFFF;border:2px solid #747B79;border-bottom-width:5px;border-radius:8px;padding:4px 11px;cursor:pointer;text-decoration:none}
+.bar a{background:#C6CDCA}
+.bar .on{background:#F5C400;border-color:#857000}
+.shot{margin:44px auto 0;width:1024px}
+.shot h3{font:800 20px var(--ui)}
+.shot h3 i{font:700 14px var(--mono);font-style:normal;color:#2857BE;margin-right:10px}
+.shot .cap{font-size:15px;color:#4A504E;margin:2px 0 14px}
+.frame{width:1024px;height:768px;outline:2px solid #1C201F;outline-offset:6px}
+.ctl{display:none}
+/* generic white handheld body (no logos) */
+body.device .dev{position:relative;width:1186px;height:1580px;background:#F7F8F8;border:3px solid #CDCDC7;border-radius:76px;padding:57px 0 0 57px}
+body.device .frame{outline:0;box-sizing:content-box;border:22px solid #121212;border-radius:20px;overflow:hidden}
+body.device .ctl{display:block;position:absolute;left:0;top:880px;width:1180px;height:700px}
+.ctl i{position:absolute;display:block;background:#E3E3DF;border:3px solid #C3C3BD;font:800 32px/86px var(--ui);font-style:normal;color:#A3A39C;text-align:center}
+body.bare{padding:0;background:#000}
+body.bare.device{background:#8A908E}
+body.bare.device .shot{margin:24px}
+body.bare .doc,body.bare .bar,body.bare .shot h3,body.bare .shot .cap{display:none}
+body.bare .shot{margin:0;display:none}
+body.bare .shot.pick{display:block}
+body.bare .frame{outline:0}
+
+/* ============================ device UI (1024x768) ============================
+   FLAT: hierarchy is tonal fill steps only. No outlines, lips, rules or hairlines.
+   Border budget (the only strokes): focus ring, overlay panel edge, video preview frame. */
+.scr{position:relative;width:1024px;height:768px;background:var(--bg);color:var(--text);font:500 20px/1.25 var(--ui);overflow:hidden}
+.scr svg{display:block;flex:none}
+.m{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.el{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.abs,.scr .key,.scr .disp,.scr .row,.scr .cell{position:absolute}
+.lab{font:500 16px/1.2 var(--mono);color:var(--muted);display:flex;align-items:center;gap:8px}
+.t30{font:600 30px/1.12 var(--ui);letter-spacing:-.8px}.t24{font:600 24px/1.2 var(--ui);letter-spacing:-.5px}
+.t20{font:600 20px/1.25 var(--ui);letter-spacing:-.2px}.s18{font:400 18px/1.3 var(--ui);color:var(--muted)}.s16{font:500 16px/1.3 var(--mono);color:var(--muted)}
+/* marker = small rounded-square colour chip */
+.dot{display:inline-block;width:14px;height:14px;border-radius:4px;background:var(--control);flex:none}
+.dot.a{background:var(--accent)}.dot.r{background:var(--danger)}.dot.p{background:var(--play)}.dot.e{background:var(--esc)}
+.pm{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--play);color:var(--play_fg)}
+.sec{position:absolute;height:20px;display:flex;justify-content:space-between;font:500 16px/20px var(--mono);color:var(--muted);white-space:nowrap}
+.sec b{font-weight:500}
+
+/* top band 70 / hint bar 62: tonal band, no rules */
+.top{position:absolute;left:0;top:0;width:1024px;height:70px;display:flex;align-items:center;padding:0 32px;gap:12px;background:var(--band)}
+.top .ix{font:500 18px/1.4 var(--mono);color:var(--muted);margin-top:6px}
+.top h1{font:600 28px/1.3 var(--ui);letter-spacing:-.9px;white-space:nowrap}
+.top .crumb{font:500 18px/1.4 var(--mono);color:var(--muted);margin-top:6px}
+.top .r{margin-left:auto;display:flex;align-items:center;gap:14px;font:500 18px/1 var(--mono)}
+.sg{flex:none;display:block}
+.logo{display:flex;gap:3px;align-items:flex-end}
+.logo i{width:10px;height:20px;background:var(--surface_2);border-radius:3px}
+.logo i.p{background:var(--play);width:22px}.logo i.m{background:var(--danger)}
+.top h1.brand{font-weight:700;letter-spacing:-.6px}.top h1.brand .os{color:var(--accent_ink)}
+.top svg.logo{display:block;flex:none;clip-path:inset(0 round 6px)}
+.hint{position:absolute;left:0;top:706px;width:1024px;height:62px;display:flex;align-items:center;padding:0 32px;gap:22px;background:var(--bg)}
+.hk{display:flex;align-items:center;gap:9px;font:500 18px var(--ui);color:var(--text);white-space:nowrap}
+.kc{min-width:36px;height:36px;padding:0 9px;border-radius:10px;background:var(--surface);color:var(--text);font:700 16px/1 var(--mono);display:grid;place-items:center}
+.kc.A{background:var(--accent);color:var(--accent_fg)}
+.kc.B{background:var(--esc);color:var(--esc_fg)}
+.kc.mod{background:var(--surface_2)}
+.hint .meta{margin-left:auto;font:500 16px var(--mono);color:var(--muted)}
+
+/* key: one flat filled rounded rect. SDL2: draw_rrect(face) */
+.key{border-radius:12px;background:var(--surface);color:var(--text);display:flex;align-items:center;justify-content:center;gap:10px}
+.key.mod{background:var(--surface_2)}
+.key.pri{background:var(--accent);color:var(--accent_fg)}
+.key.inv{background:var(--text);color:var(--bg)}
+.key.dng{background:var(--danger);color:var(--danger_fg)}
+.key.play{background:var(--play);color:var(--play_fg)}.key.play .s16{color:var(--play_fg)}
+.key .ix{position:absolute;left:12px;top:10px;font:500 16px/1 var(--mono);color:var(--muted)}
+.key .tr{position:absolute;right:10px;top:10px}
+.key.mod .ix,.key.mod .s16{color:var(--text)}.key.pri .ix,.key.pri .s16{color:var(--accent_fg)}
+/* FOCUS: the only stroke. Keys / display: 3 px ring, 2 px gap. Rows / cells: tonal fill + 3 px inset ring. */
+.key.focus,.disp.focus{outline:3px solid var(--focus_ring);outline-offset:2px}
+.row{border-radius:14px}.cell{border-radius:18px}
+.row.focus,.cell.focus,.row.sel{background:var(--focus_fill)}
+.row.focus::after,.cell.focus::after{content:"";position:absolute;inset:0;border:3px solid var(--focus_ring);border-radius:inherit;pointer-events:none}
+.disp{background:var(--display_bg);color:var(--display_ink);border-radius:18px;overflow:hidden}
+.disp .lab,.disp .s16,.disp .s18{color:var(--display_muted)}
+.dwf{fill:var(--display_ink)}.dyf{fill:var(--display_yellow)}.drf{fill:var(--display_red)}
+.art{position:absolute;overflow:hidden;border-radius:8px}
+/* progress / slider: tonal track, ink fill, round thumb */
+.pb{display:inline-block;height:10px;border-radius:5px;background:var(--track);position:relative;vertical-align:middle}
+.pb i{position:absolute;left:0;top:0;height:10px;background:var(--text);border-radius:5px}
+.pb b{position:absolute;top:-6px;width:22px;height:22px;margin-left:-11px;background:var(--text);border-radius:50%}
+/* scrub: tonal track, ink fill, round yellow playhead, time labels */
+.rul{position:absolute;height:46px}
+.rul .tr{position:absolute;left:0;top:4px;width:100%;height:12px;border-radius:6px;background:var(--track)}
+.rul .fl{position:absolute;left:0;top:4px;height:12px;border-radius:6px;background:var(--text)}
+.rul .hd{position:absolute;top:-3px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:var(--play);box-shadow:0 0 0 3px var(--bg)}
+.rul .n{position:absolute;top:28px;font:500 16px/1.1 var(--mono);color:var(--muted);transform:translateX(-50%)}
+.rul .n.s{transform:none}.rul .n.e{transform:translateX(-100%)}
+/* pill toggle with a round knob; state = knob position (never colour alone) */
+.sw2{width:56px;height:30px;border-radius:15px;background:var(--control);position:relative;flex:none}
+.sw2 b{position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:var(--bg)}
+.sw2.on{background:var(--accent)}.sw2.on b{left:30px;background:var(--accent_fg)}
+.led{display:block;width:30px;height:16px;border-radius:8px;background:var(--control)}
+.led::after{content:"";position:absolute;left:3px;top:3px;width:10px;height:10px;border-radius:50%;background:var(--bg)}
+.led.on{background:var(--accent)}.led.on::after{left:17px;background:var(--accent_fg)}
+.tabs{position:absolute;left:32px;top:82px;display:flex;gap:6px;align-items:center;width:960px;height:48px}
+.tabs span{font:500 20px/44px var(--ui);color:var(--muted);height:44px;padding:0 16px;border-radius:12px;letter-spacing:-.2px}
+.tabs span.on{color:var(--bg);font-weight:600;background:var(--text)}
+.tabs .cnt{margin-left:auto;font:500 16px/44px var(--mono);padding:0}
+.scrim{position:absolute;left:0;top:0;width:1024px;height:706px;background:var(--veil)}
+.panel{position:absolute;background:var(--bg);border:2px solid var(--control);border-radius:22px}   /* border budget: overlay panels */
+.cov{left:0;top:0;width:228px;height:190px;overflow:hidden;border-radius:14px}.sys{left:10px;top:10px;border-radius:8px}
+.cell.focus .cov{left:9px;top:9px;width:210px;height:178px;border-radius:10px}.cell.focus .sys{left:17px;top:17px}
+.knob .tk{stroke:var(--control)}.knob .tk.l{stroke:var(--text)}
+.ai{stroke:var(--icon_line);stroke-linecap:round;stroke-linejoin:round;fill:none}.ai .ns{stroke:none}.ai .fn{fill:none}.ai .fw{fill:var(--icon_body)}.ai .fs{fill:var(--surface_2)}.ai .fk{fill:var(--icon_ink)}.ai .sd{stroke:var(--icon_ink)}
+.ai .fa{fill:var(--accent)}.ai .fe{fill:var(--esc)}.ai .fp{fill:var(--play)}.ai .fr{fill:var(--danger)}.ai .se{stroke:var(--icon_esc)}
+.spec{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}.spec>div{flex:1;min-width:440px;padding:16px 18px;border-radius:16px;background:var(--bg);color:var(--text)}
+.spec .rw{display:flex;align-items:center;gap:14px;margin:8px 0;flex-wrap:wrap}.spec .rw b{font:500 13px var(--ui);width:30px;color:var(--muted)}
+.pk .face{fill:var(--kf)}.pk .mk{fill:var(--km)}
+</style>
+</head>
+<body>
+
+<div class="doc">
+  <h1><small>POCKETOS V3 · DIRECTION D · 1024×768 · 3.95" · CONTROLLER ONLY</small>keybed</h1>
+  <p style="margin-top:10px;font-size:18px">A flat, borderless pocket instrument in a frosted keyboard colourway. Hierarchy is tonal fill only: a light case, white keys and band, sage modifier keys, and exactly four accent keys with one job each. Labels are lower-case and numbered, in one modern grotesk with tabular figures. Nothing retro, no skeuomorphic props. Original artwork: no third-party marks, product names or faceplates.</p>
+
+  <h2><i>01</i>principles</h2>
+  <ul>
+    <li><b>Flat and not bordered.</b> No outlines, lips, rules, hairlines or drop shadows anywhere. A surface is one solid rounded fill; depth is a tonal step (case → key → band). Strokes are spent only where the border budget below allows.</li>
+    <li><b>White, sage, and four single keys.</b> Most of every screen is white and very light grey. Blue, green, yellow and red each appear on one key or one chip at a time.</li>
+    <li><b>One colour, one job</b> (table below). Focus is none of them: it is always the ink ring.</li>
+    <li><b>State is shape, not colour.</b> A toggle is a pill whose round knob moves; a meter is a fill length; a lit knob tick is longer and thicker. Colour only reinforces.</li>
+    <li><b>Number everything.</b> <code>01 music</code>, <code>02 video</code>, row <code>214</code>, <code>ch 04 / 17</code>. Lower-case labels, tabular figures.</li>
+    <li><b>Small and precise, never tiny.</b> 16 px is the floor. Precision comes from medium weights, tight tracking, strict alignment and whitespace.</li>
+    <li><b>Soft geometry.</b> Keys 12 px radius, rows 14, cells and display 18, panels 22, chips 4–10, pills fully round.</li>
+  </ul>
+
+  <h2><i>02</i>the four-colour function code</h2>
+  <div class="fnrow" id="fnrow"></div>
+  <table>
+    <tr><th>Colour</th><th>Keyboard role it comes from</th><th>Tokens</th><th>Means, everywhere</th></tr>
+    <tr><td>Blue</td><td>Enter</td><td><code>accent</code> <code>accent_fg</code> <code>accent_ink</code></td><td>Confirm. The <code>A</code> hint chip, the one primary key on a screen, and “on” (toggle pill fill, selected-rail bar).</td></tr>
+    <tr><td>Green</td><td>Esc</td><td><code>esc</code> <code>esc_fg</code> <code>esc_ink</code></td><td>Leave safely. The <code>B</code> hint chip.</td></tr>
+    <tr><td>Yellow</td><td>Spacebar</td><td><code>play</code> <code>play_fg</code></td><td>Playback. The wide Play / Pause key, the round playhead, the playing-row chip, play state in the display.</td></tr>
+    <tr><td>Red</td><td>The plus-shaped knob</td><td><code>danger</code> <code>danger_fg</code> <code>danger_ink</code></td><td>The volume encoder, and anything you cannot undo (Delete, Power off). Never default focus.</td></tr>
+    <tr><td>White</td><td>Alpha keys</td><td><code>surface</code></td><td>Ordinary keys, including the <code>X</code> and <code>Y</code> hint chips.</td></tr>
+    <tr><td>Sage grey</td><td>Modifiers and F-row</td><td><code>surface_2</code></td><td>Navigation and secondary keys: <code>L1 R1 L2 R2 MENU</code> chips, 07–09 on Home, seek keys, parameter keys.</td></tr>
+  </table>
+  <p>Legends: white on blue and red, dark ink on yellow and green (white on the reference green is only about 3:1). Yellow never carries meaning by itself on a light surface: the playing chip holds an ink play glyph, and scrub progress is an ink fill with the yellow playhead at its end.</p>
+
+  <h2><i>03</i>focus</h2>
+  <ul>
+    <li><b>Keys, display window:</b> a 3 px <code>focus_ring</code> ring with a 2 px gap of canvas. The key fill never changes, so an accent key looks the same focused or not, plus the ring.</li>
+    <li><b>Rows and cells:</b> a tonal fill step (<code>focus_fill</code>) plus a 3 px inset <code>focus_ring</code> ring. In a cover cell the cover steps in 9 px so the ring never sits on artwork.</li>
+    <li><b>Selected but not focused</b> (settings rail): the same tonal fill and a 5 px blue bar, no ring.</li>
+    <li>The ring is achromatic ink (Frost) or soft grey (Onyx, Smoke): 11–14:1 against every surface it sits on, and never one of the four accents. A borderless alternative (fill change only) was rejected: the largest tonal step available without breaking text contrast is about 1.3:1, far short of 3:1.</li>
+  </ul>
+
+  <h2><i>04</i>border budget</h2>
+  <table>
+    <tr><th>Where a stroke is used</th><th>Stroke</th><th>Why tonal fill alone is not enough</th></tr>
+    <tr><td>Focus ring (every focusable)</td><td>3 px <code>focus_ring</code></td><td>Focus must be ≥ 3:1 and unmistakable; the largest tonal step available is about 1.3:1.</td></tr>
+    <tr><td>Overlay panels: Control Center, confirm modal, sheets, toasts</td><td>2 px <code>control</code></td><td>Stands in for a shadow: lifts the panel off the veiled screen, where panel and veil differ by only 1.1–1.3:1.</td></tr>
+    <tr><td>Video preview frame</td><td>2 px <code>control</code></td><td>Video content can be any colour, including the case colour; the frame keeps the 16:9 area defined on dark scenes and in the dark themes.</td></tr>
+  </table>
+  <p>Nothing else is stroked. Keys, cards, rows, tabs, hint chips and both bars are borderless tonal fills. Toggle pills do not need a border: the off pill is <code>control</code> (≥ 3:1 on every surface) and the state is the knob position.</p>
+
+  <h2><i>05</i>type</h2>
+  <ul>
+    <li><b>Inter</b> (already bundled), lower-case for all chrome: titles 28–30 px SemiBold with −0.8 px tracking, headings 24 px, primary 20–21 px, secondary 18 px Regular. User content keeps its own capitalisation.</li>
+    <li><b>No second typeface.</b> Numerals use Inter’s tabular figures so columns and clocks never jitter; display time is 64 px SemiBold. In SDL2 draw digits in fixed-advance cells if the text path has no OpenType shaping.</li>
+    <li>Floor is 16 px. <span class="selfcheck"></span></li>
+  </ul>
+
+  <h2><i>06</i>motifs and their SDL2 mapping (no lips, no borders)</h2>
+  <table>
+    <tr><th>Motif</th><th>Where</th><th>SDL2 primitives</th></tr>
+    <tr><td>Flat key</td><td>All buttons, 3 × 3 keypad, hint chips, tabs</td><td>One <code>draw_rrect(face, x,y,w,h, 12)</code>. Hint chips radius 10.</td></tr>
+    <tr><td>Focus ring (keys, display)</td><td>Focused key</td><td><code>draw_rrect(focus_ring, x-5,y-5,w+10,h+10, 17)</code>, <code>draw_rrect(bg, x-2,y-2,w+4,h+4, 14)</code>, then the key. Three fills, no stroke routine needed.</td></tr>
+    <tr><td>Focus row / cell</td><td>Lists, covers, Continue</td><td><code>draw_rrect(focus_ring, …, 14)</code> then <code>draw_rrect(focus_fill, inset 3, 11)</code>.</td></tr>
+    <tr><td>Video preview frame</td><td>Video Controls</td><td><code>draw_rrect(control)</code> 772 × 436 behind the 768 × 432 texture blit.</td></tr>
+    <tr><td>Top band</td><td>Every screen</td><td><code>draw_rect(band, 0,0,1024,70)</code>. No rule line. The hint bar has no band.</td></tr>
+    <tr><td>Display window</td><td>Now Playing, Home, mini player, timecode</td><td><code>draw_rrect(display_bg, …, 18)</code>; cover art is an <code>SDL_Texture</code> blit; the waveform is one <code>draw_rrect</code> per bar from a cached peak table (or a cached texture).</td></tr>
+    <tr><td>Scrub</td><td>Music, video</td><td>12 px <code>draw_rrect(track)</code>, <code>draw_rrect(text)</code> fill, a 32 px <code>bg</code> circle then a 26 px <code>play</code> circle for the playhead.</td></tr>
+    <tr><td>Progress / slider</td><td>Continue, brightness</td><td>10 px <code>draw_rrect(track)</code> + <code>draw_rrect(text)</code>; slider thumb is a 22 px <code>text</code> circle.</td></tr>
+    <tr><td>Pill toggle</td><td>Settings, Control Center keys</td><td><code>draw_rrect(on ? accent : control, w,h, h/2)</code> + a filled circle knob (<code>accent_fg</code> at the right when on, <code>bg</code> at the left when off).</td></tr>
+    <tr><td>Colour chip</td><td>Labels, playing row, modal</td><td>14 px <code>draw_rrect(colour, r 4)</code>; playing chip is 24 px with an ink triangle.</td></tr>
+    <tr><td>Plus-knob encoder</td><td>Volume (red), brightness (sage)</td><td>One flat plus sprite per colour, rotated with <code>SDL_RenderCopyEx</code>; 21 tick lines, lit ticks longer and thicker.</td></tr>
+    <tr><td>Veil</td><td>Control Center, modals</td><td>One <code>SDL_BLENDMODE_BLEND</code> fill of <code>veil</code>; the panel is <code>draw_rrect_bordered(bg, control, 2 px)</code>, radius 22. No blur.</td></tr>
+    <tr><td>Icons</td><td>Keys, rail</td><td>Pre-rendered sprite atlas per theme (see icon set).</td></tr>
+  </table>
+  <p>Cover art and the video frame in the mock are flat stand-ins for <code>SDL_Texture</code> blits.</p>
+
+  <h2><i>07</i>icon set</h2>
+  <ul>
+    <li><b>App icons</b> are small flat illustrations on a 48 px grid, drawn front-on: a 3 px round-capped ink outline, white fills, ink dots for small details, and exactly one accent each. The outline belongs to the drawing; it is not a container border.</li>
+    <li><b>Utility icons</b> are single-colour, 24 px grid, 2.5 px round strokes, tinted with the legend colour of the key they sit on.</li>
+    <li><b>SDL2:</b> both ship as pre-rendered sprite textures per theme (24 / 36 / 64 px for app icons, with a heavier outline in the 24 px cut; 24 / 28 px for utility icons, tinted via <code>SDL_SetTextureColorMod</code>).</li>
+  </ul>
+  <div class="spec" id="specimen"></div>
+
+  <h2><i>08</i>tuned for the white brick pro shell, and the dark colourways</h2>
+  <ul>
+    <li><b>Frost:</b> the case is a very light cool grey (<code>#E8EAE9</code>), one step below the shell’s white, so white keys and the white top band read as raised without any outline. Sage modifiers sit close to the body’s light-grey D-pad and ABXY.</li>
+    <li>The dark display window ties to the black bezel; overlays use a white veil, so the device never flashes dark in a bright room.</li>
+    <li><b>Smoke</b> is mid charcoal (<code>#353535</code> case, <code>#474747</code> keys and band, <code>#595959</code> modifiers) and <b>Onyx</b> is near-black for night. Both are neutral greys that get lighter as they come forward, with soft grey legends (no white anywhere) and the same four accent hues, slightly dimmed.</li>
+    <li>Colour budget per screen: one blue key, at most one yellow key, red only on the knob or a destructive key.</li>
+  </ul>
+
+  <h2><i>09</i>theme tokens</h2>
+  <div id="tokens"></div>
+  <h2><i>10</i>contrast (WCAG 2.x, computed live from the tokens above)</h2>
+  <p>Text pairs need 4.5:1; state indicators and the focus ring need 3:1. Rows marked “by design” are the flat look’s deliberate tonal steps: a key’s edge against the case is not a 3:1 boundary, so every key is identified by its label and icon, and every state by shape.</p>
+  <div id="contrast"></div>
+</div>
+
+<div class="bar">
+  <b>THEME</b>
+  <button data-t="frost">frost</button><button data-t="onyx">onyx</button><button data-t="smoke">smoke</button>
+  <b>SIZE</b>
+  <button data-z="1">1024 px</button><button data-z="0.4">40%</button><button data-z="0.3">Physical ≈ 3.95"</button>
+  <b>DEVICE</b><button id="devbtn">White Brick Pro shell</button>
+  <b>SCREENS</b><span id="jump" style="display:contents"></span>
+</div>
+<div class="doc" style="padding-top:14px;padding-bottom:0"><p>Arrow keys move focus on the screen under the pointer. The theme keys in settings → display are live. “Physical” assumes a ~96 dpi desktop monitor.</p></div>
+<div id="screens"></div>
+
+<script>
+/* ================================ icons ================================ */
+const IC={
+ music:'<path d="M9 17V4h10v11"/><rect x="4" y="15" width="5" height="5" fill="currentColor"/><rect x="14" y="13" width="5" height="5" fill="currentColor"/>',
+ video:'<rect x="3" y="5" width="18" height="14"/><path d="M10 9v6l5-3z" fill="currentColor"/>',
+ games:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+ reader:'<path d="M3 5h8v15H3zM13 5h8v15h-8z"/><path d="M6 9h2M6 13h2M16 9h2M16 13h2"/>',
+ photos:'<rect x="3" y="4" width="18" height="16"/><rect x="6.500" y="7.500" width="3" height="3" fill="currentColor"/><path d="M3 17l6-5 4 3 3-2 5 4"/>',
+ files:'<path d="M3 5h7l2 3h9v11H3z"/>',
+ recent:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/>',
+ search:'<circle cx="10" cy="10" r="6"/><path d="M15 15l5.500 5.500"/>',
+ settings:'<path d="M3 7h18M3 17h18"/><rect x="13" y="4" width="4" height="6" fill="currentColor"/><rect x="6" y="14" width="4" height="6" fill="currentColor"/>',
+ wifi:'<path d="M8.65 14.78A5 5 0 0 1 15.35 14.78M5.64 11.44A9.5 9.5 0 0 1 18.36 11.44M2.63 8.10A14 14 0 0 1 21.37 8.10"/><circle cx="12" cy="18.5" r="1.2" fill="currentColor"/>',
+ bt:'<path d="M7 7l10 10-5 4V3l5 4L7 17"/>',
+ vol:'<path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 9v6M20 6v12"/>',
+ mute:'<path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 9l5 6M21 9l-5 6"/>',
+ sun:'<rect x="8" y="8" width="8" height="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+ moon:'<path d="M19 14.500A8 8 0 0 1 9.500 5 8 8 0 1 0 19 14.500z"/>',
+ lock:'<rect x="5" y="11" width="14" height="9"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ dnd:'<circle cx="12" cy="12" r="9"/><path d="M7.500 12h9"/>',
+ cam:'<path d="M3 7h4l2-3h6l2 3h4v12H3z"/><rect x="9.500" y="10.500" width="5" height="5"/>',
+ power:'<path d="M12 3v9M7 6.500a8 8 0 1 0 10 0"/>',
+ restart:'<path d="M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5"/>',
+ full:'<path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/>',
+ cc:'<rect x="3" y="5" width="18" height="14"/><path d="M7 11h4M13 11h4M7 15h8"/>',
+ speed:'<path d="M4 18a9 9 0 1 1 16 0M12 14l4-6"/>',
+ aspect:'<rect x="3" y="6" width="18" height="12"/><path d="M7 10v4M17 10v4"/>',
+ audio:'<path d="M5 9v6M9 5v14M13 8v8M17 4v16M21 10v4"/>',
+ list:'<path d="M4 6h16M4 12h16M4 18h10"/>',
+ trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+ ctrl:'<rect x="2" y="7" width="20" height="10"/><path d="M6 12h4M8 10v4"/><rect x="15" y="11" width="2" height="2" fill="currentColor"/>',
+ sd:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 6v3M12 6v3"/>',
+ shield:'<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/>',
+ batt:'<rect x="2" y="7" width="18" height="10"/><path d="M22 10v4"/><rect x="5" y="10" width="9" height="4" fill="currentColor"/>',
+ info:'<rect x="3" y="3" width="18" height="18"/><path d="M12 11v6M12 7v1"/>',
+ shuffle:'<path d="M3 7h3c5 0 7 10 12 10h3M18 14l3 3-3 3M3 17h3c1.500 0 2.700-.900 3.800-2.200M21 7h-3c-1.500 0-2.700.900-3.800 2.200M18 4l3 3-3 3"/>',
+ repeat:'<path d="M4 11V6h16M17 3l3 3-3 3M20 13v5H4M7 21l-3-3 3-3"/>',
+ phones:'<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6"/><rect x="17" y="14" width="4" height="6"/>',
+ globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ bars:'<rect x="4" y="10" width="4" height="10" fill="currentColor"/><rect x="10" y="4" width="4" height="16" fill="currentColor"/><rect x="16" y="13" width="4" height="7" fill="currentColor"/>',
+ star:'<path d="M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z"/>',
+};
+/* status glyphs: drawn at 1:1 in the top band, wi-fi glyph also at 1.3x in network rows. Each entry is one tintable mask
+   (scripts/gen-icons.py, SPRITE_SET_STATUS). wi-fi = dot + three arcs on a 26 x 20 box, lit from the inside out for
+   level 1..4 (text), the rest control; off = the whole fan in control with a knocked-out muted slash. bolt = charging
+   mark on a 14 x 24 box, laid over the battery with a band-coloured cut-out (boltcut). Never an accent colour. */
+const SGB={wifi:'26 20',bolt:'14 24'};
+const SG={
+ wifi0:'<circle cx="13" cy="17.5" r="2.5"/>',
+ wifi1:'<path d="M8.99 13.04A6 6 0 0 1 17.01 13.04" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+ wifi2:'<path d="M5.64 9.33A11 11 0 0 1 20.36 9.33" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+ wifi3:'<path d="M2.29 5.61A16 16 0 0 1 23.71 5.61" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+ wifioff:'<defs><mask id="sgk" maskUnits="userSpaceOnUse" x="0" y="0" width="26" height="20"><rect width="26" height="20" fill="#fff"/><path d="M5.5 2.5l15 15" fill="none" stroke="#000" stroke-width="8" stroke-linecap="round"/></mask></defs><g mask="url(#sgk)"><circle cx="13" cy="17.5" r="2.5"/><path d="M8.99 13.04A6 6 0 0 1 17.01 13.04" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M5.64 9.33A11 11 0 0 1 20.36 9.33" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M2.29 5.61A16 16 0 0 1 23.71 5.61" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></g>',
+ wifislash:'<path d="M5.5 2.5l15 15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+ bolt:'<path d="M9 1.5L2 13.5h4.5L5 22.5l7-12H7.5z"/>',
+ boltcut:'<path d="M9 1.5L2 13.5h4.5L5 22.5l7-12H7.5z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
+};
+const sgl=(n,c)=>`<g style="color:var(--${c})">${SG[n]}</g>`;
+/* lv: -2 off, 0 on but not connected, 1..4 signal level. s: 1 top band, 1.3 network rows. */
+const wifi=(lv,s=1)=>`<svg class="sg" width="${Math.round(26*s)}" height="${Math.round(20*s)}" viewBox="0 0 26 20" fill="currentColor">${lv===-2?sgl('wifioff','control')+sgl('wifislash','muted'):[0,1,2,3].map(i=>sgl('wifi'+i,i<lv?'text':'control')).join('')}</svg>`;
+/* battery: 36 x 18 shell (2 px ring, radius 5) + 3 x 8 terminal, 28 x 10 fill inset 4 px, proportional to charge
+   (min 4 px). <= 15 % and not charging: the fill is danger_ink (red as a warning); the shell and number stay text. */
+const batt=(p,chg=0)=>`<svg class="sg" width="40" height="18" viewBox="0 0 40 18" style="overflow:visible"><rect x="1" y="1" width="34" height="16" rx="4" fill="none" stroke="var(--text)" stroke-width="2"/><rect x="37" y="5" width="3" height="8" rx="1" fill="var(--text)"/>${p>0?`<rect x="4" y="4" width="${Math.min(28,Math.max(4,Math.round(p*.28)))}" height="10" rx="2" fill="var(--${p<=15&&!chg?'danger_ink':'text'})"/>`:''}${chg?`<g transform="translate(11 -3)" fill="currentColor">${sgl('boltcut','band')}${sgl('bolt','text')}</g>`:''}</svg>`;
+const ic=(n,s=24,sw=2.5)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${IC[n]}</svg>`;
+/* app icons: 48 grid, front-on, 3 px round outline (icon_line), body (icon_body) / sage / detail (icon_ink) fills + ONE accent each.
+   Details drawn ON the body carry .fk / .sd (icon_ink) so they stay dark in every theme: Frost = ink outline around a white body,
+   Onyx / Smoke = outline and body merge into one solid soft-grey shape with dark details (same figure/ground, not a negative).
+   Ship as pre-rendered sprites per theme at 24 / 36 / 64 px (the 24 px cut uses a heavier outline). */
+const AI={
+ music:'<path class="fn" d="M18 35V11l20-4v24"/><path class="fn" d="M18 19l20-4"/><circle class="fp" cx="12.500" cy="35.500" r="6.500"/><circle class="fp" cx="32.500" cy="31.500" r="6.500"/><circle class="fk ns" cx="10.800" cy="34.500" r="1.500"/><circle class="fk ns" cx="15" cy="34.500" r="1.500"/>',
+ video:'<rect class="fw" x="4" y="8" width="40" height="29" rx="8"/><path class="fa sd" d="M20 16v13l11.500-6.500z"/><path class="fn" d="M16 43h16"/>',
+ games:'<rect class="fw" x="3" y="12" width="42" height="25" rx="12.500"/><path class="fr ns" d="M12.500 18.500h5V22H21v5h-3.500v3.500h-5V27H9v-5h3.500z"/><circle class="fk ns" cx="31" cy="28" r="2.700"/><circle class="fk ns" cx="37" cy="21.500" r="2.700"/>',
+ reader:'<path class="fw" d="M24 13c-5-4-12-4.500-18-2.500v26c6-2 13-1.500 18 2.500z"/><path class="fe" d="M24 13c5-4 12-4.500 18-2.500v26c-6-2-13-1.500-18 2.500z"/><path class="fn sd" d="M11 19c3-.700 5.500-.500 8 .500M11 26c3-.700 5.500-.500 8 .500"/>',
+ photos:'<rect class="fw" x="5" y="8" width="38" height="32" rx="8"/><circle class="fp sd" cx="16.500" cy="19" r="4"/><path class="fk sd" d="M11 36l9-10 6 6 5-5 7 9z"/>',
+ files:'<path class="fa" d="M6 14a3 3 0 0 1 3-3h9l4 5h17a3 3 0 0 1 3 3v6H6z"/><rect class="fw" x="6" y="20" width="36" height="20" rx="5"/><circle class="fk ns" cx="19" cy="28.500" r="2"/><circle class="fk ns" cx="29" cy="28.500" r="2"/><path class="fn sd" d="M21 33.500c2 1.500 4 1.500 6 0"/>',
+ recent:'<circle class="fw" cx="24" cy="24" r="18"/><path class="fn sd" d="M24 24V13"/><path class="fn se" d="M24 24l8 4.500"/><circle class="fk ns" cx="24" cy="24" r="2.500"/>',
+ search:'<path class="fn" style="stroke-width:8" d="M32 32l9 9"/><circle class="fw" cx="21" cy="21" r="15"/><circle class="fa ns" cx="21" cy="21" r="9.500"/><circle class="fw ns" cx="17.500" cy="17.500" r="2.800"/>',
+ settings:'<path class="fn" d="M5.500 20l2.800 1M10 9.500l2.200 2.200M24 3v3M38 9.500l-2.200 2.200M42.500 20l-2.800 1"/><circle class="fw" cx="24" cy="28" r="16"/><rect class="fr ns" x="14" y="24" width="20" height="8" rx="3"/><rect class="fr ns" x="20" y="18" width="8" height="20" rx="3"/><circle class="fw ns" cx="24" cy="21.500" r="1.800"/>',
+ saves:'<rect class="fa" x="6" y="6" width="36" height="36" rx="7"/><path class="fw" d="M15 6h18v11a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 15 17z"/><path class="fw" d="M12 42V29.500a3 3 0 0 1 3-3h18a3 3 0 0 1 3 3V42z"/><path class="fn sd" d="M18.500 33.500h11"/><rect class="fk ns" x="26" y="9.500" width="3.600" height="6.500" rx="1.500"/>',
+};
+const appic=(n,s=64)=>`<svg class="ai" width="${s}" height="${s}" viewBox="0 0 48 48" style="stroke-width:${s<=24?4.4:s<=36?3.6:3}">${AI[n]}</svg>`;
+const TG={prev:'<rect x="3" y="5" width="3" height="14"/><path d="M20 5v14l-11-7z"/>',next:'<rect x="18" y="5" width="3" height="14"/><path d="M4 5v14l11-7z"/>',
+ rew:'<path d="M12 5v14L2 12zM22 5v14l-10-7z"/>',ff:'<path d="M2 5v14l10-7zM12 5v14l10-7z"/>',pause:'<rect x="5" y="4" width="5" height="16"/><rect x="14" y="4" width="5" height="16"/>',play:'<path d="M6 4v16l14-8z"/>'};
+const tg=(n,s=28)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor">${TG[n]}</svg>`;
+const AP=[['#16324F','#C4201D','#F4F4F0','#8FB8DE'],['#1D1D1F','#F6C900','#F4F4F0','#6E6E6A'],['#0B3D2E','#F6C900','#F4F4F0','#2FCB6A'],['#0B3F8A','#F6C900','#F4F4F0','#C4201D'],
+ ['#111111','#3D94FF','#E6E6E2','#F6C900'],['#5A0E12','#F4F4F0','#D8D8D4','#0B5FC0'],['#2A2B2D','#B2B2AC','#F4F4F0','#0A7A36'],['#0A2A4A','#C4201D','#F1E9A8','#2FCB6A']];
+function art(seed,ar=1){const p=AP[seed%AP.length],W=100*ar,k=(seed>>3^seed)%4;let o=`<rect width="${W}" height="100" fill="${p[0]}"/>`;
+ if(k===0)o+=`<circle cx="${W*.5}" cy="58" r="32" fill="${p[1]}"/><rect y="60" width="${W}" height="40" fill="${p[2]}"/><rect y="72" width="${W}" height="6" fill="${p[3]}"/><rect y="84" width="${W}" height="4" fill="${p[3]}"/>`;
+ if(k===1)o+=`<rect x="${W*.5-36}" y="14" width="72" height="72" fill="${p[2]}"/><circle cx="${W*.5}" cy="50" r="26" fill="${p[1]}"/><circle cx="${W*.5}" cy="50" r="8" fill="${p[0]}"/>`;
+ if(k===2)o+=`<rect y="18" width="${W}" height="8" fill="${p[3]}"/><rect y="34" width="${W}" height="8" fill="${p[3]}"/><path d="M0 100L${W*.45} 34L${W*.9} 100z" fill="${p[1]}"/><path d="M${W*.4} 100L${W*.75} 56L${W*1.1} 100z" fill="${p[2]}"/><circle cx="${W*.8}" cy="24" r="10" fill="${p[2]}"/>`;
+ if(k===3)o+=`<rect width="${W*.5}" height="50" fill="${p[1]}"/><rect x="${W*.5}" y="50" width="${W*.5}" height="50" fill="${p[3]}"/><circle cx="${W*.5}" cy="50" r="24" fill="${p[2]}"/><rect x="${W*.5-4}" y="26" width="8" height="48" fill="${p[0]}"/>`;
+ return `<svg viewBox="0 0 ${W} 100" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">${o}</svg>`}
+const scene=()=>`<svg viewBox="0 0 160 90" width="100%" height="100%" preserveAspectRatio="none"><rect width="160" height="90" fill="#0A1A33"/><rect y="20" width="160" height="14" fill="#0E2A52"/><rect y="34" width="160" height="14" fill="#14407A"/><rect y="48" width="160" height="14" fill="#1F5CAD"/>
+ <circle cx="112" cy="40" r="14" fill="#F4F4F0"/><path d="M0 64L50 50L96 62L160 52V90H0z" fill="#16324F"/><path d="M0 74L64 60L120 76L160 66V90H0z" fill="#0D2238"/><path d="M0 84L80 72L160 82V90H0z" fill="#06101C"/><rect x="60" y="56" width="2" height="7" fill="#F6C900"/><rect x="65" y="57" width="2" height="6" fill="#F4F4F0"/></svg>`;
+const chip=()=>'';
+
+/* ============================== primitives ============================== */
+const P=(l,t,w,h)=>`left:${l}px;top:${t}px;width:${w}px;height:${h}px`;
+const pbar=(w,p,thumb)=>`<span class="pb" style="width:${w}px"><i style="width:${Math.round(w*p)}px"></i>${thumb?`<b style="left:${Math.round(w*p)}px"></b>`:''}</span>`;
+const REGS='';
+const sec=(x,y,w,l,r='')=>`<div class="sec" style="left:${x}px;top:${y}px;width:${w}px">${l}<b>${r}</b></div>`;
+const pol=(cx,cy,r,a)=>[(cx+r*Math.cos(a*Math.PI/180)).toFixed(1),(cy+r*Math.sin(a*Math.PI/180)).toFixed(1)];
+/* waveform scrub: rounded bars, played part in display ink, rest muted, one yellow playhead bar */
+function wave(n,bw,g,H,pct){let o='';for(let c=0;c<n;c++){const v=Math.max(6,Math.round((Math.abs(Math.sin(c*.37))*.5+Math.abs(Math.sin(c*.11+1))*.35+Math.abs(Math.sin(c*1.7))*.15)*H)),pl=c/n<pct,hd=Math.round(n*pct)===c;
+  o+=`<rect x="${c*(bw+g)}" y="${(H-v)/2}" width="${bw}" height="${v}" rx="${bw/2}" style="fill:var(--display_${hd?'yellow':pl?'ink':'muted'})" ${hd?`y="0" height="${H}"`:''}/>`}
+  return `<svg width="${n*(bw+g)-g}" height="${H}">${o}</svg>`}
+function knob(sz,val,kind){const c=sz/2,R=sz/2-16,t=R*.74,a=135+val*270;let o='';
+  for(let i=0;i<=20;i++){const an=135+i*13.5,lit=i/20<=val+.001,[x1,y1]=pol(c,c-2,R+5,an),[x2,y2]=pol(c,c-2,R+(lit?14:9),an);o+=`<line class="tk ${lit?'l':''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${lit?3:2}"/>`}
+  const plus=(cls,dy)=>`<g class="${cls}" transform="translate(${c} ${c-2+dy}) rotate(${a.toFixed(1)})"><rect x="${-R}" y="${-t/2}" width="${2*R}" height="${t}" rx="${t*.3}"/><rect x="${-t/2}" y="${-R}" width="${t}" height="${2*R}" rx="${t*.3}"/></g>`;
+  const [mx,my]=pol(c,c-2,R-t*.36,a);
+  const K={red:['danger','','danger_fg'],sage:['surface_2','','text']}[kind];
+  return `<svg class="knob pk" style="--kf:var(--${K[0]});--km:var(--${K[2]})" width="${sz}" height="${sz}">${o}${plus('face',0)}<circle class="mk" cx="${mx}" cy="${my}" r="${Math.max(4,t*.13).toFixed(1)}"/></svg>`}
+function ruler(x,y,w,pct,labels){let o=`<div class="rul" style="left:${x}px;top:${y}px;width:${w}px"><div class="tr"></div><div class="fl" style="width:${w*pct}px"></div>`;
+  labels.forEach((l,i)=>o+=`<span class="n ${i?(i===labels.length-1?'e':''):'s'}" style="left:${w*i/(labels.length-1)}px">${l}</span>`);
+  return o+`<div class="hd" style="left:${w*pct}px"></div></div>`}
+
+/* ============================ shell chrome ============================ */
+function topbar(o){return `<div class="top">${o.home?`<svg class="logo" width="36" height="34" viewBox="0 0 274 254" aria-label="PocketOS"><rect width="274" height="254" rx="46" fill="var(--surface_2)"/><rect x="84" y="71" width="120" height="110" rx="22" fill="var(--band)"/><rect x="0" y="162" width="102" height="92" rx="20" fill="var(--band)"/><rect x="104" y="90" width="80" height="73" rx="14" fill="var(--play)"/><rect x="0" y="181" width="84" height="73" rx="12" fill="var(--esc)"/></svg><h1 class="brand">Pocket<span class="os">OS</span></h1>`:`<span class="ix">${o.ix}</span><h1>${o.title}</h1>${o.crumb?`<span class="crumb el">${o.crumb}</span>`:''}`}
+  <div class="r">${o.badge?`<span style="color:var(--muted)">${o.badge}</span>`:''}<span>21:47</span>${wifi(o.wifi??3)}<span style="display:flex;align-items:center;gap:8px">${batt(o.batt??86,o.chg)}<span>${o.batt??86}%</span></span></div></div>`}
+const LR=`<svg width="26" height="14" viewBox="0 0 26 14" fill="currentColor"><path d="M10 1v12L1 7zM16 1v12l9-6z"/></svg>`;
+const KC={A:'A',B:'B',X:'',Y:''};
+function hints(a,meta){return `<div class="hint">${a.map(([k,l])=>`<span class="hk"><span class="kc ${k in KC?KC[k]:'mod'}">${k==='LR'?LR:k}</span>${l}</span>`).join('')}<span class="meta">${meta}</span></div>`}
+
+/* =============================== screens =============================== */
+const S={};
+const APPS=[['music','music'],['video','video'],['games','games'],['reader','reader'],['photos','photos'],['files','files'],['recent','recent'],['search','search'],['settings','settings']];
+S.home=()=>topbar({home:1})+REGS+`
+ <div class="disp f" style="${P(32,86,456,340)}">
+   <div class="art" style="${P(18,18,168,168)};border-radius:8px">${art(11)}</div>
+   <div class="abs lab" style="left:206px;top:20px"><i class="dot p"></i>now playing</div>
+   <div class="abs" style="left:206px;top:98px;font:600 44px/1 var(--ui);letter-spacing:-1px">02:14</div>
+   <div class="abs s16" style="left:208px;top:150px">of 04:03 · 07 / 12</div>
+   <div class="abs t24 el" style="left:18px;top:204px;width:420px">Night Drive to Kyoto</div>
+   <div class="abs s18 el" style="left:18px;top:236px;width:420px">Hoshi Arcade · Neon Tides</div>
+   <div class="abs" style="left:18px;top:278px">${wave(60,4,3,40,.55)}</div>
+ </div>
+ ${sec(32,446,456,'continue','game')}
+ <div class="row f focus" style="${P(32,482,456,84)}">
+   <div class="art" style="${P(12,12,60,60)}">${art(2)}</div>
+   <div class="abs t20 el" style="left:86px;top:13px;width:240px">Metroid Zero Mission</div><div class="abs s16 el" style="left:86px;top:44px;width:240px">gba · slot 2 · 3 h 12 m</div>
+   <div class="abs" style="right:14px;top:14px;text-align:right"><div class="m" style="font:500 22px/1 var(--mono)">41%</div><div style="margin-top:10px">${pbar(96,.41)}</div></div>
+ </div>
+ ${APPS.map(([i,n,d],k)=>`<div class="key f ${k>5?'mod':''}" style="${P(512+(k%3)*164,86+(k/3|0)*164,152,152)}"><span class="ix">0${k+1}</span>${d?`<i class="dot ${d} tr"></i>`:''}
+   <span class="abs" style="left:44px;top:26px">${appic(i,64)}</span><span class="abs t20" style="left:12px;bottom:10px">${n}</span></div>`).join('')}
+ ${sec(32,596,960,'sat 05 dec 2026','brick pro')}
+ <div class="abs s16" style="left:32px;top:628px;width:960px;display:flex;justify-content:space-between"><span>sd1 41.2 gb free</span><span>wifi home-5g</span><span>192.168.1.42</span><span>1.3.0 · slot a</span></div>
+ `+hints([['A','open'],['Y','recent'],['X','search'],['MENU','control center']],'<span class="thn">frost</span>');
+
+S.now=()=>topbar({ix:'01',title:'music',crumb:'/ now playing',badge:'flac 24/96'})+REGS+`
+ <div class="disp" style="${P(32,86,960,372)}">
+   <div class="art" style="${P(24,24,320,320)};border-radius:10px">${art(11)}</div>
+   <div class="abs" style="left:376px;top:24px;width:556px">
+     <div style="display:flex;justify-content:space-between;align-items:center"><span class="lab"><i class="dot p"></i>playing · 07 of 12</span>
+       <span class="s16" style="display:flex;align-items:center;gap:8px">speaker · <svg width="18" height="18"><path class="drf" d="M6.500 0h5a1.500 1.500 0 0 1 1.500 1.500V5h3.500A1.500 1.500 0 0 1 18 6.500v5a1.500 1.500 0 0 1-1.500 1.500H13v3.500a1.500 1.500 0 0 1-1.500 1.500h-5A1.500 1.500 0 0 1 5 16.500V13H1.500A1.500 1.500 0 0 1 0 11.500v-5A1.500 1.500 0 0 1 1.500 5H5V1.500A1.500 1.500 0 0 1 6.500 0z"/></svg>72</span></div>
+     <div class="el" style="margin-top:34px;font:600 38px/1.1 var(--ui);letter-spacing:-1.4px">Night Drive to Kyoto</div>
+     <div class="s18 el" style="margin-top:8px;font-size:20px">Hoshi Arcade · Neon Tides</div>
+     <div style="margin-top:38px">${wave(80,4,3,64,.552)}</div>
+     <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-top:30px"><span style="font:600 64px/1 var(--ui);letter-spacing:-1.5px">02:14</span><span class="s18" style="font-size:20px">−01:49 &nbsp;/&nbsp; 04:03</span></div>
+   </div>
+ </div>
+ ${ruler(32,482,960,.552,['0:00','1:00','2:00','3:00','4:03'])}
+ ${/* no focus (01-media-apps §2.2.1): each key is a legend for its button */''}
+ ${[['F1','shuffle',112,'led',0],['L1','prev',112,'prev'],['A','pause',200,'play'],['R1','next',112,'next'],['F2','repeat',112,'led',1],['Y','queue',128,'07/12'],['DN','options',112,'']].map(([c,l,w,s,on],k,a)=>{const x=32+a.slice(0,k).reduce((t,q)=>t+q[2]+12,0),chip=`<span class="kc ${c==='A'?'A':(c==='Y'?'':'mod')}">${c==='DN'?'&#9660;':c}</span>`;
+   if(k===2)return `<div class="key f play" style="${P(x,548,w,88)};gap:10px">${chip}${tg('pause',34)}<span class="t20" style="font-weight:500">${l}</span></div>`;
+   const mark=s==='led'?`<i class="led tr ${on?'on':''}" style="top:20px;right:12px"></i>`:s==='prev'||s==='next'?`<span class="tr" style="top:16px;right:12px">${tg(s,24)}</span>`:s?`<span class="tr s16" style="top:20px;right:12px;font-weight:600;color:inherit">${s}</span>`:'';
+   return `<div class="key f ${k>4?'mod':''}" style="${P(x,548,w,88)}"><span class="abs" style="left:10px;top:10px">${chip}</span>${mark}<span class="abs s16" style="left:0;right:0;top:58px;text-align:center;color:inherit;font-family:var(--ui)">${l}</span></div>`}).join('')}
+ `+hints([['A','pause'],['LR','10 s'],['&#9650;','lyrics'],['X','visualiser'],['B','library']],'track 07 / 12');
+
+const SONGS=[['Midnight Circuit','Vanta Loop','3:48','flac'],['Mirror Lake','Aoi Tanabe','5:02','mp3'],['Mono no Aware','Hoshi Arcade','4:27','flac'],['Moss Garden','Pale Antenna','6:11','flac'],
+ ['Motor City Lullaby in Four Parts (Extended Night Version)','The Parallel Sevens','7:36','ogg'],['Mountain Pass','Aoi Tanabe','3:15','mp3'],['Night Drive to Kyoto','Hoshi Arcade','4:03','flac'],['Nine Volt','Vanta Loop','2:58','flac']];
+const MINI=(y)=>`<div class="disp" style="${P(32,y,960,60)}"><svg class="abs" style="left:18px;top:16px" width="24" height="24"><path class="dyf" d="M3 2v20l19-10z"/></svg>
+   <div class="abs el t20" style="left:60px;top:15px;width:330px">Night Drive to Kyoto</div><div class="abs s16 el" style="left:404px;top:19px;width:170px">Hoshi Arcade</div>
+   <div class="abs" style="left:590px;top:25px;width:220px;height:10px;border-radius:5px;background:var(--display_line)"></div><div class="abs" style="left:590px;top:25px;width:121px;height:10px;border-radius:5px;background:var(--display_ink)"></div>
+   <div class="abs m" style="right:18px;top:18px;font-size:18px">02:14</div></div>`;
+const RAIL='#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+S.lib=()=>topbar({ix:'01',title:'music',crumb:'/ songs'})+REGS+`
+ <div class="tabs">${['songs','albums','artists','playlists','folders'].map((t,i)=>`<span class="${i?'':'on'}">${t}</span>`).join('')}<span class="cnt">412 · a–z</span></div>
+ ${SONGS.map(([t,s,d,f],k)=>`<div class="row f ${k===2?'focus':''}" style="${P(32,142+k*60,884,60)}">
+   ${k===6?`<span class="pm abs" style="left:28px;top:18px"><svg width="12" height="12"><path fill="currentColor" d="M2 1v10l9-5z"/></svg></span>`:`<span class="abs s16" style="left:14px;top:20px;width:40px;text-align:right">${212+k}</span>`}
+   <div class="abs el" style="left:76px;top:17px;width:420px;font:600 21px/1.2 var(--ui);letter-spacing:-.3px">${t}</div><div class="abs s18 el" style="left:520px;top:18px;width:200px">${s}</div>
+   <span class="abs s16" style="left:730px;top:20px;width:50px">${f}</span><span class="abs m" style="right:16px;top:18px;font-size:18px">${d}</span>
+   </div>`).join('')}
+ <div class="abs" style="${P(928,142,64,480)};display:grid;grid-template-columns:32px 32px;grid-auto-rows:34.28px">${RAIL.map(l=>{const on=l==='M',dim='#QXZ'.includes(l);
+   return `<span style="display:grid;place-items:center;font:${dim?400:600} 18px/1 var(--mono);border-radius:9px;margin:2px;${on?'background:var(--text);color:var(--bg)':dim?'color:var(--muted)':''}">${l.toLowerCase()}</span>`}).join('')}<span></span></div>
+ ${MINI(634)}
+ `+hints([['A','play'],['Y','options'],['L1 R1','tab'],['L2 R2','letter'],['B','back']],'214 / 412');
+
+S.video=()=>topbar({ix:'02',title:'video',crumb:'/ films / sandline',badge:'1080p hevc'})+REGS+`
+ <div class="abs" style="${P(32,86,768,432)};border:2px solid var(--control);border-radius:14px;overflow:hidden;background:#000">${scene()}
+   <span class="abs m" style="left:12px;top:12px;font:500 16px/1 var(--mono);background:#0A0A0A;color:#D8D8D4;padding:6px 10px;border-radius:8px">preview · paused</span></div>
+ <div class="key pri f focus" style="${P(816,86,176,88)};flex-direction:column;gap:4px">${ic('full',28)}<span class="t20">fullscreen</span></div>
+ ${[['subtitles','english'],['audio','5.1 ja'],['speed','1.00×'],['aspect','fit']].map(([l,v],k)=>`<div class="key f" style="${P(816,186+k*86,176,74)};justify-content:flex-start;padding:0 12px 0 44px"><span class="ix" style="top:27px">0${k+1}</span><span style="min-width:0"><div class="s16" style="line-height:1.15">${l}</div><div class="el" style="font:600 20px/1.2 var(--mono);letter-spacing:-.5px">${v}</div></span></div>`).join('')}
+ ${ruler(32,538,768,.254,['0:00','0:40','1:20','2:00','2:46'])}
+ <div class="disp" style="${P(816,530,176,132)};padding:12px 14px">
+   <div class="lab">timecode</div>
+   <div class="m" style="font:500 28px/1 var(--mono);margin-top:10px;letter-spacing:-1.5px">00:42:17</div>
+   <div class="s16" style="margin-top:10px">−02:03:48</div><div class="s16">ch 04 / 17</div></div>
+ ${[['rew','−10 s',1],['prev','chapter',0],['play','play',0],['next','chapter',0],['ff','+10 s',1]].map(([i,l,m],k)=>`<div class="key f ${m?'mod':k===2?'play':''}" style="${P(32+[0,140,280,500,640][k],594,k===2?208:128,68)};gap:12px">${tg(i,k===2?30:24)}<span class="s16" style="color:inherit;font-family:var(--ui)">${l}</span></div>`).join('')}
+ `+hints([['A','select'],['X','fullscreen'],['Y','options'],['L2 R2','seek'],['B','back']],'sd1 / videos');
+
+const GAMES=[['Metroid Zero Mission','gba','41%',2],['Chrono Trigger','snes','12 h',9],['Castlevania: Symphony of the Night','ps1','63%',5],['Golden Sun: The Lost Age','gba','new',12],
+ ['Street Fighter Alpha 3','arcade','—',7],['Super Mario World','snes','96 exits',3],['Wipeout XL','ps1','new',20],['Advance Wars 2','gba','27%',14]];
+S.games=(foc=1)=>topbar({ix:'03',title:'games',crumb:'/ all systems'})+REGS+`
+ <div class="tabs">${['all','favourites','gba','snes','ps1','arcade'].map((t,i)=>`<span class="${i?'':'on'}">${t}</span>`).join('')}<span class="cnt">128 · recent</span></div>
+ ${GAMES.map(([t,s,p,a],k)=>`<div class="cell f ${foc&&k===0?'focus':''}" style="${P(32+(k%4)*244,142+(k/4|0)*276,228,264)}">
+   <div class="abs cov">${art(a,1.2)}</div>
+   <span class="abs m sys" style="font:500 16px/1 var(--mono);background:#0A0A0A;color:#D8D8D4;padding:5px 8px">${s}</span>
+   <div class="abs t20 el" style="left:10px;top:200px;width:208px">${t}</div>
+   <div class="abs s16" style="left:10px;top:230px;width:208px;display:flex;justify-content:space-between"><span>${String(k+1).padStart(3,'0')}</span><span>${p}</span></div></div>`).join('')}
+ `+hints([['A','play'],['X','favourite'],['Y','options'],['L1 R1','system'],['B','back']],'001 / 128');
+
+const CATS=[['wifi','network'],['sun','display'],['vol','audio'],['batt','power & sleep'],['ctrl','controls'],['games','gaming'],['shield','privacy & history'],['sd','storage'],['info','about']];
+const srow=(k,y,h,l,sub,ctl,foc)=>`<div class="row f ${foc?'focus':''}" style="${P(336,y,656,h)}"><span class="abs s16" style="left:16px;top:${h/2-10}px">${String(k).padStart(2,'0')}</span>
+   <div class="abs" style="left:58px;top:${sub?h/2-25:h/2-13}px"><div class="t20">${l}</div>${sub?`<div class="s16" style="font-family:var(--ui)">${sub}</div>`:''}</div>
+   <div class="abs" style="right:16px;top:0;height:${h}px;display:flex;align-items:center;gap:12px">${ctl}</div></div>`;
+const tgl=(on)=>`<span class="s16" style="color:var(--text)">${on?'on':'off'}</span><span class="sw2 ${on?'on':''}"><b></b></span>`;
+const CHEV=`<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><path d="M1 1l8 7-8 7z"/></svg>`;
+const val=(v)=>`<span class="m" style="font:500 18px var(--mono)">${v}</span><span style="color:var(--muted)">${CHEV}</span>`;
+S.settings=()=>topbar({ix:'09',title:'settings',crumb:'/ display'})+REGS+`
+ ${CATS.map(([i,n],k)=>`<div class="row ${k===1?'sel':'f'}" style="${P(32,86+k*67,280,60)}">${k===1?`<i class="abs" style="left:0;top:14px;width:5px;height:32px;border-radius:3px;background:var(--accent_ink)"></i>`:''}
+   <span class="abs s16" style="left:16px;top:20px">0${k+1}</span><span class="abs" style="left:54px;top:18px">${ic(i,24)}</span><span class="abs t20 el" style="left:92px;top:17px;width:182px">${n}</span></div>`).join('')}
+ ${srow(1,86,92,'theme','keycap colourway',['frost','onyx','smoke'].map(t=>`<span class="key thk" data-t="${t}" style="position:relative;height:48px;padding:0 16px;font:600 18px/1 var(--ui);cursor:pointer;background:var(--track)">${t}</span>`).join(''),1)}
+ ${srow(2,178,72,'brightness','',pbar(250,.8,1)+`<span class="m" style="font:500 18px var(--mono);width:36px;text-align:right">80</span>`)}
+ ${srow(3,250,72,'night tint','warmer whites after 21:00',tgl(1))}
+ ${srow(4,322,72,'dim after','',val('30 s'))}
+ ${srow(5,394,72,'sleep after','',val('5 min'))}
+ ${srow(6,466,72,'text size','',val('standard'))}
+ ${srow(7,538,72,'reduce motion','',tgl(0))}
+ ${srow(8,610,72,'24-hour clock','',tgl(1))}
+ `+hints([['A','change'],['LR','adjust'],['L1 R1','category'],['B','back']],'brick pro');
+
+S.cc=()=>S.home().replace(/ focus\b/g,'')+`<div class="scrim"></div>
+ <div class="panel" style="${P(110,102,804,572)}">
+   <div class="abs t24" style="left:24px;top:20px">control center</div><div class="abs s16" style="right:24px;top:26px">sat 05 dec · 21:47 · 86%</div>
+   ${[['volume','72','speaker',.72,'red',1],['brightness','80','auto off',.8,'sage',0]].map(([n,v,s,p,kd,f],k)=>`<div class="key f ${f?'focus':''}" style="${P(24+k*382,66,370,176)};justify-content:flex-start;padding:0 16px;gap:16px"><span class="ix">0${k+1}</span>
+     <span style="margin-top:8px">${knob(148,p,kd)}</span><span><div class="s16">${n}</div><div class="m" style="font:500 60px/1 var(--mono);letter-spacing:-3px;margin-top:6px">${v}</div><div class="s16" style="margin-top:8px">${s}</div></span></div>`).join('')}
+   ${[['wifi','wi-fi','home-5g',1],['bt','bluetooth','wh-1000xm5',1],['mute','mute','',0],['dnd','quiet','',0],['moon','sleep timer','',0],['globe','companion','',0],['cam','screenshot','',-1],['lock','lock','',-1]].map(([i,n,s,on],k)=>`<div class="key f ${on<0?'mod':''}" style="${P(24+(k%4)*191,258+(k/4|0)*84,179,72)};justify-content:flex-start;padding:0 12px;gap:10px">${on>=0?`<i class="led tr ${on?'on':''}"></i>`:''}${ic(i,26)}<span style="min-width:0"><div class="el t20" style="font-size:18px">${n}</div>${s?`<div class="s16 el" style="line-height:1.1">${s}</div>`:''}</span></div>`).join('')}
+   ${[['moon','sleep','mod'],['restart','restart','mod'],['power','power off','dng']].map(([i,n,c],k)=>`<div class="key f ${c}" style="${P(24+k*255,430,242,60)};gap:10px">${ic(i,24)}<span class="t20">${n}</span></div>`).join('')}
+   <div class="abs s16" style="left:24px;top:514px;width:752px;padding-top:14px;display:flex;justify-content:space-between"><span>sd1 41.2 gb free</span><span>192.168.1.42</span><span>1.3.0 · slot a</span></div>
+ </div>`+hints([['LR','turn'],['A','toggle'],['MENU','close'],['B','close']],'control center');
+
+S.empty=()=>topbar({ix:'02',title:'video',crumb:'/ all'})+REGS+`
+ <div class="tabs">${['all','films','series','folders'].map((t,i)=>`<span class="${i?'':'on'}">${t}</span>`).join('')}<span class="cnt">0 files</span></div>
+ <div class="abs" style="${P(392,176,240,135)};border-radius:20px;background:var(--track);display:grid;place-items:center">${appic('video',88)}</div>
+ <div class="abs s16" style="left:392px;top:324px;width:240px;text-align:center">0 of 0 · 16 : 9</div>
+ <div class="abs t30" style="left:162px;top:400px;width:700px;text-align:center">no videos yet</div>
+ <div class="abs s18" style="left:212px;top:444px;width:600px;text-align:center;font-size:20px;line-height:1.4">copy films to the videos folder on the sd card, or send them over wi-fi with web companion.</div>
+ <div class="key pri f focus" style="${P(282,530,222,60)};gap:10px">${ic('files',24)}<span class="t20">open files</span></div>
+ <div class="key f" style="${P(520,530,222,60)};gap:10px">${ic('globe',24)}<span class="t20">web companion</span></div>
+ <div class="abs s16" style="left:162px;top:614px;width:700px;text-align:center">sd1 / videos · mkv mp4 webm avi</div>
+ `+hints([['A','open files'],['L1 R1','tab'],['B','back']],'sd1 / videos');
+
+S.modal=()=>S.games(0).replace(/class="hint"[\s\S]*$/,'class="hint" style="display:none"></div>')+`<div class="scrim"></div>
+ <div class="panel" style="${P(202,196,620,320)}">
+   <div class="abs" style="left:28px;top:24px;display:flex;align-items:center;gap:12px"><i class="dot r"></i><span class="t24">delete save state?</span></div>
+   <div class="abs" style="left:28px;top:76px;width:560px;font:400 20px/1.4 var(--ui)">Slot 2 of <b style="font-weight:600">Metroid Zero Mission</b> will be removed from the sd card. This cannot be undone.</div>
+   <div class="abs s16" style="color:var(--text);left:28px;top:152px;width:564px;padding:12px 16px;border-radius:12px;background:var(--track);display:flex;justify-content:space-between"><span>slot 02 · 41%</span><span>1.4 mb</span><span>30 nov 21:47</span></div>
+   <div class="key f focus" style="${P(28,226,274,60)}"><span class="t20">cancel</span></div>
+   <div class="key dng f" style="${P(318,226,274,60)};gap:10px">${ic('trash',24)}<span class="t20">delete</span></div>
+ </div>`+hints([['A','select'],['B','cancel']],'games / gba');
+
+const LIST=[['home','home','Display window left (art, time, waveform), 3 × 3 square keypad right: 01–06 apps are white alpha keys, 07–09 are sage modifier keys. Focus: Continue row (sage fill + inset ink ring).'],
+ ['now','music now playing · signature','Black display window with cover art, a waveform whose playhead bar is yellow, and a large tabular time. The one yellow “spacebar” key is Pause; the scrub fill and playhead are the same yellow. The red plus knob is volume. Focus: Pause (halo outside the key).'],
+ ['lib','music library','Eight 60 px single-line rows on a ruled table, 2 × 14 keypad letter rail (L2 / R2), mini display. Focus: row 214. Row 218 carries the yellow playing marker.'],
+ ['video','video controls','True 16:9 768 × 432 preview. Fullscreen is a plain key (not blue: blue read as the focus); Play is the yellow spacebar.'],
+ ['games','games','4 × 2 cover wall with no card chrome. Focus: first cover (sage cell, inset ring, cover steps in 9 px).'],
+ ['settings','settings','All nine categories fit the rail at 60 px. Display is selected (soft fill + blue bar); focus is on Theme.'],
+ ['cc','control center','Frosted veil instead of a dark scrim. Red plus-knob volume encoder, sage brightness encoder, blue LEDs for on, red key for power off, green corner marks because B (green) closes it. Focus: volume.'],
+ ['empty','empty state','Ink line drawing with a dimension line, one blue key. Focus: open files.'],
+ ['modal','confirm modal','Safe option is the default focus; the red key is never pre-focused.']];
+const btn=(x,y,l)=>`<i style="left:${x}px;top:${y}px;width:92px;height:92px;border-radius:46px">${l}</i>`;
+const CTL=`<div class="ctl"><i style="left:158px;top:96px;width:98px;height:282px;border-radius:14px"></i><i style="left:66px;top:188px;width:282px;height:98px;border-radius:14px"></i><i style="left:161px;top:191px;width:92px;height:92px;border:0"></i>
+ ${btn(884,82,'X')}${btn(980,178,'A')}${btn(788,178,'Y')}${btn(884,274,'B')}
+ <i style="left:300px;top:446px;width:136px;height:136px;border-radius:68px"></i><i style="left:748px;top:446px;width:136px;height:136px;border-radius:68px"></i><i style="left:324px;top:470px;width:88px;height:88px;border-radius:44px;background:#D2D2CD"></i><i style="left:772px;top:470px;width:88px;height:88px;border-radius:44px;background:#D2D2CD"></i>
+ <i style="left:500px;top:424px;width:76px;height:30px;border-radius:15px"></i><i style="left:608px;top:424px;width:76px;height:30px;border-radius:15px"></i><i style="left:562px;top:498px;width:60px;height:60px;border-radius:30px"></i></div>`;
+const q=new URLSearchParams(location.search), root=document.documentElement;
+const host=document.getElementById('screens'), jump=document.getElementById('jump');
+LIST.forEach(([id,name,cap],i)=>{
+  host.insertAdjacentHTML('beforeend',`<section class="shot" id="${id}"><h3><i>${String(i+1).padStart(2,'0')}</i>${name}</h3><div class="cap">${cap}</div><div class="dev"><div class="frame"><div class="scr" data-s="${id}">${S[id]()}</div></div>${CTL}</div></section>`);
+  jump.insertAdjacentHTML('beforeend',`<a href="#${id}">${name.split(' · ')[0]}</a>`);
+});
+function setTheme(t){root.dataset.theme=t;document.querySelectorAll('.bar [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  document.querySelectorAll('.thk').forEach(b=>{const on=b.dataset.t===t;b.style.background=on?'var(--text)':'var(--track)';b.style.color=on?'var(--bg)':''});document.querySelectorAll('.thn').forEach(m=>m.textContent=t)}
+let Z=1;function setZoom(z){Z=z;const dv=document.body.classList.contains('device');document.querySelectorAll('.shot').forEach(s=>{s.style.width=(dv?1186:1024)*z+'px';s.querySelector('.dev').style.zoom=z});
+  document.querySelectorAll('[data-z]').forEach(b=>b.classList.toggle('on',+b.dataset.z===+z))}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t)setTheme(t.dataset.t);const z=e.target.closest('[data-z]');if(z)setZoom(+z.dataset.z);
+  if(e.target.closest('#devbtn')){document.body.classList.toggle('device');document.getElementById('devbtn').classList.toggle('on');setZoom(Z)}});
+if(q.get('s')){document.body.classList.add('bare');document.getElementById(q.get('s')).classList.add('pick')}
+if(q.get('d')){document.body.classList.add('device');document.getElementById('devbtn').classList.add('on')}
+setTheme(q.get('t')||'frost'); setZoom(+(q.get('z')||1));
+
+/* arrow-key spatial focus demo */
+let active=document.querySelector('.scr');
+document.querySelectorAll('.scr').forEach(s=>s.addEventListener('mouseenter',()=>active=s));
+if(q.get('s'))active=document.querySelector(`.scr[data-s="${q.get('s')}"]`);
+document.addEventListener('keydown',e=>{
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]; if(!d||!active)return; e.preventDefault();
+  const all=[...active.querySelectorAll('.f')],sc=active.querySelector('.scrim'),pool=sc?all.filter(x=>sc.compareDocumentPosition(x)&4):all;
+  const cur=pool.find(x=>x.classList.contains('focus'))||pool[0]; if(!cur)return;
+  const c=cur.getBoundingClientRect(),cx=c.left+c.width/2,cy=c.top+c.height/2; let best=null,bs=1e9;
+  pool.forEach(x=>{if(x===cur)return;const r=x.getBoundingClientRect(),dx=r.left+r.width/2-cx,dy=r.top+r.height/2-cy,along=dx*d[0]+dy*d[1],across=Math.abs(dx*d[1])+Math.abs(dy*d[0]);
+    if(along<6)return;const s=along+across*2.5;if(s<bs){bs=s;best=x}});
+  if(best){cur.classList.remove('focus');best.classList.add('focus')}
+});
+
+document.getElementById('specimen').innerHTML=['frost','onyx'].map(t=>`<div data-theme="${t}">`+[24,36,72].map(z=>`<div class="rw"><b>${z}</b>${Object.keys(AI).map(n=>appic(n,z)).join('')}</div>`).join('')+
+  [24,36].map(z=>`<div class="rw"><b>${z}</b>${['wifi','bt','vol','mute','sun','moon','lock','dnd','cam','power','restart','full','list','audio','phones','globe','trash','shuffle','repeat','batt','ctrl','sd','shield','info'].map(n=>ic(n,z)).join('')}</div>`).join('')+`<div class="rw"><b>sg</b>${[-2,0,1,2,3,4].map(l=>wifi(l)).join('')}${[-2,0,2,4].map(l=>wifi(l,1.3)).join('')}${[[100,0],[86,0],[50,0],[12,0],[4,0],[50,1],[8,1]].map(([q,c])=>batt(q,c)).join('')}</div></div>`).join('');
+/* token + contrast tables, computed from the live CSS */
+const TOK=['bg','band','surface','surface_2','track','control','focus_fill','text','muted','focus_ring','accent','accent_fg','accent_ink','esc','esc_fg','esc_ink','play','play_fg','danger','danger_fg','danger_ink',
+ 'display_bg','display_ink','display_muted','display_line','display_yellow','display_red','icon_line','icon_body','icon_ink','icon_esc'];
+const ROLE={bg:'Case: canvas, hint bar, panel fill, toggle-off knob',band:'Top band',surface:'Alpha key face, X / Y chips',surface_2:'Modifier key face, modifier chips',track:'Tonal tracks and wells (decorative)',
+ control:'Meaningful grey marks: toggle-off pill, unlit knob ticks, and the 2 px edge of overlay panels and the video frame (≥ 3:1)',focus_fill:'Focused row / cell fill, selected rail item',text:'Ink: text, progress fill, slider thumb, inverse chip',muted:'Secondary ink, small labels',
+ focus_ring:'3 px focus ring: the only stroke; never an accent',accent:'Blue: A chip, primary key, toggle-on pill',accent_fg:'Legend on blue; toggle-on knob',accent_ink:'Blue bar on the selected rail item',
+ esc:'Green: B chip',esc_fg:'Legend on green',esc_ink:'Green as text (ok status)',play:'Yellow: Play / Pause key, playhead, playing chip',play_fg:'Legend / glyph on yellow',
+ danger:'Red: volume knob, destructive key',danger_fg:'Legend on red',danger_ink:'Red as text',
+ display_bg:'Display window',display_ink:'Display ink, waveform (played)',display_muted:'Display secondary ink, waveform (unplayed)',display_line:'Display track (decorative)',display_yellow:'Play state / playhead in display',display_red:'Volume mark in display',
+ icon_line:'App icon outline and bare strokes (= icon_body in the dark themes)',icon_body:'App icon body fill (soft grey in the dark themes, never white)',icon_ink:'App icon details on the body: always dark',icon_esc:'Green mark on the icon body (clock hand)'};
+const TH=['frost','onyx','smoke'], V={};
+TH.forEach(t=>{const p=document.createElement('div');p.dataset.theme=t;document.body.appendChild(p);const cs=getComputedStyle(p);V[t]={};TOK.forEach(k=>V[t][k]=cs.getPropertyValue('--'+k).trim().toUpperCase());p.remove()});
+const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+const cr=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+const crT=(t,a,b)=>Math.max(...a.split('|').map(k=>cr(V[t][k],V[t][b])));
+document.getElementById('fnrow').innerHTML=[['accent','confirm · A · on'],['esc','back · B'],['play','playback'],['danger','knob · destroy']].map(([k,l])=>`<div style="background:${V.frost[k]};color:${V.frost[k+'_fg']}">${l}</div>`).join('')+
+ `<div style="background:#fff;color:#1C201F">alpha</div><div style="background:#C4CCC8;color:#1C201F">modifier</div><div style="background:#fff;color:#1C201F;outline:3px solid #1C201F;outline-offset:2px;margin-left:6px">focus</div>`;
+document.getElementById('tokens').innerHTML='<table><tr><th>Token (<code>theme.h</code> field)</th><th>1 · frost (default)</th><th>2 · onyx</th><th>3 · smoke</th><th>Role</th></tr>'+
+  TOK.map(k=>`<tr><td><code>${k}</code></td>${TH.map(t=>`<td><span class="sw" style="background:${V[t][k]}"></span><span style="font-family:var(--mono)">${V[t][k]}</span></td>`).join('')}<td>${ROLE[k]}</td></tr>`).join('')+'</table>';
+const PAIRS=[['text','bg',4.5,'Labels on the case, hint labels'],['text','band',4.5,'Top-band title, clock'],['text','surface',4.5,'Alpha key legend; focused row title'],['text','surface_2',4.5,'Modifier key legend'],['text','track',4.5,'Theme segment label, modal detail strip'],
+ ['muted','bg',4.5,'Small labels, metadata'],['muted','band',4.5,'Top-band index and breadcrumb'],['muted','surface',4.5,'Sub-legend on alpha key; focused row metadata'],['bg','text',4.5,'Inverse chip: active tab, rail letter, theme segment'],
+ ['accent_fg','accent',4.5,'Legend on blue; toggle-on knob'],['esc_fg','esc',4.5,'Legend on green'],['play_fg','play',4.5,'Legend and play glyph on yellow'],['danger_fg','danger',4.5,'Legend on red; knob marker'],
+ ['danger_ink','bg',4.5,'Error text'],['esc_ink','bg',4.5,'ok status text'],['accent_ink','focus_fill',3,'Selected-rail bar'],
+ ['display_ink','display_bg',4.5,'Display title, time'],['display_muted','display_bg',4.5,'Display metadata'],['display_yellow','display_bg',3,'Play chip, waveform playhead'],['display_red','display_bg',3,'Volume mark'],
+ ['focus_ring','bg',3,'Ring around keys (case shows in the gap)'],['focus_ring','focus_fill',3,'Inset ring vs focused fill'],['focus_ring','band',3,''],
+ ['control','bg',3,'Toggle-off pill, unlit ticks, panel edge and video frame on the case'],['control','surface',3,'Toggle-off pill, unlit ticks on a key or focused row'],['bg','control',3,'Toggle-off knob vs pill'],
+ ['text','track',3,'Progress / scrub fill vs track'],['text','control',0,'By design: lit vs unlit ticks also differ in length and weight'],
+ ['surface','bg',0,'By design: flat key vs case is a tonal step'],['surface_2','bg',0,'By design: modifier key vs case'],['track','bg',0,'By design: tonal track'],['track','surface',0,'By design: tonal track on a key'],
+ ['accent','bg',0,'By design: blue key vs case; identified by its legend'],['accent','surface',0,'By design: toggle-on pill; state is the knob position'],['esc','bg',0,'By design: green chip; identified by its legend'],
+ ['play','bg',0,'By design: yellow key / playhead; progress is the ink fill'],['danger','bg',0,'By design: red key; identified by its legend'],['danger','surface',0,'By design: red knob; value is the numeral and ticks'],
+ ['display_bg','bg',0,'By design: display window is a tonal step in the dark themes'],
+ ['icon_line|icon_body','surface',3,'App icon silhouette on an alpha key'],['icon_line|icon_body','surface_2',3,'App icon silhouette on a modifier key'],['icon_ink','icon_body',4.5,'App icon details on the icon body'],['icon_esc','icon_body',3,'Green clock hand on the icon body'],
+ ['focus_ring','accent',0,'By design: ring never touches a face (2 px gap); it is achromatic'],['focus_ring','play',0,'By design: as above']];
+let fails=0;
+document.getElementById('contrast').innerHTML='<table><tr><th>Pair (fg / bg)</th><th>frost</th><th>onyx</th><th>smoke</th><th>Need</th><th>Used for</th></tr>'+
+  PAIRS.map(([a,b,m,n])=>`<tr><td><code>${a}</code> / <code>${b}</code></td>${TH.map(t=>{const v=crT(t,a,b);if(m&&v<m)fails++;return `<td class="n ${m&&v<m?'bad':''}">${v.toFixed(2)}</td>`}).join('')}<td class="n">${m?m+':1':'—'}</td><td>${n}</td></tr>`).join('')+'</table>';
+/* readability self-check: smallest rendered text inside any device frame */
+let mn=99,where='';document.querySelectorAll('.scr *').forEach(el=>{const own=[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());if(!own)return;
+  const fs=parseFloat(getComputedStyle(el).fontSize);if(fs<mn){mn=fs;where=el.textContent.trim().slice(0,24)}});
+document.querySelector('.selfcheck').innerHTML=`<b>Self-check:</b> smallest text in the nine device frames is <b>${mn} px</b>${mn<16?' (FAIL: “'+where+'”)':' (floor holds)'}; contrast failures: <b>${fails}</b>.`;
+document.title+=' | minfont='+mn+' | contrastfails='+fails;
+</script>
+</body>
+</html>

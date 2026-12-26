@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "pocket-netfs"
+version = "0.1.0"
+edition = "2021"
+# Buildroot 2024.02.9 ships host-rust(-bin) 1.74.1: keep the crate and Cargo.lock buildable with it.
+rust-version = "1.74"
+license = "AGPL-3.0-only"
+description = "PocketOS one-shot SMB / FTP client for Files -> network (browse, copy, upload, stream)"
+publish = false
+build = "build.rs"
+
+[dependencies]
+# Saved-server passwords: XChaCha20-Poly1305 with a key bound to the handheld (src/secret.rs).
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+libc = "0.2"
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

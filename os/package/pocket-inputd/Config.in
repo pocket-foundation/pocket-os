@@ -1,0 +1,6 @@
+config BR2_PACKAGE_POCKET_INPUTD
+	bool "pocket-inputd"
+	help
+	  PocketOS native C input daemon for TrimUI Brick Pro.
+	  Reads Sunxi GPIO buttons/D-pad/L3/R3/FN switch and /dev/i2c-3
+	  dual Hall-effect analog sticks, emitting a unified uinput gamepad.

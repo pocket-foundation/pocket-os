@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_LIBSMB2
+	bool "libsmb2"
+	help
+	  SMB2/3 client library (sahlberg/libsmb2, LGPL-2.1+), built
+	  without Kerberos (NTLMSSP only). Used by pocket-netfs for
+	  Files -> network. Buildroot 2024.02 has no libsmb2 package.
+
+	  https://github.com/sahlberg/libsmb2

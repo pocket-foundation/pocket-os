@@ -1,0 +1,40 @@
+config BR2_PACKAGE_BRICK_PRO_VENDOR
+	bool "brick-pro-vendor (GE8300 GPU, XR829 Wi-Fi/BT blobs)"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	help
+	  Proprietary TrimUI Brick Pro vendor binaries taken from the
+	  MustardOS 2606.0 Andromeda image (device/brick-pro-vendor/,
+	  provenance and sha256 in device/brick-pro-vendor/NOTICE).
+	  Kernel modules match vendor kernel 4.9.191 #535 exactly.
+	  Redistribution rights are unclear; see NOTICE.
+
+if BR2_PACKAGE_BRICK_PRO_VENDOR
+
+config BR2_PACKAGE_BRICK_PRO_VENDOR_GPU
+	bool "PowerVR GE8300 (pvrsrvkm, dc_sunxi, EGL/GLES libs, rgx firmware)"
+	default y
+	help
+	  Installs /lib/modules/4.9.191/extra/{pvrsrvkm,dc_sunxi}.ko,
+	  the DDK 1.19 EGL/GLES userspace in /usr/lib, rgx firmware in
+	  /lib/firmware and /etc/init.d/S08pocket-gpu. Does not make
+	  SDL2 use the GPU (see docs/brick-pro-gpu.md).
+
+config BR2_PACKAGE_BRICK_PRO_VENDOR_WIFI
+	bool "XR829 Wi-Fi (xradio modules + firmware)"
+	default y
+	help
+	  Installs xradio_{mac,core,wlan}.ko, the XR829 firmware and
+	  /etc/init.d/S25pocket-wifi.
+
+config BR2_PACKAGE_BRICK_PRO_VENDOR_BT
+	bool "XR829 Bluetooth (rtk_hciattach + firmware)"
+	default y
+	help
+	  Installs fw_xr829_bt.bin, /usr/bin/rtk_hciattach and
+	  /usr/libexec/pocketos/pocket-bt-attach.
+
+endif
+
+comment "brick-pro-vendor needs an AArch64 glibc toolchain"
+	depends on !BR2_aarch64 || !BR2_TOOLCHAIN_USES_GLIBC

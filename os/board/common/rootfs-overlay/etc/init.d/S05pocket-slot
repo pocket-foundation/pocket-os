@@ -1,0 +1,106 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Detect active A/B rootfs slot at boot, mount /boot (p4), and write a one-shot boot log.
+# The slot comes from the mounted root device: the initramfs (/rdinit) already chose
+# it from /boot/pocket-slot and the trial counter (see docs/ota-architecture.md).
+# /boot is a VFAT partition holding kernel.bin, sunxi.dtb and pocket-slot: after the
+# boot log it is remounted READ-ONLY so power loss cannot leave it dirty.
+# pocket-update remounts it rw only while it writes. Runtime logs go to /var/log (tmpfs).
+case "$1" in
+  start)
+    mkdir -p /run/pocketos /boot
+    ROOTDEV=$(awk '$2 == "/" { print $1; exit }' /proc/mounts 2>/dev/null || true)
+    SLOT="a"
+    case "$ROOTDEV" in
+      *p6|*6) SLOT="b" ;;
+      *p5|*5) SLOT="a" ;;
+      *)
+        [ -f /boot/pocket-slot ] && SLOT=$(tr -dc 'ab' < /boot/pocket-slot)
+        [ -z "$SLOT" ] && SLOT="a"
+        ;;
+    esac
+    DISK="/dev/mmcblk0"
+    case "$ROOTDEV" in
+      /dev/mmcblk*p*) DISK="${ROOTDEV%p*}" ;;
+    esac
+    # What the initramfs really started counts more than the mount table.
+    HAND=$(sed -n 's/^slot=\([ab]\).*/\1/p' /dev/.pocketos/slot 2>/dev/null | head -n1)
+    [ -z "$HAND" ] || SLOT=$HAND
+    printf '%s\n' "$SLOT" > /run/pocketos/slot
+    printf '%s\n' "$DISK" > /run/pocketos/disk
+
+    # Mount BOOT (p4) so the boot log and /boot/pocket-slot are accessible
+    mount -t vfat -o rw,flush "${DISK}p4" /boot 2>/dev/null || true
+    # Every write to this small partition can be cut off by a power loss, and it holds the
+    # slot choice: a normal start logs to memory, only a trial or a fallback to the card.
+    LOG="/var/log/pocketos-boot.log"
+    case "$(tr '\n' ' ' < /dev/.pocketos/slot 2>/dev/null)" in
+        "slot=a want=a trial=0 "*|"slot=b want=b trial=0 "*) ;;
+        *) LOG="/boot/pocketos-boot.log" ;;
+    esac
+    # The initramfs (/rdinit) leaves its log and slot decision in /dev/.pocketos
+    # (devtmpfs is moved into this root); keep them at the top of the boot log.
+    {
+        if [ -f /dev/.pocketos/initramfs.log ]; then
+            cat /dev/.pocketos/initramfs.log
+            cat /dev/.pocketos/slot 2>/dev/null
+        else
+            echo "(no PocketOS initramfs log: vendor ramdisk?)"
+        fi
+        echo "=== PocketOS Boot Log ==="
+        uname -a 2>/dev/null || true
+        echo "ROOTDEV=$ROOTDEV SLOT=$SLOT DISK=$DISK DEFAULT=$(cat /boot/pocket-slot 2>/dev/null) TRY=$(cat /boot/pocket-boot-try 2>/dev/null)"
+        cat /proc/cmdline 2>/dev/null || true
+        ls -la /dev/fb* /dev/dri* /dev/mmcblk* /dev/input/* 2>/dev/null || true
+        echo "--- fb0 sysfs ---"
+        for f in /sys/class/graphics/fb0/virtual_size /sys/class/graphics/fb0/bits_per_pixel /sys/class/graphics/fb0/blank /sys/class/disp/disp/attr/lcdbl; do
+            [ -r "$f" ] && printf '%s=%s\n' "$f" "$(cat "$f" 2>/dev/null)"
+        done
+        echo "--- dmesg (tail) ---"
+        dmesg | tail -n 60 2>/dev/null || true
+    } > "$LOG" 2>&1 || true
+    sync
+    mount -o remount,ro /boot 2>/dev/null || true
+
+    # A new system on trial that never gets its UI going (a hung service, a frozen
+    # UI) restarts by itself after 5 minutes; after three tries the initramfs goes
+    # back to the other slot. Started here so that no later script can block it.
+    if [ -f /boot/pocket-boot-try ]; then
+        (
+            sleep 300
+            # Healthy: the UI that reported in is still the one running, 40 s apart
+            # (one that reports in and then crashes, again and again, is not).
+            [ -f /boot/pocket-boot-try ] || exit 0
+            p=$(cat /run/pocketos/ui-ready 2>/dev/null)
+            if [ -n "$p" ] && [ -d "/proc/$p" ]; then
+                sleep 40
+                [ -d "/proc/$p" ] && exit 0
+            fi
+            [ -f /boot/pocket-boot-try ] || exit 0
+            logger -t pocket-slot "trial boot: the ui never came up, restarting" 2>/dev/null
+            sync
+            reboot
+            sleep 30
+            reboot -f
+        ) </dev/null >/dev/null 2>&1 &
+    fi
+
+    # The rootfs image is smaller than its 1G A/B slot (small OTA packages): grow
+    # the mounted ext4 online to fill the slot, once per slot write (when the
+    # filesystem is under 90 % of the partition; ext4 overhead stays below that). Background:
+    # boot does not wait; a failure leaves the smaller filesystem, which works.
+    PART=$(basename "$ROOTDEV")
+    if command -v resize2fs >/dev/null 2>&1 && [ -r "/sys/class/block/$PART/size" ]; then
+        part_kb=$(( $(cat "/sys/class/block/$PART/size") / 2 ))
+        fs_kb=$(df -Pk / 2>/dev/null | awk 'NR == 2 { print $2 }')
+        if [ -n "$fs_kb" ] && [ "$fs_kb" -lt $(( part_kb * 9 / 10 )) ]; then
+            ( resize2fs "$ROOTDEV" > /var/log/pocketos-resize.log 2>&1 ) &
+        fi
+    fi
+    ;;
+  stop)
+    # Last stop script to run (rcK runs in reverse): leave BOOT clean.
+    sync
+    umount /boot 2>/dev/null || mount -o remount,ro /boot 2>/dev/null || true
+    ;;
+esac

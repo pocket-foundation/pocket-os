@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#pragma once
+/* How many core frames one shown picture gets (retroarch_tick; pure, no clock or device).
+ *
+ * Every turn shows exactly one frame; the frames before it are "hidden": the core runs
+ * them without drawing (retroarch.c, GET_AUDIO_VIDEO_ENABLE), which is cheaper.
+ *
+ * Normal speed: a missed vblank is not made up for by itself. Running two frames in the
+ * next turn is a visible jump and, with a heavy game, makes that turn late as well, so
+ * one late frame used to turn into a run of skipped ones. The game just goes on one
+ * vblank later. Hidden frames run only when the sound needs them: the audio queue is
+ * getting short and they fit (one that makes its own turn late gains nothing), or the
+ * game is too heavy for one vblank turn after turn (30 even pictures a second then).
+ * Fast forward: as many hidden frames as fit in 1, 2 or 3 vblanks (60, 30 or 20 even
+ * pictures a second), the shortest that is about as fast. */
+
+typedef struct {
+    double shown_us, hidden_us, draw_us;   /* running cost: a drawn frame, a hidden one, the copy to the panel */
+    double mean_us;                        /* plain average of a drawn frame: is the game too heavy? */
+    int    late;                           /* turns in a row that missed a vblank */
+    int    span;                           /* fast forward: vblanks per picture now */
+} ra_plan_t;
+
+void ra_plan_reset(ra_plan_t *p);
+/* Hidden frames to run before the shown one. due: frames due by the clock (1 = on time),
+ * ff: speed 1..4, period_us: one vblank, audio_low: the sound queue needs filling (-1 = no sound). */
+int  ra_plan_hidden(ra_plan_t *p, int due, int ff, double period_us, int audio_low);
+/* Costs of the turn just run (hidden_us: all n hidden frames together). */
+void ra_plan_cost(ra_plan_t *p, int n, double hidden_us, double shown_us);
+void ra_plan_draw(ra_plan_t *p, double draw_us);

@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_NESTOPIA
+	bool "libretro-nestopia"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: NES / Famicom Disk System (Nestopia UE).
+	  Installs /usr/lib/libretro/nestopia_libretro.so for the PocketOS
+	  in-process libretro host. Systems: nes, fds (FDS needs disksys.rom BIOS).
+
+	  https://github.com/libretro/nestopia
+
+comment "libretro-nestopia needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

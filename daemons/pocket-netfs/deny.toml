@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# cargo-deny policy: only licences compatible with AGPL-3.0-only.
+# Run: cargo deny check licenses
+# libsmb2 (LGPL-2.1-or-later, C) is linked dynamically and packaged by Buildroot
+# (os/package/libsmb2), so it is not a crate and not checked here.
+[graph]
+targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "Unicode-3.0", "AGPL-3.0-only"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Replaces BlueZ's S40bluetoothd (D28: Bluetooth off = radio power cut).
+# Bluetooth always starts off: the XR829 BT side is only attached
+# (rtk_hciattach) on demand by `pocket-net bt-toggle on` / `bt-scan`, which
+# also starts bluetoothd. At boot this blocks the bluetooth rfkill entry that
+# S25pocket-wifi unblocked; stop ends the daemon. Paired devices stay in
+# /var/lib/bluetooth.
+
+case "$1" in
+	start)
+		[ -d /sys/class/bluetooth/hci0 ] && exit 0   # already on (restart by hand)
+		for r in /sys/class/rfkill/rfkill*; do
+			[ "$(cat "$r/type" 2>/dev/null)" = "bluetooth" ] && echo 0 > "$r/state" 2>/dev/null
+		done
+		;;
+	stop)
+		killall bluetoothd 2>/dev/null
+		;;
+	restart|reload)
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+esac
+exit 0

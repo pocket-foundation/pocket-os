@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Earliest PocketOS hardware safety settings (TrimUI Brick Pro). Every step is
+# guarded, so a missing path is skipped.
+#  - Kernel console level "3 4 1 7": the stock "8 7 1 7" lets a long printk burst
+#    on ttyS0 (115200 baud) hold CPU0 until an I2C transfer times out, and the
+#    vendor I2C driver can panic on the late IRQ (spruceOS finding). Errors still
+#    reach the serial console; dmesg keeps every level.
+#  - A kernel panic restarts after 10 s (the stock 0 waits for ever): an update on trial
+#    then falls back by itself.
+#  - Rumble motor (GPIO227) forced to output-low, so it never floats or stays on.
+case "$1" in
+  start)
+    [ -w /proc/sys/kernel/panic ] && echo 10 > /proc/sys/kernel/panic 2>/dev/null
+    [ -w /proc/sys/kernel/printk ] && echo "3 4 1 7" > /proc/sys/kernel/printk 2>/dev/null
+    if [ -w /sys/class/gpio/export ] && [ ! -d /sys/class/gpio/gpio227 ]; then
+        echo 227 > /sys/class/gpio/export 2>/dev/null || true
+    fi
+    if [ -d /sys/class/gpio/gpio227 ]; then
+        echo out > /sys/class/gpio/gpio227/direction 2>/dev/null || true
+        echo 0 > /sys/class/gpio/gpio227/value 2>/dev/null || true
+    fi
+    ;;
+  stop)
+    [ -w /sys/class/gpio/gpio227/value ] && echo 0 > /sys/class/gpio/gpio227/value 2>/dev/null
+    ;;
+esac
+exit 0

@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Mark a trial boot as good (initramfs A/B fallback, docs/ota-architecture.md §4).
+# While a slot is on trial, /boot/pocket-boot-try holds the boots tried so far;
+# the initramfs falls back to the other slot after 3. Once pocketos-ui has kept
+# the same pid for 30 s (no crash/restart loop) and its main loop has reported in
+# (/run/pocketos/ui-ready holds that pid: not frozen, and it has opened the buttons) and
+# the button service runs (else nobody could ever go back), delete the counter: the slot is
+# confirmed. Normal boots have no counter. In both cases pocket-update then puts this
+# slot's large cores in place (settle: a no-op unless the slot changed).
+# Runs after S99pocketos-ui (sorts later) and polls in the background.
+BOOT="${POCKET_BOOT:-/boot}"
+RUN="${POCKET_RUN:-/run/pocketos}"
+STEP="${POCKET_BOOTOK_STEP:-5}"         # seconds between checks
+NEED="${POCKET_BOOTOK_NEED:-6}"         # checks with the same UI pid (6 x 5 s = 30 s)
+UPDATER="${POCKET_UPDATER:-/usr/libexec/pocketos/pocket-update}"
+RESCUE="${POCKET_RESCUE:-/etc/init.d/S07pocket-rescue}"
+LIMIT="${POCKET_BOOTOK_LIMIT:-360}"     # give up after this many checks (30 min)
+
+mark_ok() {
+    mount -o remount,rw "$BOOT" 2>/dev/null
+    rm -f "$BOOT/pocket-boot-try"
+    sync
+    mount -o remount,ro "$BOOT" 2>/dev/null
+    mkdir -p "$RUN"
+    date > "$RUN/boot-ok" 2>/dev/null || : > "$RUN/boot-ok"
+    logger -t pocket-bootok "trial boot confirmed, slot kept" 2>/dev/null
+}
+
+watch_ui() {
+    last=""
+    same=0
+    n=0
+    while [ "$n" -lt "$LIMIT" ]; do
+        [ -f "$BOOT/pocket-boot-try" ] || return 0   # cleared elsewhere
+        sleep "$STEP"
+        n=$((n + 1))
+        pid=$(pidof pocketos-ui 2>/dev/null)
+        if [ -n "$pid" ] && [ "$pid" = "$last" ]; then
+            same=$((same + 1))
+        else
+            same=0
+        fi
+        last=$pid
+        if [ "$same" -ge "$NEED" ] && pidof pocket-inputd >/dev/null 2>&1 && [ "$(cat "$RUN/ui-ready" 2>/dev/null)" = "$pid" ]; then
+            mark_ok
+            # From here on two early cuts bring the other system back; not after a way back
+            # that just happened (no ping-pong).
+            [ -f "$BOOT/pocket-boot-fallback" ] || "$RESCUE" arm
+            "$UPDATER" settle
+            return 0
+        fi
+    done
+    logger -t pocket-bootok "ui never stable: trial counter kept" 2>/dev/null
+    return 1
+}
+
+case "$1" in
+  start)
+    if [ ! -f "$BOOT/pocket-boot-try" ]; then
+        "$UPDATER" settle </dev/null >/dev/null 2>&1 &
+        exit 0
+    fi
+    if [ -n "${POCKET_BOOTOK_FOREGROUND:-}" ]; then
+        watch_ui
+    else
+        watch_ui </dev/null >/dev/null 2>&1 &
+    fi
+    ;;
+  stop) ;;
+esac
+exit 0

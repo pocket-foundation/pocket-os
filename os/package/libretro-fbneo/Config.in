@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_FBNEO
+	bool "libretro-fbneo"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: Arcade / Neo Geo (FinalBurn Neo).
+	  Installs fbneo_libretro.so to the ROMS partition (/cores) for the PocketOS
+	  in-process libretro host. Systems: arcade, fbneo, neogeo (neogeo.zip BIOS). NOTE: non-commercial licence. Large build (~30+ min, ~25-40 MiB .so).
+
+	  https://github.com/libretro/FBNeo
+
+comment "libretro-fbneo needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

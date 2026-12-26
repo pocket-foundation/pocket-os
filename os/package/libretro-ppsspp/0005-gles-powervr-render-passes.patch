@@ -1,0 +1,222 @@
+GLES: cheaper render passes on PowerVR
+
+A game that reads the framebuffer it draws to got a copy of it each time, two
+more passes. On this hardware the texture keeps its old content until the pass
+ends, so starting a new pass is enough. And passes that only use color no longer
+load and store depth and stencil.
+
+--- a/Common/GPU/OpenGL/GLQueueRunner.cpp
++++ b/Common/GPU/OpenGL/GLQueueRunner.cpp
+@@ -1692,6 +1692,63 @@ void GLQueueRunner::PerformReadbackImage(const GLRStep &pass) {
+ 	CHECK_GL_ERROR_IF_DEBUG();
+ }
+ 
++// True if nothing in the pass can read or write depth or stencil.
++static bool PassIsColorOnly(const GLRStep &pass) {
++	bool knowsDepth = false, knowsStencil = false;
++	for (const auto &c : pass.commands) {
++		switch (c.cmd) {
++		case GLRRenderCommand::DEPTH:
++			knowsDepth = true;
++			if (c.depth.enabled && (c.depth.write || c.depth.func != GL_ALWAYS))
++				return false;
++			break;
++		case GLRRenderCommand::STENCIL:
++			knowsStencil = true;
++			if (c.stencil.enabled)
++				return false;
++			break;
++		case GLRRenderCommand::CLEAR:
++			if (c.clear.clearMask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT))
++				return false;
++			break;
++		case GLRRenderCommand::DRAW:
++			// It would draw with the state of an earlier pass.
++			if (!knowsDepth || !knowsStencil)
++				return false;
++			break;
++		default:
++			break;
++		}
++	}
++	return true;
++}
++
++// PowerVR loads and stores all that is attached for every pass, so passes that only use color get a framebuffer
++// object with only that. And it goes on with the same pass until another object is bound, so to split one there
++// are two of each.
++GLuint GLQueueRunner::PassHandle(const GLRStep &pass) {
++	GLRFramebuffer *fb = pass.render.framebuffer;
++	if (gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC || !gl_extensions.GLES3 || !fb->z_stencil_texture.texture) {
++		return fb->handle;
++	}
++	GLuint *handle;
++	const bool colorOnly = PassIsColorOnly(pass);
++	if (colorOnly) {
++		handle = &fb->colorHandle[currentDrawHandle_ == fb->colorHandle[0] && fb->colorHandle[0] ? 1 : 0];
++	} else {
++		handle = pass.render.split && currentDrawHandle_ == fb->handle ? &fb->splitHandle : &fb->handle;
++	}
++	if (!*handle) {
++		glGenFramebuffers(1, handle);
++		glBindFramebuffer(GL_FRAMEBUFFER, *handle);
++		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fb->color_texture.texture, 0);
++		if (!colorOnly)
++			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, fb->z_stencil_texture.texture, 0);
++		currentDrawHandle_ = currentReadHandle_ = *handle;
++	}
++	return *handle;
++}
++
+ void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
+ 	if (pass.render.framebuffer) {
+ 		curFBWidth_ = pass.render.framebuffer->width;
+@@ -1705,7 +1762,7 @@ void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
+ 	if (curFB_) {
+ 		// Without FBO_ARB / GLES3, this will collide with bind_for_read, but there's nothing
+ 		// in ES 2.0 that actually separate them anyway of course, so doesn't matter.
+-		fbo_bind_fb_target(false, curFB_->handle);
++		fbo_bind_fb_target(false, PassHandle(pass));
+ 	} else {
+ 		fbo_unbind();
+ 		// Backbuffer is now bound.
+@@ -1879,6 +1936,10 @@ std::string GLQueueRunner::GetGLString(int name) const {
+ }
+ 
+ GLRFramebuffer::~GLRFramebuffer() {
++	for (GLuint more : { splitHandle, colorHandle[0], colorHandle[1] }) {
++		if (more)
++			glDeleteFramebuffers(1, &more);
++	}
+ 	if (handle == 0 && z_stencil_buffer == 0 && z_buffer == 0 && stencil_buffer == 0)
+ 		return;
+ 
+--- a/Common/GPU/OpenGL/GLQueueRunner.h
++++ b/Common/GPU/OpenGL/GLQueueRunner.h
+@@ -323,6 +323,8 @@ struct GLRStep {
+ 			GLRRenderPassAction stencil;
+ 			int numDraws;  // Includes clears.
+ 			bool waitForPrevious;
++			// Follows a pass to the same framebuffer that it reads from, so it must not be merged with it.
++			bool split;
+ 		} render;
+ 		struct {
+ 			GLRFramebuffer *src;
+@@ -394,6 +396,7 @@ private:
+ 	void InitCreateFramebuffer(const GLRInitStep &step);
+ 
+ 	void PerformBindFramebufferAsRenderTarget(const GLRStep &pass);
++	GLuint PassHandle(const GLRStep &pass);
+ 	void PerformRenderPass(const GLRStep &pass, bool first, bool last, GLQueueProfileContext &profile);
+ 	void PerformCopy(const GLRStep &pass);
+ 	void PerformBlit(const GLRStep &pass);
+--- a/Common/GPU/OpenGL/GLRenderManager.cpp
++++ b/Common/GPU/OpenGL/GLRenderManager.cpp
+@@ -184,8 +184,11 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
+ 	curProgram_ = nullptr;
+ #endif
+ 
++	const bool split = splitNextPass_;
++	splitNextPass_ = false;
++
+ 	// Eliminate dupes.
+-	if (steps_.size() && steps_.back()->stepType == GLRStepType::RENDER && steps_.back()->render.framebuffer == fb) {
++	if (!split && steps_.size() && steps_.back()->stepType == GLRStepType::RENDER && steps_.back()->render.framebuffer == fb) {
+ 		if (color != GLRRenderPassAction::CLEAR && depth != GLRRenderPassAction::CLEAR && stencil != GLRRenderPassAction::CLEAR) {
+ 			// We don't move to a new step, this bind was unnecessary and we can safely skip it.
+ 			curRenderStep_ = steps_.back();
+@@ -204,6 +207,7 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
+ 	step->render.stencil = stencil;
+ 	step->render.numDraws = 0;
+ 	step->render.waitForPrevious = false;
++	step->render.split = split;
+ 	step->tag = tag;
+ 	steps_.push_back(step);
+ 
+--- a/Common/GPU/OpenGL/GLRenderManager.h
++++ b/Common/GPU/OpenGL/GLRenderManager.h
+@@ -67,6 +67,9 @@ public:
+ 	const char *Tag() const { return tag_.c_str(); }
+ 
+ 	GLuint handle = 0;
++	// More framebuffer objects for the same images, made when needed. See GLQueueRunner::PassHandle.
++	GLuint splitHandle = 0;
++	GLuint colorHandle[2]{};
+ 	GLRTexture color_texture;
+ 	// Either z_stencil_texture, z_stencil_buffer, or (z_buffer and stencil_buffer) are set.
+ 	GLuint z_stencil_buffer = 0;
+@@ -428,6 +431,8 @@ public:
+ 	//
+ 	// It can be useful to use GetCurrentStepId() to figure out when you need to send all this state again, if you're
+ 	// not keeping track of your calls to this function on your own.
++	// The next bind of a render target starts a new pass, even if it's the current one.
++	void SplitNextPass() { splitNextPass_ = true; }
+ 	void BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRenderPassAction color, GLRRenderPassAction depth, GLRRenderPassAction stencil, uint32_t clearColor, float clearDepth, uint8_t clearStencil, const char *tag);
+ 
+ 	// Binds a framebuffer as a texture, for the following draws.
+@@ -931,6 +936,7 @@ private:
+ 	// Submission time state
+ 	bool insideFrame_ = false;
+ 
++	bool splitNextPass_ = false;
+ 	GLRStep *curRenderStep_ = nullptr;
+ 	GLRTextureBinding textureBindings_[MAX_GL_TEXTURE_SLOTS]{};
+ 	std::vector<GLRStep *> steps_;
+--- a/Common/GPU/OpenGL/thin3d_gl.cpp
++++ b/Common/GPU/OpenGL/thin3d_gl.cpp
+@@ -394,6 +394,7 @@ public:
+ 
+ 	// These functions should be self explanatory.
+ 	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
++	void SplitRenderPass() override { renderManager_.SplitNextPass(); }
+ 	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
+ 
+ 	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
+@@ -638,6 +639,9 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
+ 	}
+ 
+ 	// Very rough heuristic!
++	// PowerVR draws in tile memory and stores it when the pass ends: until then the texture keeps what the
++	// passes before left there. OpenGL ES doesn't promise that, but this hardware can't do anything else.
++	caps_.renderTargetTextureSupported = gl_extensions.IsGLES && gl_extensions.GLES3 && caps_.vendor == GPUVendor::VENDOR_IMGTEC;
+ 	caps_.isTilingGPU = gl_extensions.IsGLES && caps_.vendor != GPUVendor::VENDOR_NVIDIA && caps_.vendor != GPUVendor::VENDOR_INTEL;
+ 
+ 	for (int i = 0; i < GLRenderManager::MAX_INFLIGHT_FRAMES; i++) {
+--- a/Common/GPU/thin3d.h
++++ b/Common/GPU/thin3d.h
+@@ -663,6 +663,7 @@ struct DeviceCaps {
+ 	bool textureDepthSupported;
+ 	bool blendMinMaxSupported;
+ 	bool multiViewSupported;
++	bool renderTargetTextureSupported = false;  // A new pass can read the texture it renders to, as it was before the pass. See SplitRenderPass.
+ 	bool isTilingGPU;  // This means that it benefits from correct store-ops, msaa without backing memory, etc.
+ 	bool sampleRateShadingSupported;
+ 	bool setMaxFrameLatencySupported;
+@@ -891,6 +892,8 @@ public:
+ 	virtual void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) = 0;
+ 
+ 	// binding must be < MAX_TEXTURE_SLOTS (0, 1 are okay if it's 2).
++	// The next BindFramebufferAsRenderTarget starts a new pass even if the target stays the same.
++	virtual void SplitRenderPass() {}
+ 	virtual void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect aspect, int layer) = 0;
+ 	// Binds a multisampled framebuffer's color samples, for texelFetch from a sampler with SamplerFlags::MULTISAMPLE.
+ 	// Check framebufferSampleReadSupported.
+--- a/GPU/Common/FramebufferManagerCommon.cpp
++++ b/GPU/Common/FramebufferManagerCommon.cpp
+@@ -1619,6 +1619,16 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
+ 			return true;
+ 		}
+ 
++		if (draw_->GetDeviceCaps().renderTargetTextureSupported &&
++			!PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws && !PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
++			// A new pass costs less than the copy, which needs two.
++			draw_->SplitRenderPass();
++			RebindFramebuffer("SelfTexture");
++			draw_->BindFramebufferAsTexture(framebuffer->fbo, stage, Draw::Aspect::COLOR_BIT, layer);
++			gpuStats.perFrame.numCopiesForSelfTex++;
++			return true;
++		}
++
+ 		Draw::Framebuffer *renderCopy = GetTempFBO(maskRead ? TempFBO::MASK_COPY : TempFBO::COPY, framebuffer->renderWidth, framebuffer->renderHeight);
+ 		if (renderCopy) {
+ 			VirtualFramebuffer copyInfo = *framebuffer;

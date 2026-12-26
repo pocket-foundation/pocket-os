@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PortMaster groundwork (docs/portmaster-integration.md): /roms + persistent port HOME on SD.
+#
+#  * Binds /mnt/SD1/roms to /roms so PortMaster's default paths work unchanged
+#    (controlfolder=/roms/ports/PortMaster, ports/scripts/tools dir = /roms/ports).
+#  * Creates the port HOME / XDG dirs and the port log dir on the exFAT ROMS partition, so
+#    port saves survive A/B OTA and are the same on both slots.
+# Idempotent: mkdir -p and "bind only if not mounted". Never deletes anything.
+
+MNT="/mnt/SD1"
+ROMS="$MNT/roms"
+PDATA="$MNT/.pocketos"
+LOG="/var/log/pocketos-ports.log"
+
+case "$1" in
+  start)
+    mountpoint -q "$MNT" 2>/dev/null || exit 0
+    mkdir -p "$ROMS/ports" \
+             "$PDATA/home/.local/share" "$PDATA/home/.config" "$PDATA/home/.cache" \
+             "$PDATA/logs/ports" 2>/dev/null
+    mkdir -p /roms 2>/dev/null
+    if ! mountpoint -q /roms 2>/dev/null; then
+        mount --bind "$ROMS" /roms 2>>"$LOG" \
+            || echo "[PocketOS] could not bind $ROMS to /roms (PortMaster falls back to $ROMS)" >> "$LOG"
+    fi
+    mkdir -p /run/pocketos
+    ;;
+  stop)
+    # Before S06 unmounts /mnt/SD1. No lazy unmount: a port must be gone by now (S99 stop).
+    mountpoint -q /roms 2>/dev/null && umount /roms 2>/dev/null
+    ;;
+  restart|reload) "$0" stop; "$0" start ;;
+  *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac
+exit 0

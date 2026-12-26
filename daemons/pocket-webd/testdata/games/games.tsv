@@ -1,0 +1,8 @@
+v	1	0
+r	0	/card/roms
+s	gba	GBA	Game Boy Advance
+s	nes	NES	Nintendo NES
+g	gba	Star Hopper.gba	0	gba	Star Hopper	puzzle	2003	Test Works	1-2	1	
+g	gba	sub/Garden Quest.gba	0	gba	Garden Quest		0			0	
+g	nes	Brick Day.nes	0	nes	Brick Day	action	1989		2	0	
+g	nes	Never.nes	0	nes	Never		0			0	

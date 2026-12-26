@@ -1,0 +1,51 @@
+Block transfers: do not take a small table for a line of a framebuffer
+
+A game that copies its vertex data to VRAM, where a framebuffer was before, had
+dozens of those copies a frame drawn into that framebuffer: a render pass each.
+The rule that matched them exists for one game, which now has a compat flag.
+(The data file compat.ini belongs to this.)
+
+--- a/Core/Compatibility.cpp
++++ b/Core/Compatibility.cpp
+@@ -184,6 +184,7 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
+ 	CheckSetting(iniFile, gameID, "BlockTransferReadbackSmall", &flags_.BlockTransferReadbackSmall);
+ 	CheckSetting(iniFile, gameID, "SelfTextureCopyTracksDraws", &flags_.SelfTextureCopyTracksDraws);
+ 	CheckSetting(iniFile, gameID, "SelfTextureShareCopy", &flags_.SelfTextureShareCopy);
++	CheckSetting(iniFile, gameID, "BlockTransferLineAsRect", &flags_.BlockTransferLineAsRect);
+ 	// It can't tell where the copy is still good without this.
+ 	flags_.SelfTextureCopyTracksDraws |= flags_.SelfTextureShareCopy;
+ 	CheckSetting(iniFile, gameID, "SnapVertexXY", &flags_.SnapVertexXY);
+--- a/Core/Compatibility.h
++++ b/Core/Compatibility.h
+@@ -139,6 +139,7 @@ struct CompatFlags {
+ 	bool BlockTransferReadbackSmall;
+ 	bool SelfTextureCopyTracksDraws;
+ 	bool SelfTextureShareCopy;
++	bool BlockTransferLineAsRect;
+ 	bool SnapVertexXY;
+ 	bool TruncateBilinear;
+ 	bool DepthCLUTIntoHalves;
+--- a/assets/compat.ini
++++ b/assets/compat.ini
+@@ -2568,6 +2568,14 @@ ULJM05828 = true
+ NPJH50148 = true
+ ULAS42189 = true
+ 
++[BlockTransferLineAsRect]
++# Copies one line of a framebuffer as a rectangle with a smaller stride. Without the flag, a block transfer whose
++# stride doesn't fit the framebuffer is not one to it.
++# Grand Knights History
++ULJS00394 = true
++ULJS19068 = true
++NPJH50518 = true
++
+ [SelfTextureShareCopy]
+ # For games that texture from their render target in many small draws. Instead of a copy of just the part it reads for
+ # each, take one of the whole target, and use it until a draw reads where another drew since, also after a TEXFLUSH.
+--- a/GPU/Common/FramebufferManagerCommon.cpp
++++ b/GPU/Common/FramebufferManagerCommon.cpp
+@@ -2724 +2724,3 @@ bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_p
+-			if (w_pixels != stride_pixels || (byteStride * h != vfb_byteStride && byteStride * h != vfb_byteWidth)) {
++			// So that game has a flag: others copy small tables to VRAM that was a framebuffer before, and drawing
++			// each of them into it costs a render pass.
++			if (!PSP_CoreParameter().compat.flags().BlockTransferLineAsRect || w_pixels != stride_pixels || (byteStride * h != vfb_byteStride && byteStride * h != vfb_byteWidth)) {

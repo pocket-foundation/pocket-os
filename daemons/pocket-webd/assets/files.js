@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Files: the card's folders. A song or a video opens with its folder as what
+// plays, a photo in the viewer, a book in the reader, a text file read only.
+// Upload, new folder, rename, move, copy, delete, download, select several.
+'use strict';
+
+const FICON = { photo: 'image', music: 'music', video: 'video', book: 'book', zip: 'zip' };
+const TEXT_MAX = 512 * 1024, FSORT = [['name', 'Sort by name'], ['size', 'Sort by size'], ['newest', 'Newest first']];
+const FX = {
+  root: 'card', path: '', list: [], sel: null, last: -1, view_: '',
+  href: (root, path) => '#/files/' + root + (path ? '/' + enc(path) : ''),
+  at: (n) => join(FX.path, n),
+  where: (root, path) => base(path) || CARD[root] || root,
+  sort: () => store.get('fsort', 'name'),
+  // As the handheld sorts (folders first), so what plays is in the order shown (PLAYDIR gets the same word).
+  order(l) { const s = this.sort(); return l.slice().sort((a, b) => b.dir - a.dir || (a.dir ? 0 : s === 'size' ? b.size - a.size : s === 'newest' ? b.mtime - a.mtime : 0)); }, // the server's order is by name
+  open(f) {
+    const p = this.at(f.name), k = f.dir ? 'dir' : kindOf(f.name);
+    if (k === 'dir') go(this.href(this.root, p));
+    else if (k === 'music' || k === 'video') openMedia(this.root, p, this.sort(), { kind: 'Folder', name: this.where(this.root, this.path), page: this.href(this.root, this.path) });
+    else if (k === 'photo') this.view(f.name);
+    else if (k === 'book' || (ext(f.name) === 'txt' && /^books(\/|$)/.test(this.path))) BK.open(this.root, p);
+    else if (k === 'text') go(this.href(this.root, p) + '?view');
+    else dialog((close) => ({ title: "Can't open this here", body: h('p', { class: 'muted wrap' }, f.name + (f.size ? ' · ' + fmtB(f.size) : '')), foot: [cancel(close), btn('Download', 'pri', '', () => { close(); save(this.root, p); })] }));
+  },
+  menu(f) {
+    const p = this.at(f.name), k = kindOf(f.name);
+    return [f.dir ? null : ['Download', 'download', () => save(this.root, p)], f.dir || k === 'music' ? ['Add to playlist', 'plus', () => ML.addTo(null, { root: this.root, path: p })] : null, ['Rename', 'edit', () => this.rename(f)], ['Move', 'move', () => this.move('move', [f])], ['Copy', 'copy', () => this.move('copy', [f])], '-', ['Delete', 'trash', () => this.del([f]), 'bad']];
+  },
+  rename(f) {
+    askName('Rename', f.name, 'New name', 'Rename', async (n) => { if (n !== f.name) { await api('POST', '/api/rename', { root: this.root, path: this.at(f.name), name: n }); toast('Renamed'); this.load(); } },
+      (n) => (n !== f.name && this.list.some((x) => x.name.toLowerCase() === n.toLowerCase() && x !== f) ? ERR.exists : ''));
+  },
+  mkdir(root, path, then) { askName('New folder', '', 'Name of the folder', 'Create', async (n) => { await api('POST', '/api/mkdir', { root, path, name: n }); then(n); }); },
+  del(l) {
+    confirm2(l.length === 1 ? 'Delete ' + l[0].name + '?' : 'Delete ' + l.length + ' items?', 'This cannot be undone.', 'Delete', async () => {
+      const [root, path] = [this.root, this.path]; let n = 0, err = null;
+      for (const f of l) try { await api('POST', '/api/delete', { root, path: join(path, f.name) }); n++; } catch (e) { err = e; if (e.message === 'unauthorized') throw e; }
+      this.pick(null); await this.load(); if (err) oops(err); else toast('Deleted ' + (n === 1 ? l[0].name : n + ' items'));
+    });
+  },
+  // ---- move and copy: the two cards, the folders of a place, a new folder there
+  move(op, l) {
+    const from = { root: this.root, path: this.path }, word = op === 'move' ? 'Move' : 'Copy', things = l.length === 1 ? '1 item' : l.length + ' items';
+    let root = from.root, path = from.path, no = 0;
+    dialog((close) => {
+      const body = h('div', { class: 'pick' }), key = btn(word + ' here', 'pri', '', () => { close(); run(); });
+      const paint = async () => {
+        const n = ++no, parts = path ? path.split('/') : [], hop = (r, p) => () => { root = r; path = p; paint(); }; let d = null;
+        try { d = await api('GET', '/api/files?' + q({ root, path })); } catch (e) { if (e.message === 'unauthorized') return; }
+        if (n !== no) return;
+        const inside = l.some((f) => f.dir && root === from.root && (path + '/').startsWith(join(from.path, f.name) + '/')), dirs = d ? d.entries.filter((e) => e.dir) : [], f = body.contains(document.activeElement);
+        key.disabled = !d || inside || (root === from.root && path === from.path) || d.writable === false;
+        put(body, this.cards.length > 1 ? seg('Card', this.cards.map((c) => [c.id, CARD[c.id]]), root, (k) => hop(k, '')()) : null,
+          h('div', { class: 'head' }, h('nav', { class: 'crumbs', 'aria-label': 'Folder' }, [CARD[root], ...parts].map((p, i, a) => [i ? ic('right') : null, h('button', { type: 'button', 'aria-current': i === a.length - 1 ? 'page' : null, onclick: hop(root, parts.slice(0, i).join('/')) }, p)])), ibtn('New folder here', 'plus', 'quiet', () => this.mkdir(root, path, (x) => { path = join(path, x); paint(); }))),
+          h('div', { class: 'menu' }, !d ? h('p', { class: 'bad' }, "Couldn't open this folder") : dirs.length ? dirs.map((e) => h('button', { type: 'button', onclick: hop(root, join(path, e.name)) }, ic('folder'), h('span', { class: 'el grow' }, e.name), ic('right'))) : h('p', { class: 'muted' }, 'No folders in here')));
+        if (f) { const b = body.querySelector('.menu button') || key; b.focus(); }
+      };
+      paint(); return { title: word + ' ' + things, sheet: true, body, foot: [cancel(close), key] };
+    });
+    const run = async () => {
+      const to = { root, path }, names = l.map((f) => f.name), did = (r) => {
+        const done = r && (r.moved || r.copied) ? (r.moved || r.copied) : names;
+        toast((op === 'move' ? 'Moved ' : 'Copied ') + things + ' to ' + this.where(to.root, to.path), op === 'move' ? { undo: async () => { try { const x = await api('POST', '/api/move', { root: to.root, paths: names.map((n) => join(to.path, n)), dest_root: from.root, dest_dir: from.path }); if (x.job) UP.tell(x.job, () => toast('Moved back')); else toast('Moved back'); this.load(); } catch (e) { oops(e); } } } : {}); this.load(); return done; };
+      try { const r = await api('POST', '/api/' + op, { root: from.root, paths: names.map((n) => join(from.path, n)), dest_root: to.root, dest_dir: to.path }); this.pick(null); if (r.job) { UP.tell(r.job, did); toast((op === 'move' ? 'Moving ' : 'Copying ') + things, { key: ['Show', () => go('#/uploads')] }); this.load(); } else did(r); } catch (e) { oops(e); this.load(); }
+    };
+  },
+  // ---- select several
+  pick(set) { this.sel = set; this.last = -1; if (this.paint) this.paint(); },
+  tick(i, range) {
+    const s = this.sel || new Set(), n = this.list[i].name;
+    if (range && this.last >= 0) for (let k = Math.min(i, this.last); k <= Math.max(i, this.last); k++) s.add(this.list[k].name); else if (s.has(n)) s.delete(n); else s.add(n);
+    this.last = i; this.sel = s; this.paint();
+  },
+  // ---- the photo viewer: arrows / swipe for the next, wheel / pinch / keys to zoom
+  view(name) {
+    const ph = this.list.filter((f) => !f.dir && kindOf(f.name) === 'photo'), at = (f) => ({ root: this.root, path: this.at(f.name) }); if (!ph.length) return;
+    let i = Math.max(0, ph.findIndex((f) => f.name === name)), z = 1, tx = 0, ty = 0;
+    const img = h('img', { alt: '', draggable: 'false' }), t = h('span', { class: 'el grow' }), n = h('span', { class: 'num' }), pct_ = h('span', { class: 'num hide-p' }), strip = h('div', { class: 'pstrip' });
+    const apply = () => { img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + z + ')'; pct_.textContent = Math.round(z * 100) + ' %'; }, zoom = (d) => { z = d ? Math.max(1, Math.min(6, z * d)) : 1; if (z === 1) tx = ty = 0; apply(); };
+    const show = (k) => {
+      i = (k + ph.length) % ph.length; z = 1; tx = ty = 0; apply(); const f = ph[i]; img.src = '/api/stream?' + q(at(f)); img.alt = t.textContent = f.name; n.textContent = i + 1 + ' of ' + ph.length;
+      [...strip.children].forEach((b, x) => (x === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'))); const on = strip.children[i]; if (on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + 36;
+      if (ph.length > 1) new Image().src = '/api/stream?' + q(at(ph[(i + 1) % ph.length]));
+    };
+    const many = ph.length > 1, stage = h('div', { class: 'stage' }, img, many ? ibtn('Previous photo', 'left', 'side l', () => show(i - 1)) : null, many ? ibtn('Next photo', 'right', 'side r', () => show(i + 1)) : null), pts = new Map(); let st = null, pinch = 0;
+    const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    stage.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); st = { x: e.clientX, y: e.clientY, tx, ty, two: pts.size > 1 }; if (pts.size === 2) pinch = gap() / z; });
+    stage.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 2) { z = Math.max(1, Math.min(6, gap() / pinch)); apply(); } else if (z > 1 && st) { tx = st.tx + e.clientX - st.x; ty = st.ty + e.clientY - st.y; apply(); } });
+    const up = (e) => { if (!pts.delete(e.pointerId)) return; if (st && !st.two && z === 1 && many) { const d = e.clientX - st.x; if (Math.abs(d) > 60) show(i + (d < 0 ? 1 : -1)); } if (!pts.size) st = null; };
+    stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', (e) => pts.delete(e.pointerId));
+    stage.addEventListener('wheel', (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false }); stage.addEventListener('dblclick', () => zoom(z > 1 ? 0 : 2));
+    if (many) put(strip, ph.map((f, k) => lazy(h('button', { type: 'button', 'aria-label': f.name, onclick: () => show(k) }), '/api/stream?' + q(at(f)))));
+    const box = h('div', { class: 'phv', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Photo viewer' }, h('div', { class: 'pbar' }, t, n, ibtn('Zoom out', 'minus', 'quiet hide-p', () => zoom(1 / 1.5)), pct_, ibtn('Zoom in', 'plus', 'quiet hide-p', () => zoom(1.5)), ibtn('Download', 'download', 'quiet', () => save(this.root, this.at(ph[i].name))), ibtn('Close', 'x', 'quiet', () => me.close(), { 'data-close': true })), stage, strip);
+    box.addEventListener('keydown', (e) => { const d = { ArrowRight: () => show(i + 1), ArrowLeft: () => show(i - 1), '+': () => zoom(1.5), '=': () => zoom(1.5), '-': () => zoom(1 / 1.5), 0: () => zoom(0) }[e.key]; if (d) { e.preventDefault(); d(); } });
+    const me = layer(box); show(i);
+  },
+};
+const canDir = 'webkitdirectory' in HTMLInputElement.prototype && !/iPhone|iPad|Android/.test(navigator.userAgent);
+PAGES.files = async (v, parts) => {
+  const root = parts[0] && parts[0] !== 'card' ? parts[0] : 'card', path = parts.slice(1).filter(Boolean).join('/');
+  if (S.query.has('view')) return textPage(v, root, path);
+  if (!FX.roots) FX.roots = (await api('GET', '/api/roots')).roots;
+  FX.cards = FX.roots.filter((r) => CARD[r.id] && r.available); Object.assign(FX, { root, path, sel: null, last: -1, list: [] });
+  const crumbs = [CARD[root] || root, ...(path ? path.split('/') : [])], L = vlist('files'), bot = h('div', { class: 'lay' }), none = h('div'), keys_ = h('div', { class: 'row-actions' });
+  const files = h('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true', onchange: () => { UP.add([...files.files].map((file) => ({ file, dir: '' })), root, path); files.value = ''; } });
+  const dirs = h('input', { type: 'file', multiple: true, webkitdirectory: true, hidden: true, 'aria-hidden': 'true', onchange: () => { UP.add([...dirs.files].map((file) => ({ file, dir: dirOf(file.webkitRelativePath || file.name) })), root, path); dirs.value = ''; } });
+  const free = h('span', { class: 'muted num' });
+  const row = (i) => {
+    const f = FX.list[i], on = !!FX.sel && FX.sel.has(f.name), now = !f.dir && PL.isFile(root, join(path, f.name)), info = [f.dir ? '' : fmtB(f.size), fmtDay(f.mtime)].filter(Boolean).join(' · '), k = f.dir ? 'folder' : FICON[kindOf(f.name)] || 'file';
+    const r = h('li', { class: 'row' + (on ? ' sel' : '') + (now ? ' now' : ''), 'aria-current': now ? 'true' : null }, FX.sel ? h('button', { class: 'cb', type: 'button', role: 'checkbox', 'aria-checked': String(on), 'aria-label': 'Select ' + f.name, onclick: (e) => FX.tick(i, e.shiftKey) }, h('i', null, ic('check'))) : null,
+      h(f.dir && !FX.sel ? 'a' : 'button', { class: 'name', type: f.dir && !FX.sel ? null : 'button', href: f.dir && !FX.sel ? FX.href(root, join(path, f.name)) : null, onclick: (e) => { if (r.held) { r.held = false; e.preventDefault(); return; } if (FX.sel || e.shiftKey) { e.preventDefault(); FX.tick(i, e.shiftKey); } else if (!f.dir) FX.open(f); } }, ic(k), h('span', null, h('span', { class: 't el' }, now ? [eq(), ' '] : null, f.name), h('span', { class: 's only-p' }, info))),
+      h('span', { class: 'r num hm' }, info), more(f.name, () => FX.menu(f)));
+    let t = 0; r.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' || e.target.closest('.btn,.cb')) return; const y = e.clientY; t = setTimeout(() => { r.held = true; FX.tick(i); }, 500); const off = (x) => { if (x.type === 'pointermove' && Math.abs(x.clientY - y) < 10) return; clearTimeout(t); r.removeEventListener('pointermove', off); }; r.addEventListener('pointermove', off); r.addEventListener('pointerup', off, { once: true }); r.addEventListener('pointercancel', off, { once: true }); });
+    r.addEventListener('contextmenu', (e) => { if (r.held) e.preventDefault(); });
+    r.addEventListener('keydown', (e) => { if (e.key === 'F2') { e.preventDefault(); FX.rename(f); } else if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) { e.preventDefault(); FX.del([f]); } else if (e.key === 'Escape' && FX.sel) FX.pick(null); });
+    return r;
+  };
+  const folderMenu = () => [canDir ? ['Upload a folder', 'upload', () => dirs.click()] : null, ['New folder', 'plus', () => FX.mkdir(root, path, () => { toast('Folder created'); FX.load(); })], FX.list.length ? ['Select', 'check', () => FX.pick(new Set())] : null, '-', ...FSORT.map(([k, t]) => [t, FX.sort() === k ? 'check' : '', () => { store.set('fsort', k); FX.list = FX.order(FX.raw); FX.paint(); }])];
+  FX.paint = () => {
+    const s = FX.sel; put(keys_, s ? btn('Done', '', '', () => FX.pick(null)) : [btn('Upload', 'pri', 'upload', () => files.click()), more('this folder', folderMenu)]);
+    L.el.classList.toggle('nosel', !s); L.set(FX.list.length, row); put(none, FX.list.length ? null : empty('folder', 'This folder is empty', matchMedia('(hover: hover)').matches ? 'Drop files anywhere on this page.' : 'Upload puts files here.')); L.el.hidden = !FX.list.length;
+    const got = () => FX.list.filter((f) => FX.sel.has(f.name)), n = s ? s.size : 0;
+    put(bot, s ? h('div', { class: 'selbar', role: 'toolbar', 'aria-label': n + ' selected' }, h('b', { class: 'num' }, n + ' selected'), [['Download', 'download', () => { const l = got().filter((f) => !f.dir); if (!l.length) toast('Folders can only be moved or copied'); l.forEach((f, k) => setTimeout(() => save(root, join(path, f.name)), k * 400)); }], ['Move', 'move', () => FX.move('move', got())], ['Copy', 'copy', () => FX.move('copy', got())], ['Delete', 'trash', () => FX.del(got())]].map(([t, i, fn]) => btn(t, '', i, fn, { disabled: !n, 'aria-label': t }))) : null);
+  };
+  FX.load = async () => {
+    if (!v.isConnected) return; let d;
+    try { d = await api('GET', '/api/files?' + q({ root, path })); } catch (e) { if (e.message !== 'unauthorized' && v.isConnected) put(v, hd, failed("Couldn't open this folder", e, route)); return; }
+    if (!v.isConnected) return; const y = $('main').scrollTop;
+    FX.raw = d.entries; FX.list = FX.order(d.entries); if (FX.sel) FX.sel = new Set([...FX.sel].filter((x) => FX.list.some((f) => f.name === x)));
+    const c = FX.roots.find((r) => r.id === root); free.textContent = c && c.total ? fmtB(c.free) + ' free' : ''; put(tail, d.truncated ? 'Only the first ' + d.entries.length.toLocaleString('en') + ' are shown.' : ''); FX.paint(); $('main').scrollTop = y;
+  };
+  const tail = h('p', { class: 'muted' }), hd = h('div', { class: 'head' }, h('h1', { class: 'sr', tabindex: '-1' }, crumbs[crumbs.length - 1]), h('nav', { class: 'crumbs big', 'aria-label': 'Folder' }, crumbs.map((c, i) => [i ? ic('right') : null, h('a', { href: FX.href(root, crumbs.slice(1, i + 1).join('/')), 'aria-current': i === crumbs.length - 1 ? 'page' : null }, c)])), keys_);
+  put(v, hd, path ? null : h('div', { class: 'toolbar' }, FX.cards.length > 1 ? seg('Card', FX.cards.map((c) => [c.id, CARD[c.id], FX.href(c.id, '')]), root) : null, free), L.el, none, tail, bot, files, dirs);
+  await FX.load(); followNow(L); S.onNews = (w) => { if (w === 'files') { api('GET', '/api/roots').then((r) => { FX.roots = r.roots; }).catch(() => {}); FX.load(); } };
+  if (FX.view_) { const n = FX.view_; FX.view_ = ''; FX.view(n); }
+};
+async function textPage(v, root, path) {
+  const n = base(path), up = dirOf(path), r = await fetch('/api/stream?' + q({ root, path }), { credentials: 'same-origin', headers: { Range: 'bytes=0-' + (TEXT_MAX - 1) } });
+  if (r.status === 401) return lockedOut(); if (!r.ok && r.status !== 416) throw new Error(r.status === 404 ? 'not_found' : 'http_' + r.status);
+  const all = +((r.headers.get('Content-Range') || '').split('/')[1] || 0), text = r.status === 416 ? '' : new TextDecoder().decode(await r.arrayBuffer()); if (!v.isConnected) return;
+  put(v, back(FX.where(root, up), FX.href(root, up)), head(n, btn('Download', '', 'download', () => save(root, path))), h('pre', { class: 'textview', tabindex: '0', role: 'region', 'aria-label': n + ', read only' }, text), all > TEXT_MAX ? h('p', { class: 'muted' }, 'This is the beginning. Download the file to read all of it.') : null);
+}
+
+// Files dropped anywhere on the page while a folder is open (folders keep their structure).
+{ let deep = 0, zone = null;
+  const show = (on) => { if (on && !zone) { zone = h('div', { class: 'drop' }, h('div', null, ic('upload'), 'Drop to upload to ' + FX.where(FX.root, FX.path))); $('layer').append(zone); } else if (!on && zone) { zone.remove(); zone = null; } };
+  const ours = (e) => S.csrf && e.dataTransfer && [...e.dataTransfer.types].includes('Files') && !LAY.length && onPage('files') && !S.query.has('view');
+  document.addEventListener('dragenter', (e) => { if (ours(e)) { e.preventDefault(); deep++; show(true); } });
+  document.addEventListener('dragleave', (e) => { if (ours(e) && --deep <= 0) { deep = 0; show(false); } });
+  document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  document.addEventListener('drop', async (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); const mine = ours(e); deep = 0; show(false); if (mine) UP.add(await dropped(e.dataTransfer), FX.root, FX.path); });
+}

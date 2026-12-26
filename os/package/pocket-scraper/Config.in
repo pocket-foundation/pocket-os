@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+config BR2_PACKAGE_POCKET_SCRAPER
+	bool "pocket-scraper"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  PocketOS game art (Rust, docs/ux/scraper.md). A one-shot
+	  CLI, never a daemon: the UI starts it only when the user
+	  asks ("game art"). Downloads box art, screenshots and title
+	  screens from libretro-thumbnails, names and details from
+	  libretro-database, over HTTPS (rustls + system CA
+	  store), downsizes it for the cover wall and merges clean
+	  titles into ES-DE gamelist.xml files. Installs the arcade
+	  name list (CC BY-SA 4.0) to /usr/share/pocket-scraper.

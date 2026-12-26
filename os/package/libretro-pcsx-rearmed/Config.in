@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_PCSX_REARMED
+	bool "libretro-pcsx-rearmed"
+	help
+	  libretro core: PlayStation (PCSX ReARMed, ari64 dynarec).
+	  Installs /usr/lib/libretro/pcsx_rearmed_libretro.so for the PocketOS
+	  in-process libretro host. Systems: psx (HLE BIOS built in; real scph*.bin recommended).
+
+	  https://github.com/libretro/pcsx_rearmed

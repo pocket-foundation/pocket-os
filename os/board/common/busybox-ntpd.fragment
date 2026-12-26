@@ -1,0 +1,3 @@
+# PocketOS: one-shot NTP client (pocket-time) and a cap for it
+CONFIG_NTPD=y
+CONFIG_TIMEOUT=y

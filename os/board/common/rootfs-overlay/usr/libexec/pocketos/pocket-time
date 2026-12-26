@@ -1,0 +1,76 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# PocketOS clock helper (docs/date-time.md). No daemon: every call is one-shot.
+#
+#   pocket-time set "YYYY-MM-DD HH:MM:SS"   local time (TZ from settings), or "@EPOCH"
+#   pocket-time sync [--if-auto]            one NTP query (<= 30 s), then RTC + saved time;
+#                                           --if-auto: do nothing when "set automatically" is off
+#   pocket-time status                      key=value: valid, source, auto, now, tz
+#   pocket-time mark ntp|manual|rtc|saved   record who set the clock (wi-fi hooks)
+#   pocket-time save                        remember the current time on the SD card
+#
+# The Brick Pro RTC loses its time on power-off, so S08pocket-clock restores
+# the last saved time at boot and saves it again on shutdown.
+MIN=1735689600                       # 2025-01-01 UTC: earlier means "not set"
+RUN_DIR=/run/pocketos
+SRC="$RUN_DIR/clock-source"
+SD=/mnt/SD1
+DIR="$SD/.pocketos"
+SAVE="$DIR/clock"
+CONF="$DIR/settings.conf"
+
+[ -z "$TZ" ] && [ -r "$DIR/TZ" ] && TZ=$(cat "$DIR/TZ") && export TZ
+
+mark() { mkdir -p "$RUN_DIR"; echo "$1" > "$SRC"; }
+
+save() {
+    now=$(date +%s)
+    [ "$now" -ge "$MIN" ] || return 0
+    mountpoint -q "$SD" 2>/dev/null || return 0
+    mkdir -p "$DIR" && echo "$now" > "$SAVE.tmp" && mv -f "$SAVE.tmp" "$SAVE"
+}
+
+auto_on() { ! grep -q '^time_auto=0' "$CONF" 2>/dev/null; }
+
+case "$1" in
+    set)
+        [ -n "$2" ] || { echo "usage: pocket-time set \"YYYY-MM-DD HH:MM:SS\"|@EPOCH" >&2; exit 2; }
+        date -s "$2" >/dev/null || exit 1
+        hwclock -w -u 2>/dev/null
+        mark manual
+        save
+        ;;
+    sync)
+        [ "$2" = "--if-auto" ] && ! auto_on && exit 0
+        command -v ntpd >/dev/null 2>&1 || exit 2
+        T=""
+        command -v timeout >/dev/null 2>&1 && T="timeout 30"
+        $T ntpd -n -q -p pool.ntp.org -p time.google.com >/dev/null 2>&1 || exit 1
+        [ "$(date +%s)" -ge "$MIN" ] || exit 1
+        hwclock -w -u 2>/dev/null
+        mark ntp
+        save
+        ;;
+    status)
+        now=$(date +%s)
+        valid=0; [ "$now" -ge "$MIN" ] && valid=1
+        src=$(cat "$SRC" 2>/dev/null); [ -n "$src" ] || src=none
+        auto=1; auto_on || auto=0
+        echo "valid=$valid"
+        echo "source=$src"
+        echo "auto=$auto"
+        echo "now=$now"
+        echo "tz=${TZ:-UTC0}"
+        ;;
+    mark)
+        case "$2" in ntp|manual|rtc|saved|none) mark "$2" ;; *) exit 2 ;; esac
+        ;;
+    save)
+        save
+        ;;
+    *)
+        sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//' >&2
+        exit 2
+        ;;
+esac
+exit 0

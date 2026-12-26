@@ -1,0 +1,25 @@
+pocket-inputd — PocketOS input daemon for the TrimUI Brick Pro
+Copyright (C) 2026 The PocketOS authors
+
+SPDX-License-Identifier: GPL-3.0-only
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License version 3 as published by the Free
+Software Foundation. It is distributed WITHOUT ANY WARRANTY; see LICENSE for
+the full text.
+
+Attribution
+-----------
+The Brick Pro button table (GPIO bank/pin order), the sunxi PIO /dev/mem base
+addresses (0x0300B000 / 0x07022000), and the Hall-stick I2C read and clamp
+logic (/dev/i2c-3, 0x29 / 0x28, register 0xB0) closely follow muOS / MustardOS:
+
+  MustardOS frontend — https://github.com/MustardOS/frontend
+  commit 2b47a055d6646bbe3526d807e3c80ad33909fbea
+  input/devices/tui-brick-pro/brick_pro_defs.h, brick_pro.c
+  Licensed under the GNU General Public License v3.
+
+pocket-inputd is therefore distributed under GPL-3.0 as a derivative of that
+work. Thanks to the muOS / MustardOS developers.
+
+Other PocketOS components are not covered by this notice unless they say so.

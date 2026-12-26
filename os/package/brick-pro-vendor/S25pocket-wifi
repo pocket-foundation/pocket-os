@@ -1,0 +1,64 @@
+#!/bin/sh
+# XR829 Wi-Fi kernel driver bring-up (brick-pro-vendor package).
+# Load order as muOS/Knulli: xradio_mac -> xradio_core -> xradio_wlan
+# (muOS runs "modprobe xradio_wlan", whose modules.dep resolves the same
+# chain). Bluetooth is attached on demand by
+# /usr/libexec/pocketos/pocket-bt-attach (pocket-net bt-toggle on).
+# Failure is logged, never fatal. Result: /run/pocketos/wifi = 1 or 0.
+# Kill switch: create an empty file "pocketos-no-wifi" on the BOOT partition.
+MODDIR=/lib/modules/4.9.191/extra
+LOG=/var/log/pocketos-wifi.log
+STATE=/run/pocketos/wifi
+
+log() { echo "[pocket-wifi] $*" >> "$LOG"; logger -t pocket-wifi "$*" 2>/dev/null || true; }
+
+loaded() { grep -q "^$1 " /proc/modules 2>/dev/null; }
+
+load() {
+    loaded "$1" && return 0
+    if insmod "$MODDIR/$1.ko" >> "$LOG" 2>&1; then
+        log "loaded $1"
+        return 0
+    fi
+    log "FAILED to load $1 (see dmesg)"
+    return 1
+}
+
+case "$1" in
+  start)
+    mkdir -p /run/pocketos /var/log
+    echo 0 > "$STATE"
+    if [ -e /boot/pocketos-no-wifi ]; then
+        log "skipped: /boot/pocketos-no-wifi present"
+        exit 0
+    fi
+    if [ "$(uname -r)" != "4.9.191" ]; then
+        log "skipped: kernel $(uname -r) is not 4.9.191"
+        exit 0
+    fi
+    # rfkill soft blocks survive in the PMIC/driver state on some units.
+    for r in /sys/class/rfkill/rfkill*; do
+        [ -w "$r/state" ] && echo 1 > "$r/state" 2>/dev/null
+    done
+    if load xradio_mac && load xradio_core && load xradio_wlan; then
+        i=0
+        while [ ! -d /sys/class/net/wlan0 ] && [ "$i" -lt 30 ]; do
+            sleep 0.1; i=$((i + 1))
+        done
+        if [ -d /sys/class/net/wlan0 ]; then
+            echo 1 > "$STATE"
+        else
+            log "modules loaded but wlan0 did not appear within 3 s"
+        fi
+    fi
+    ;;
+  stop)
+    # Radio down before poweroff/reboot; muOS and spruce also rmmod before suspend.
+    killall wpa_cli wpa_supplicant udhcpc 2>/dev/null
+    /usr/libexec/pocketos/pocket-bt-attach stop >/dev/null 2>&1
+    for m in xradio_wlan xradio_core xradio_mac; do
+        loaded "$m" && rmmod "$m" 2>/dev/null
+    done
+    ;;
+esac
+exit 0
