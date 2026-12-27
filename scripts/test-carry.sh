@@ -23,4 +23,10 @@ fresh; mkdir -p "$D/old/var/lib/bluetooth/OLD" "$D/new/var/lib/bluetooth/OWN"; s
 [ -d "$D/new/var/lib/bluetooth/OWN" ] && [ ! -e "$D/new/var/lib/bluetooth/OLD" ] || fail "its own devices were replaced"
 
 fresh; start; [ -L "$D/new/etc/dropbear" ] && [ ! -e "$D/new/var/lib/bluetooth" ] || fail "an empty old system changed something"
+# A mount with options but without a type tries every file system: the kernel's exFAT driver crashes on options it does not
+# know, and then the handheld can't be turned off (found on a new card, where the other slot is empty).
+bad=$(grep -rnE 'mount +-o +' os/board/*/rootfs-overlay | grep -vE 'remount|size=' || true)
+[ -z "$bad" ] || fail "mount without -t: $bad"
+fresh; ln -s "$D/run/dropbear" "$D/key"; for i in 1 2; do POCKET_DROPBEAR_ETC="$D/key" sh os/board/common/rootfs-overlay/etc/init.d/S50dropbear keydir; echo k > "$D/key/k$i"; done
+[ ! -L "$D/key" ] && [ -f "$D/key/k1" ] || fail "no folder for the ssh keys on a new card"
 echo "test-carry: all passed"

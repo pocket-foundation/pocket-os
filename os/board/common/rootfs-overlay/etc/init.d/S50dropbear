@@ -8,20 +8,26 @@
 FLAG="${POCKET_FILES_ROOT:-/mnt/SD1}/.pocketos/ssh-enabled"
 KEYS="${POCKET_FILES_ROOT:-/mnt/SD1}/.pocketos/authorized_keys"
 PIDFILE=/var/run/dropbear.pid
+ETC="${POCKET_DROPBEAR_ETC:-/etc/dropbear}"
 
-start() {
-    # Never open the network with the password every image has.
-    /usr/libexec/pocketos/pocket-login-pass || { logger -t dropbear "no login password: not started"; return 1; }
+# Also for USB debugging, which starts its own dropbear (pocket-usbdebug: "S50dropbear keydir").
+keydir() {
     # Buildroot ships /etc/dropbear -> /var/run/dropbear (dangling until
     # created). Without a writable key directory dropbear -R cannot create
     # host keys and drops every connection during key exchange. Prefer a
     # real directory (keys persist); fall back to the tmpfs target.
-    if [ -L /etc/dropbear ]; then
-        target=$(readlink /etc/dropbear)
-        if rm -f /etc/dropbear 2>/dev/null; then mkdir -p /etc/dropbear; else mkdir -p "$target"; fi
+    if [ -L $ETC ]; then
+        target=$(readlink $ETC)
+        if rm -f $ETC 2>/dev/null; then mkdir -p $ETC; else mkdir -p "$target"; fi
     else
-        mkdir -p /etc/dropbear
+        mkdir -p $ETC
     fi
+}
+
+start() {
+    # Never open the network with the password every image has.
+    /usr/libexec/pocketos/pocket-login-pass || { logger -t dropbear "no login password: not started"; return 1; }
+    keydir
     if [ -f "$KEYS" ]; then
         mkdir -p /root/.ssh && chmod 700 /root/.ssh
         cp -f "$KEYS" /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
@@ -50,6 +56,7 @@ stop() {
 case "$1" in
     start)   [ -f "$FLAG" ] || [ "${2:-}" = "force" ] && start ;;
     stop)    stop ;;
+    keydir)  keydir ;;
     restart) stop; [ -f "$FLAG" ] && start ;;
     *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
 esac

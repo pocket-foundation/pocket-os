@@ -44,7 +44,10 @@ case "$1" in
         dev=$(other_dev); [ -b "$dev" ] || exit 0
         mkdir -p "$OLD"
         # A fresh card has nothing in the other slot: the mount fails and that is fine.
-        if mount -o ro,noload "$dev" "$OLD" 2>/dev/null; then
+        # Always with the type: without it every file system is tried, and the kernel's exFAT driver
+        # crashes on "noload". After that crash sync never returns, so the handheld could not be
+        # turned off on its first start (2026-12-27).
+        if mount -t ext4 -o ro,noload "$dev" "$OLD" 2>/dev/null; then
             carry
             umount "$OLD"
         fi

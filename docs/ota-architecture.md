@@ -145,7 +145,7 @@ All paths in `pocket-update` can be redirected via environment variables (`POCKE
 An update writes a whole new system into the other slot, so nothing in a slot survives it. Audit of what is written where:
 
 - **On the card, never touched by an update:** settings, Wi-Fi, the login password, favorites, play time, Recents, view choices, covers, trash, reading places, companion sessions (`<SD1>/.pocketos/`), saves, save states, memory cards (`saves/`, `states/`), BIOS files, PortMaster games with their own folders.
-- **Copied from the slot before at the first start of a new system** (`S08pocket-carry`): Bluetooth pairings (`/var/lib/bluetooth`), the SSH host key (`/etc/dropbear`).
+- **Copied from the slot before at the first start of a new system** (`S08pocket-carry`): Bluetooth pairings (`/var/lib/bluetooth`), the SSH host key (`/etc/dropbear`). The other slot is empty on a new card: it is mounted with `-t ext4`, never probed (the kernel's exFAT driver crashes on `noload`, and power off then hangs).
 - **Not kept, made again:** random seed, start sound volume mirror, update watch.
 
 To check again: on the handheld list the files in the slot that are newer than its start (`find / -xdev -newer <file>`).

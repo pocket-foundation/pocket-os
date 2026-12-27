@@ -11,6 +11,7 @@ RUN_DIR="${POCKET_NET_RUN:-/run/pocketos}"
 PIDFILE="${RUN_DIR}/usb-debug.pid"
 STATUS="${RUN_DIR}/usb-debug.status"
 LOG="/var/log/pocketos-usb.log"
+SSHD_INIT=/etc/init.d/S50dropbear
 BIN="/usr/bin/pocket-usbnet"
 LOCK="${RUN_DIR}/usb-debug.lock"
 LOCK_DIR="${LOCK}.d"
@@ -75,6 +76,7 @@ case "${1:-status}" in
         "$BIN" cleanup >/dev/null 2>&1
         rm -f "$PIDFILE" "$STATUS"
         log_trim
+        [ -x "$SSHD_INIT" ] && "$SSHD_INIT" keydir   # a new card has none, and dropbear then drops every login
         if command -v setsid >/dev/null 2>&1; then
             setsid "$BIN" daemon >>"$LOG" 2>&1 </dev/null 9>&- &
         else
