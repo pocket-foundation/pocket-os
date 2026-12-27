@@ -1,0 +1,10 @@
+Recents: large pictures of where you left each game, with the next games peeking in from the sides
+Switch game: a new row in the in-game menu, it opens on the game you play and every game keeps its place; your spot is saved before the other game starts
+Starting a game: its cover steps forward and the game fades in, no more frozen screen
+Pictures of your spot are sharp and look just like the screen did: play and leave a game once to get its new picture
+Reset and Quit are side by side at the bottom of the in-game menu
+The Home button on the side opens Recents, and Switch game while you play
+Cheats for about 270 Dreamcast games
+Leaving a game: it goes back into its cover, the way it opened
+A game that can't start says so, it no longer waits forever
+Fewer messages: keeping your spot and carrying on there happens quietly, you are only told when it fails

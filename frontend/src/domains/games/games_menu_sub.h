@@ -10,6 +10,7 @@ typedef enum {
     GMENU_CHEATS,
     GMENU_CORE_OPTS,
     GMENU_STATES,  /* save-state slot grid (games_slots.c), routed by games_pause.c */
+    GMENU_SWITCH,  /* "Switch game" (games_reel.h), routed by games_pause.c */
     GMENU_MUSIC,   /* quick music view in the drawer (media_quick_*), routed by games_pause.c */
 } gmenu_view_t;
 

@@ -68,6 +68,8 @@ SRCS = \
 	src/main_power.c \
 	src/main_wait.c \
 	src/core/wake.c \
+	src/core/still.c \
+	src/core/busy.c \
 	src/core/vblank.c \
 	src/main_input.c \
 	src/core/draw.c \
@@ -228,6 +230,10 @@ SRCS = \
 	src/domains/games/games_cover.c \
 	src/domains/games/games_cover_job.c \
 	src/domains/games/games_hero.c \
+	src/domains/games/games_open.c \
+	src/domains/games/games_reel.c \
+	src/domains/games/games_switch.c \
+	src/domains/games/games_shot.c \
 	src/domains/games/retroarch_audio.c \
 	src/domains/games/retroarch_tone.c src/domains/games/retroarch_stretch.c \
 	src/domains/games/retroarch_drc.c \
@@ -292,6 +298,8 @@ SRCS = \
 	src/domains/games/games_ff.c \
 	src/domains/games/games_fx_sys.c \
 	src/domains/games/game_overlay_screen.c \
+	src/domains/games/game_overlay_direct.c \
+	src/domains/games/game_overlay_open.c \
 	src/domains/ebook/ebook_screen.c \
 	src/domains/ebook/ebook_meta.c \
 	src/domains/ebook/ebook_shelf.c \

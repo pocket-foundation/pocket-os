@@ -73,9 +73,11 @@ int launcher_exit_code(void) { return g_exit_code; }
  * until the "starting …" toast has finished fading in (MO_POP + a frame), so
  * that frame never shows it half transparent. Keeps frames coming meanwhile. */
 #define HANDOFF_HOLD_MS (MO_POP + 60u)
+static int g_hold;
+void launcher_hold(int on) { g_hold = on; }
 int launcher_exit_ready(void) {
     if (!g_exit_code) return 0;
-    if (SDL_GetTicks() - g_armed_at >= HANDOFF_HOLD_MS) return g_exit_code;
+    if (SDL_GetTicks() - g_armed_at >= (g_hold ? 2000u : HANDOFF_HOLD_MS)) return g_exit_code;
     motion_poke();
     return 0;
 }

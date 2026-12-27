@@ -30,6 +30,7 @@ int launcher_handoff(const char *kind, const char *script, const char *name,
 
 /* Non-zero exit code once a handoff is armed (main loop exits and returns it), else 0. */
 int launcher_exit_code(void);
+void launcher_hold(int on);       /* 1: not yet, the frame that stays on the panel is still being made */
 int launcher_exit_ready(void);   /* exit code once the hand-off frame is fully drawn, else 0 */
 
 /* Value of `key` from <run>/resume when started with POCKET_RESUME=1. 0 if found. */

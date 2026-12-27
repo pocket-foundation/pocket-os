@@ -68,7 +68,7 @@ const char *cheat_sys_for_tag(const char *tag) {
         {"gb", "gb"}, {"gbc", "gbc"}, {"gba", "gba"}, {"md", "megadrive"}, {"gen", "megadrive"},
         {"sms", "mastersystem"}, {"gg", "gamegear"}, {"scd", "segacd"}, {"pce", "pcengine"},
         {"pcecd", "pcenginecd"}, {"psx", "psx"}, {"psp", "psp"}, {"ngp", "ngp"}, {"ngpc", "ngpc"}, {"ws", "wonderswan"},
-        {"wsc", "wonderswancolor"}, {"2600", "atari2600"}, {"7800", "atari7800"}, {"lynx", "atarilynx"},
+        {"wsc", "wonderswancolor"}, {"2600", "atari2600"}, {"7800", "atari7800"}, {"lynx", "atarilynx"}, {"dc", "dreamcast"},
     };
     char lt[16] = "";
     for (size_t i = 0; tag && tag[i] && i + 1 < sizeof(lt); ++i) { lt[i] = (char)tolower((unsigned char)tag[i]); lt[i + 1] = '\0'; }
@@ -193,7 +193,7 @@ static int has_format_tag(const char *name) {
  * codes ((U), (E), (J), (W), (UE), (JU)) and No-Intro words both count. */
 static int region_of(const char *name) {
     static const char *const words[][2] = {
-        {"usa", "1"}, {"u", "1"}, {"ue", "1"}, {"ju", "1"}, {"world", "2"}, {"w", "2"},
+        {"usa", "1"}, {"u", "1"}, {"us", "1"}, {"eu", "3"}, {"jp", "4"}, {"ue", "1"}, {"ju", "1"}, {"world", "2"}, {"w", "2"},
         {"europe", "3"}, {"e", "3"}, {"japan", "4"}, {"j", "4"},
     };
     for (const char *p = strchr(name, '('); p; p = strchr(p + 1, '(')) {
@@ -212,6 +212,11 @@ static int region_of(const char *name) {
         }
     }
     return 0;
+}
+
+int cheat_db_same_release(const char *rom_stem, const char *name) {
+    int r = region_of(rom_stem);
+    return strcmp(rom_stem, name) == 0 || (r && r == region_of(name));
 }
 
 int cheat_db_best(const char *rom_stem, const cdb_row_t *rows, int n) {

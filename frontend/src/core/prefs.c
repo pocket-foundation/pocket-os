@@ -78,7 +78,7 @@ static const pref_key_t KEYS[] = {
     K("led_lowbatt", led_lowbatt, 1, 0, 5),
     K("incognito", incognito, 0, 0, 1),
     K("wifi_ps", wifi_ps, 1, 0, 1),
-    K("home_short", home_short, 0, 0, 2),
+    K("home_short", home_short, 0, 0, 3),
     K("home_long", home_long, 0, 0, 3),
     K("side_fn", side_fn, 0, 0, 6),
     K("side_invert", side_invert, 0, 0, 1),

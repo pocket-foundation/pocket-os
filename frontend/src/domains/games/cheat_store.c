@@ -149,6 +149,9 @@ static void auto_match(void) {
             S.cand[S.ncand++].close = !sure;
             rows[b] = rows[left - 1];
         }
+        /* dreamcast codes are places in memory, other ones in each region: only the same region is taken automatically */
+        if (strcmp(S.sys, "dreamcast") == 0 && !cheat_db_same_release(S.stem, S.cand[0].name)) sure = 0;
+        for (int i = 0; !sure && i < S.ncand; ++i) S.cand[i].close = 1;
         if (sure) snprintf(S.file, sizeof(S.file), "%s", S.cand[0].name);
         return;
     }

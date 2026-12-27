@@ -36,7 +36,7 @@ typedef struct {
     int led_lowbatt;  /* low battery lights: 0 no change, 1 red (default), 2 red (old "red steady"), 3 amber, 4 dim, 5 off */
     int incognito;    /* 1 = recent activity and search history are not recorded (core/recents.h) */
     int wifi_ps;      /* 1 = wi-fi radio power save while the screen is off (core/net_power.h; default on) */
-    int home_short;   /* HOME press: 0 = go home (default; in a game: pause, again: home), 1 = pause menu only, 2 = off */
+    int home_short;   /* HOME press: 0 = Recents (default; in a game: Switch game), 1 = pause menu only, 2 = off, 3 = go home (in a game: pause, again: home) */
     int home_long;    /* HOME held 0.6 s: 0 = app switcher (default), 1 = control center, 2 = screenshot, 3 = off */
     int side_fn;      /* side switch on: core/side_switch.h SIDE_FN_* (0 = silent, default) */
     int side_invert;  /* 1 = the other switch position is "on" (default: raw level 1 = on) */

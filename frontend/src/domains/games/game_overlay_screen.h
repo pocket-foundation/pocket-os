@@ -30,6 +30,8 @@ void                   game_overlay_mark_layer(int on);
 void                   game_overlay_direct_hud(const uint32_t *px, int pitch_px, int rows, int x0, int x1);
 /* Start a library game, after the bios check; fresh = not from its auto save. */
 void                   game_overlay_launch(app_ctx_t *ctx, const wall_ref_t *ref, int fresh);
+/* The library's place of the running game; 0 = none, or not one of the library. */
+int                    game_overlay_ref(wall_ref_t *out);
 /* From the save states app: the game in file `path`, from save state `slot` (games_state.h). 0 = on its way. */
 int                    game_overlay_open_at(app_ctx_t *ctx, const char *path, int slot);
 /* Start `core` on `path` ("" = no content) as a game of console `con`; 0 when it runs. */
@@ -38,6 +40,9 @@ int                    game_overlay_play(app_ctx_t *ctx, int con, const char *co
 const game_done_t     *game_overlay_done(void);
 void                   game_overlay_toggle_done(app_ctx_t *ctx);
 void                   game_overlay_quit(app_ctx_t *ctx);   /* auto save, unload, library (incognito wake) */
+void                   game_overlay_page(app_ctx_t *ctx, SDL_Renderer *r);   /* the shell: screen and bars are drawn, nothing over them yet */
+/* The side button (shell_keys.c): Recents, in a game Switch game; again: back. 1 = Recents is open already: go Home. */
+int                    game_overlay_recents_key(app_ctx_t *ctx);
 int                    game_overlay_playing(void);   /* a game is running, not paused */
 void                   game_overlay_pause(void);     /* open the pause drawer (screen timeout) */
 /* Main-loop tick on every frame (any screen): drains the "get covers" job and toasts its

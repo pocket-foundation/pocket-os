@@ -85,7 +85,7 @@ Headings inside a category are in brackets. The keys and numbers in `settings.co
 | button mapping | opens a page (also in games) |  |
 | shortcuts | opens a page |  |
 | a and b in ports | **a right** · a bottom | `port_buttons` |
-| short press *(home button)* | **go home** · pause menu only · nothing | `home_short` |
+| short press *(home button)* | **Recents** · pause menu only · nothing · go home | `home_short` |
 | hold | **app switcher** · control center · screenshot · nothing | `home_long` |
 | what it does *(side switch)* | **silent** · lock buttons · do not disturb · performance · lights · silent + lights off · off | `side_fn` |
 | swap its on and off | **off** · on | `side_invert` |
@@ -200,7 +200,7 @@ Hold `MENU` (the hotkey modifier) and press: **`R1` play / pause · `L2` previou
 ## 2b. Home button and side switch (as built 2026-12-06)
 
 ### Home button
-- **Press (short, released before 0.6 s):** `go home` = from any app back to Home; the stack resets to Home and every app keeps its own state and cursor (as with `B`). An open Control Center or app switcher closes first. **In a running game** the first press opens the pause menu; a second press goes Home with the game **kept loaded and paused in memory** (the in-process core simply stops ticking; Games or the switcher brings back the pause menu, nothing is lost; the auto save still happens when you quit from the pause menu). While a game is kept loaded, other games cannot start ("quit the running game first") and UI sounds stay quiet. `pause menu only` = only the in-game pause; `off`.
+- **Press (short, released before 0.6 s):** `Recents` (default, user decision 2026-12-27, `game_overlay_recents_key()`): outside a game it opens Recents from anywhere, pressed again it goes Home. In a game it opens Switch game on the running game; pressed again, or `B`, goes straight back into the game (from the in-game menu: back to the menu). No other game played yet: a toast, the game goes on. A saved choice of the old default (`home_short=0`) becomes this one. `go home` = from any app back to Home; the stack resets to Home and every app keeps its own state and cursor (as with `B`). An open Control Center or app switcher closes first. **In a running game** the first press opens the pause menu; a second press goes Home with the game **kept loaded and paused in memory** (the in-process core simply stops ticking; Games or the switcher brings back the pause menu, nothing is lost; the auto save still happens when you quit from the pause menu). While a game is kept loaded, other games cannot start ("quit the running game first") and UI sounds stay quiet. `pause menu only` = only the in-game pause; `off`.
 - **Hold (0.6 s):** `app switcher` (default) = a static panel (`switch app`, Keybed `kb_panel`, 72 px rows with 36 px app icon, 22 px name, 18 px context line: "paused · <game>", the track, the last video / book) listing the 4 most recent apps other than the current one (games, music, video, reader, photos, files, settings, search; Home is not listed). `Up/Down` + `A` jumps (Home stays under it, so `B` from the app returns Home), `B` / `HOME` / `MENU` closes. A running game is paused when it opens. No thumbnails, nothing animates. `control center` (pauses a running game first) · `screenshot` · `off`.
 - **Hotkeys rule:** while HOME is the hotkey modifier or a single-press hotkey (settings → buttons → shortcuts), both home rows read "off: home is used by hotkeys" and HOME does only its hotkey job.
 

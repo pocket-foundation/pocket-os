@@ -13,7 +13,7 @@
  * it. They are the only things the focus visits; media has its own buttons
  * (domains/media/media_card.c). R_DISC: multi-disc games only; Left / Right pick
  * a disc, A puts it in (retroarch_disk.c). */
-enum { R_RESUME = 0, R_SAVE, R_LOAD, R_DISC, R_FF, R_OPTIONS, R_RESET, R_QUIT,
+enum { R_RESUME = 0, R_SAVE, R_LOAD, R_DISC, R_FF, R_OPTIONS, R_SWITCH, R_RESET, R_QUIT,
        R_AUDIO, R_DISPLAY, R_CHEATS, R_CORE, R_DONE, MAIN_LEFT };
 #define R_PAGE2 R_AUDIO   /* first item of the options page */
 

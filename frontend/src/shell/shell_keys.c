@@ -5,9 +5,10 @@
  * HOME (raw SDL button 17, KEY_HOMEPAGE) only carries its press (ACT_HOME); the
  * release comes from core/hold.h like every hold gesture: released before
  * HOME_HOLD_MS = short press, still down at HOME_HOLD_MS = long press.
- *   short (prefs home_short): go home — in a running game the first press opens
- *         the pause menu, a second one goes Home with the game kept loaded and
- *         paused (Games brings it back) — / pause menu only / off.
+ *   short (prefs home_short): Recents, in a game Switch game, again: back (user
+ *         decision 2026-12-27) / pause menu only / off / go home — in a running
+ *         game the first press opens the pause menu, a second one goes Home with
+ *         the game kept loaded and paused (Games brings it back).
  *   long (prefs home_long): app switcher (switcher.c) / control center /
  *         screenshot / off.
  * HOME steps aside (does nothing) while it is the hotkey modifier or a single-
@@ -169,13 +170,18 @@ int keys_filter(app_ctx_t *ctx, input_action_t act) {
 static int home_free(void) { return !settings_home_is_hotkey(); }
 
 static void home_short(app_ctx_t *ctx) {
-    int opt = prefs_get()->home_short;   /* 0 go home, 1 pause menu only, 2 off */
+    int opt = prefs_get()->home_short;   /* 0 recents, 1 pause menu only, 2 off, 3 go home */
     if (opt == 2) return;
     if (switcher_open() || ctx->quick_open) {   /* an overlay first: close it */
         switcher_close();
         ctx->quick_open = 0;
         ctx->notif_open = 0;
         if (opt == 1) return;
+    }
+    if (opt == 0) {
+        sfx_play(SFX_CONFIRM);
+        if (game_overlay_recents_key(ctx)) shell_goto(ctx, DOMAIN_HOME);
+        return;
     }
     int game = ctx->current == DOMAIN_GAMES && game_overlay_running();
     if (game && game_overlay_playing()) { game_overlay_pause(); sfx_play(SFX_CONFIRM); return; }

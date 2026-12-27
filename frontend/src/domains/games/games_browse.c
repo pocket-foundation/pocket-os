@@ -12,14 +12,17 @@
 #include "domains/games/games_dash.h"
 #include "domains/games/games_facts.h"
 #include "domains/games/games_fav.h"
+#include "domains/games/games_hero.h"
 #include "domains/games/games_marks.h"
 #include "domains/games/games_jump.h"
 #include "domains/games/games_letters.h"
 #include "domains/games/games_look.h"
+#include "domains/games/games_open.h"
 #include "domains/games/games_opts.h"
 #include "domains/games/games_ports.h"
 #include "domains/games/games_prompt.h"
 #include "domains/games/games_rail.h"
+#include "domains/games/games_reel.h"
 #include "domains/games/games_rows.h"
 #include "domains/games/games_sysgrid.h"
 #include "domains/games/games_view.h"
@@ -46,6 +49,7 @@ static int  no_wall(int tab) { int c = games_wall_tab_con(tab); return c == WALL
 static int  in_rail(void) { return g_rail && !ui_console(); }
 
 int games_browse_alone(void) { return g_tab == WALL_TAB_ALONE; }
+int games_browse_full(void) { return games_browse_alone() && ui_console() && g_n > 0 && !games_sysgrid_shown(); }
 
 static void refresh(void) {
     if (!games_browse_alone() && g_tab >= games_wall_tab_count()) g_tab = 0;
@@ -140,9 +144,18 @@ void games_browse_show(int con, int sel) {
     refresh();
 }
 
+void games_browse_follow(const wall_ref_t *ref) {
+    if (games_browse_alone() || no_wall(g_tab)) return;
+    refresh();
+    for (int i = 0; i < g_n; ++i) if (g_refs[i].con == ref->con && g_refs[i].idx == ref->idx) { games_sysgrid_show(0); *cur() = i; return; }   /* favorites, or the same system */
+    wall_ref_t at;
+    games_browse_focus(games_wall_rom(ref)->path, &at);
+}
+
 void games_browse_recents(void) {
     if (!games_browse_alone()) g_before = g_tab;
     games_browse_show(WALL_TAB_REC, 0);
+    games_reel_enter(0, REEL_SLIDE);
 }
 
 void games_browse_cursor(int *con, int *sel) { *con = tab_con(); *sel = *cur(); }
@@ -210,6 +223,7 @@ static void on_rail(app_ctx_t *ctx, input_action_t act) {
 }
 
 static void on_dpad(input_action_t act) {
+    if (games_browse_full()) { *cur() += (act == ACT_RIGHT) - (act == ACT_LEFT); refresh(); return; }
     games_view_t v = games_view_of(tab_con());
     int rows = v == GV_LIST || v == GV_RECENTS, cols = rows ? 1 : games_wall_cols(g_tab), *s = cur(), con = ui_console();
     int page = rows && con ? games_rows_page(v) : 1;
@@ -264,13 +278,14 @@ void games_browse_action(app_ctx_t *ctx, input_action_t act) {
     if (on_ports() && games_ports_on_action(ctx, act, g_n, *cur())) return;
     if (g_n <= 0) { if (act == ACT_LEFT && !ui_console() && !games_browse_alone()) g_rail = 1; return; }
     if (act == ACT_CONFIRM) game_overlay_launch(ctx, &g_refs[*cur()], 0);
-    else if (act == ACT_CTX) toggle_fav(ctx);
+    else if (act == ACT_CTX) { if (!games_browse_full()) toggle_fav(ctx); }   /* in Y there */
     else on_dpad(act);
 }
 
 /* ---- drawing ---- */
 
 void games_browse_render(app_ctx_t *ctx, SDL_Renderer *r, int sheet_open) {
+    games_hero_gone();
     if (own_screen() != DOMAIN_GAMES) { g_rail = 1; games_sysgrid_show(1); }   /* nothing to stand in: its row or its tile */
     int sheet = sheet_open || games_browse_modal(), rail = in_rail(), rest;
     if (sheet) games_letters_hide();
@@ -282,12 +297,14 @@ void games_browse_render(app_ctx_t *ctx, SDL_Renderer *r, int sheet_open) {
         if (!games_sysgrid_shown()) *cur() = games_letters_tick(g_refs, g_n, *cur());
         rest = games_rest(g_n > 0 ? glook_hash(games_wall_rom(&g_refs[*cur()])->path, (Uint32)g_tab) : 0);
     }
+    if (games_leave_active()) rest = 1;   /* back from a game: complete at once */
     if (sheet) kb_focus_suppress(1);
     if (games_sysgrid_shown()) games_sysgrid_render(ctx, r, g_tab);
     else {
         if (!ui_console() && !games_browse_alone()) games_rail_render(r, app_font(ctx), app_theme(ctx), g_tab, rail);
         if (rail) kb_focus_suppress(1);
         if (games_wall_tab_con(g_shown) == WALL_TAB_TIME) games_dash_render(ctx, r);
+        else if (games_browse_full()) games_reel_draw(ctx, r, g_refs, g_n, *cur(), -1, sheet ? "" : games_browse_hint(ctx));
         else games_wall_render(ctx, r, g_shown, g_refs, g_n, *cur(), rest);
         if (rail) kb_focus_suppress(0);
     }
@@ -313,6 +330,10 @@ const char *games_browse_hint(const app_ctx_t *ctx) {
     if (on_time()) return games_dash_hint();
     int con = ui_console();
     const game_rom_t *rom = focused_rom();
+    if (games_browse_full() && rom) {
+        snprintf(h, sizeof(h), "[A] %s  [Y] Options  [B] Back", games_block(rom) ? "Why" : games_will_continue(rom) ? "Continue" : "Play");
+        return shell_hint_home(ctx, h);
+    }
     const char *sys = con || games_browse_alone() ? "" : "[L1 R1] System  ";
     if (on_ports()) {
         if (games_ports_panel_wanted(g_n)) return con ? games_ports_hint(g_n) : shell_hint_home(ctx, games_ports_hint(g_n));

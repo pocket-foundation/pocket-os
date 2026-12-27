@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "shell/shell_priv.h"
+#include "domains/games/game_overlay_screen.h"
+#include "core/still.h"
 #include "core/fsx.h"
 #include "core/motion.h"
 #include "core/ui.h"
@@ -244,6 +246,7 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r);
 
 void shell_render(app_ctx_t *ctx, SDL_Renderer *r) {
     shell_prof_begin(ctx);
+    still_frame(r);   /* the frame before this one, for an effect that starts from it */
     shell_damage_reset();
     kb_plate_reset();
     render_frame(ctx, r);
@@ -382,7 +385,7 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!ctx->fullscreen) shell_render_hintbar(ctx, r);
     prof_mark("bars");
     kb_focus_suppress_reset();
-
+    game_overlay_page(ctx, r);
     render_overlays(ctx, r);
 }
 

@@ -234,7 +234,7 @@ static int start(const char *core_so, const char *con_tag, const char *system, c
     LOAD(unserialize, "retro_unserialize"); LOAD(get_mem_data, "retro_get_memory_data");
     LOAD(get_mem_size, "retro_get_memory_size"); LOAD(cheat_reset, "retro_cheat_reset");
     LOAD(cheat_set, "retro_cheat_set");
-    if (core_so && !strncmp(core_so, "flycast", 7)) { g.cheat_set = NULL; g.own_pace = 1; }   /* its cheats do nothing */
+    if (core_so && !strncmp(core_so, "flycast", 7)) g.own_pace = 1;
     #undef LOAD
     if (!g.init || !g.set_env || !g.load_game || !g.run) { dlclose(g.dl); memset(&g, 0, sizeof(g)); if (err_out) snprintf(err_out, err_cap, "Invalid libretro core"); return -1; }
     g.pix_fmt = RETRO_PIXEL_FORMAT_0RGB1555; ra_disk_reset(); ra_opt_begin(core_so); games_code_begin(system);

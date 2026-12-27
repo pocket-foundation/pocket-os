@@ -230,7 +230,15 @@ if [ "${FAST}" = "1" ] && [ -f "${OUT_DIR}/images/rootfs.ext4" ]; then
         pocket-inputd-rebuild pocket-musicd-rebuild pocketos-ui-rebuild pocket-webd-rebuild pocket-usbnet-rebuild pocket-scraper-rebuild pocket-netfs-rebuild pocket-boot-rebuild all
 else
     echo "[PocketOS] Building ARM64 rootfs, daemons, and pocketos-ui..."
-    make -C "${BUILDROOT_DIR}" O="${OUT_DIR}" WGET="${WGET_IPV4}" -j"$(nproc)"
+    # Buildroot never looks at the sources of a package it has built once: without these a full
+    # build ships the UI of the last build, not the code as it is now.
+    OURS=()
+    for p in pocket-inputd pocket-musicd pocketos-ui pocket-webd pocket-usbnet pocket-scraper pocket-netfs pocket-boot pocketos-cheats pocketos-pulse-simple; do
+        for b in "${OUT_DIR}/build/${p}"-[0-9a-f]*/.stamp_built; do
+            [ -f "${b}" ] && { OURS+=("${p}-rebuild"); break; }
+        done
+    done
+    make -C "${BUILDROOT_DIR}" O="${OUT_DIR}" WGET="${WGET_IPV4}" -j"$(nproc)" ${OURS[@]+"${OURS[@]}"} all
 fi
 
 all_there   # make writes the settings again

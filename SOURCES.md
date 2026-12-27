@@ -1,4 +1,4 @@
-# The open-source projects in PocketOS 1.0.0
+# The open-source projects in PocketOS 1.0.0 and 1.0.1
 
 PocketOS stands on the work of these projects. Thank you.
 
@@ -6,7 +6,7 @@ You don't need any of this to install PocketOS. A copy of these sources, exactly
 
 ## Projects we changed
 
-Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per commit.
+Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per commit. Flycast has one more for 1.0.1, the cheats, in `pocketos-1.0.1`.
 
 | Project | Version | Licence | With our changes | Original |
 | :--- | :--- | :--- | :--- | :--- |

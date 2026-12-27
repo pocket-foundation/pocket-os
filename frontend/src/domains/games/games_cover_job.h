@@ -31,6 +31,6 @@ void cover_job_decode(const char *path, cover_art_t *out);
 /* The sharp picture, w x h ARGB: a new request replaces the one before it. */
 int       cover_job_sharp_post(unsigned serial, const char *path, int w, int h);   /* -1 = no worker */
 /* 1 = finished: *px (the caller frees it; NULL = it could not be read), tagged *serial. */
-int       cover_job_sharp_take(unsigned *serial, uint32_t **px);
+int       cover_job_sharp_take(unsigned *serial, int *w, int *h, uint32_t **px);
 int       cover_job_sharp_busy(void);   /* queued, being made, or waiting to be taken */
 uint32_t *cover_job_sharp_decode(const char *path, int w, int h);

@@ -173,7 +173,7 @@ TrimUI Brick Pro uses **Nintendo ABXY** physical layout (`A` = East, `B` = South
 | **`SELECT`** | `BTN_SELECT` | `ACT_SELECT` | Global jump to active Media Player (Now Playing / Video Controls); if idle, opens Music Library |
 | **`START`** | `BTN_START` | `ACT_START` | Global jump to Settings (from Home/Libraries); Submit/Done (in OSK); Pause/Menu (in Reader/Game) |
 | **`MENU`** | `BTN_MODE` | `ACT_QUICK` | Global toggle **Control Center Overlay** (or In-Game OS Overlay while emulator is running). With `modifier + volume: brightness` on (default) it acts on release |
-| **`HOME`** | `KEY_HOMEPAGE` | `ACT_HOME` | Press: go Home (in a game: pause menu, again: Home with the game kept paused). Hold 0.6 s: app switcher. Configurable, see 03 §2b |
+| **`HOME`** | `KEY_HOMEPAGE` | `ACT_HOME` | Press: Recents (in a game: Switch game), again: back (user decision 2026-12-27). Hold 0.6 s: app switcher. Configurable, see 03 §2b |
 | **`L3` (Left Stick Click)** | `BTN_THUMBL` | `ACT_SEARCH` | Global open **Universal Search** from any non-modal screen |
 | **`R3` (Right Stick Click)** | `BTN_THUMBR` | Context Reset | Reset zoom/pan to Fit (Photos/Manga/PDF); toggle visualizer info (Music Fullscreen) |
 | **`FN1` / `FN2`** | `KEY_F1` / `KEY_F2` | `ACT_F1` / `ACT_F2` | Free screen keys (2026-12-09; were brightness). Video Controls: speed / aspect (`01-media-apps.md` §3.2.2); other screens ignore them. Settings → buttons → shortcuts can bind them (brightness, screenshot, …): `pocket-inputd` then consumes the key. Brightness stays on MENU + volume, the Control Center and Settings. |

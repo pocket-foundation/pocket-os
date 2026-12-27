@@ -92,13 +92,23 @@ static Uint32 key_of(const game_rom_t *rom, int size) {
     return glook_hash(rom->path, (Uint32)games_saved_at(rom) * 31u + (Uint32)size);
 }
 
+/* Its picture comes after its state: not read before, or it would count as "no picture". */
+static int not_yet(const game_rom_t *rom) {
+    char p[800];
+    if (!games_state_busy()) return 0;
+    games_saves_thumb_path(rom, p, sizeof(p));
+    if (!games_state_writes(p)) return 0;
+    motion_poke();
+    return 1;
+}
+
 static void check_renderer(SDL_Renderer *r) { if (g_r != r) { games_spot_flush(); g_r = r; } }
 
 int games_spot_strip(SDL_Renderer *r, const game_rom_t *rom, int x, int y, int rest) {
     check_renderer(r);
     Uint32 k = key_of(rom, SZ_STRIP);
     if (!g_strip.used || g_strip.key != k) {
-        if (!rest) return 0;
+        if (!rest || not_yet(rom)) return 0;
         if (g_strip.t) SDL_DestroyTexture(g_strip.t);
         g_strip = (spot_t){k, 1, 0, 0, NULL, 0};
         g_strip.t = bake(r, rom, SZ_STRIP, &g_strip.w, &g_strip.h);
@@ -117,6 +127,7 @@ int games_spot_small(SDL_Renderer *r, const game_rom_t *rom, int x, int y) {
         if (g_small[i].stamp < g_small[old].stamp) old = i;
     }
     if (hit < 0) {
+        if (not_yet(rom)) return -1;
         if (g_reads++ && !dev_snapshot_active()) { motion_poke(); return -1; }
         spot_t *s = &g_small[hit = old];
         if (s->t) SDL_DestroyTexture(s->t);

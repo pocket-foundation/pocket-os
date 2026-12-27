@@ -17,4 +17,10 @@ void games_hero_draw(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, 
 int  games_hero_look(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect box, int rad, int rest);
 /* That family as an opaque card: text and muted text reach 4.5:1 on it. */
 SDL_Color games_hero_card(const theme_t *th, int fam);
+/* Where that picture stood on the page drawn last; 0 = it was not there. games_hero_gone(): a new page begins. */
+int  games_hero_at(const char *path, SDL_Rect *out);
+void games_hero_gone(void);
+/* The same picture for another box, to be drawn by the caller at any size: *w x *h, NULL = no cover or not read yet. */
+SDL_Texture *games_hero_big(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect box, int rad, int *w, int *h);
+void games_hero_icon(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, SDL_Rect box, int icon);   /* its system's picture */
 void games_hero_free(void);   /* before the renderer goes */

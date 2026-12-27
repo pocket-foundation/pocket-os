@@ -232,11 +232,11 @@ int cover_job_sharp_post(unsigned serial, const char *path, int w, int h) {
     return 0;
 }
 
-int cover_job_sharp_take(unsigned *serial, uint32_t **px) {
+int cover_job_sharp_take(unsigned *serial, int *w, int *h, uint32_t **px) {
     if (!g_mx) return 0;
     SDL_LockMutex(g_mx);
     int got = g_sharp.st == S_DONE;
-    if (got) { *serial = g_sharp.serial; *px = g_sharp.px; g_sharp.px = NULL; g_sharp.st = S_NONE; }
+    if (got) { *serial = g_sharp.serial; *w = g_sharp.w; *h = g_sharp.h; *px = g_sharp.px; g_sharp.px = NULL; g_sharp.st = S_NONE; }
     SDL_UnlockMutex(g_mx);
     return got;
 }

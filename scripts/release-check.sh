@@ -6,15 +6,18 @@
 #
 #   scripts/release-check.sh --package=<file>            asks, writes docs/release-checks/<device>-<version>.txt
 #   scripts/release-check.sh --verify --package=<file>   exit 0 when that exact file was checked
+#   scripts/release-check.sh --unchecked="<who decided, what was seen>" --package=<file>
+#       the owner publishes this file without the checks: kept as that, never as passed
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="${POCKETOS_CHECKS:-${ROOT_DIR}/docs/release-checks}"
-VERIFY=0; PKG=""
+VERIFY=0; PKG=""; WHY=""
 for a in "$@"; do
     case "$a" in
         --verify) VERIFY=1 ;;
+        --unchecked=?*) WHY="${a#*=}" ;;
         --package=*) PKG="${a#*=}" ;;
-        *) sed -n '3,9p' "$0"; exit 1 ;;
+        *) sed -n '3,11p' "$0"; exit 1 ;;
     esac
 done
 [ -f "${PKG}" ] || { echo "release-check: no package: give --package=<file>" >&2; exit 1; }
@@ -36,8 +39,12 @@ ASK=(
 if [ "${VERIFY}" = 1 ]; then
     [ -f "${FILE}" ] || { echo "release-check: nobody has checked $(basename "${PKG}") on a handheld yet: scripts/release-check.sh --package=${PKG}" >&2; exit 1; }
     grep -qx "sha256=${SHA}" "${FILE}" || { echo "release-check: ${FILE} is about another build of this version: check this one" >&2; exit 1; }
+    if grep -q "^unchecked " "${FILE}"; then echo "release-check: NOT checked on a handheld, published by decision: $(sed -n "s/^unchecked //p" "${FILE}")" >&2; exit 0; fi
     for q in "${ASK[@]}"; do grep -qxF "yes ${q}" "${FILE}" || { echo "release-check: not checked: ${q}" >&2; exit 1; }; done
     exit 0
+fi
+if [ -n "${WHY}" ]; then
+    mkdir -p "${DIR}"; printf 'sha256=%s\ndate=%s\nunchecked %s\n' "${SHA}" "$(date +%Y-%m-%d)" "$(printf '%s' "${WHY}" | tr '\n' ' ')" > "${FILE}"; echo "Written: ${FILE}"; exit 0
 fi
 echo "$(basename "${PKG}"). Answer y only for what you have seen on the handheld."
 OUT="sha256=${SHA}"$'\n'"date=$(date +%Y-%m-%d)"

@@ -25,6 +25,7 @@ static struct {
     int      bw, bh, rad, w, h, opaque, step;
 } H;
 static SDL_Renderer *g_r;
+static struct { char path[sizeof(H.path)]; SDL_Rect at; int on; } g_at;   /* what stands where on the page */
 static int g_show, g_icon_con = -1, g_fam = FAM_GREY;
 
 static void drop(void) {
@@ -91,8 +92,9 @@ static void fit(const cover_look_t *c, int bw, int bh, int *w, int *h) {
 static void sharpen(SDL_Renderer *r, const game_rom_t *rom, const cover_look_t *c) {
     unsigned serial;
     uint32_t *px;
-    while (cover_job_sharp_take(&serial, &px)) {
-        if (serial != H.serial || H.step != ASKED) { free(px); continue; }   /* another game's, or an older picture */
+    int w, h;
+    while (cover_job_sharp_take(&serial, &w, &h, &px)) {
+        if (serial != H.serial || H.step != ASKED || w != H.w || h != H.h) { free(px); continue; }   /* another game's, an older picture, or for another box */
         put(r, px, H.w, H.h, H.rad);   /* could not be read: the enlarged one stays */
         H.step = SHARP;
     }
@@ -133,15 +135,34 @@ int games_hero_look(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect box, int ra
 
 void games_hero_draw(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, SDL_Rect box, int rad, int icon, int rest) {
     games_hero_look(r, rom, box, rad, rest);
+    snprintf(g_at.path, sizeof(g_at.path), "%s", rom->path);
+    g_at.at = box; g_at.on = g_show != SHOW_NOTHING;
     if (g_show == SHOW_ART) {
         SDL_Rect d = {box.x + (box.w - H.w) / 2, box.y + (box.h - H.h) / 2, H.w, H.h};
         if (H.opaque && H.h > 2 * rad) { games_corner_copy(r, H.t, d.x, d.y, d.w, d.h, rad, 0); return; }
         SDL_SetTextureBlendMode(H.t, SDL_BLENDMODE_BLEND);
         SDL_RenderCopy(r, H.t, NULL, &d);
-    } else if (g_show == SHOW_ICON) {
-        SDL_Rect q = {box.x + (box.w - icon) / 2, box.y + (box.h - icon) / 2, icon, icon};
-        if (!games_sysart_draw(r, rom->con, q)) games_icon_draw_box(r, games_icon_for_con(rom->con), icon, icon * 6 / 10, q.x, q.y + icon / 5, th->text);
-    }
+    } else if (g_show == SHOW_ICON) games_hero_icon(r, th, rom, box, icon);
+}
+
+void games_hero_icon(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, SDL_Rect box, int icon) {
+    SDL_Rect q = {box.x + (box.w - icon) / 2, box.y + (box.h - icon) / 2, icon, icon};
+    if (!games_sysart_draw(r, rom->con, q)) games_icon_draw_box(r, games_icon_for_con(rom->con), icon, icon * 6 / 10, q.x, q.y + icon / 5, th->text);
+}
+
+void games_hero_gone(void) { g_at.on = 0; }
+
+int games_hero_at(const char *path, SDL_Rect *out) {
+    if (!g_at.on || strcmp(g_at.path, path)) return 0;
+    *out = g_at.at;
+    return 1;
+}
+
+SDL_Texture *games_hero_big(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect box, int rad, int *w, int *h) {
+    games_hero_look(r, rom, box, rad, 1);
+    if (g_show != SHOW_ART || !H.t || strcmp(H.path, rom->path)) return NULL;
+    *w = H.w; *h = H.h;
+    return H.t;
 }
 
 /* ---- the card's colour ---- */

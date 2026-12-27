@@ -39,4 +39,6 @@ void  fbdev_direct_reset(void);
 /* Block until the last blit's page is on screen (the pan runs on a thread). Call
  * before lighting the backlight, so a wake never shows the previous page. */
 void fbdev_flush(void);
+/* The page on screen, once it has landed (core/busy.h draws into it while the UI thread is held up). */
+void *fbdev_front(const fbdev_t *fb);
 void fbdev_close(fbdev_t *fb);

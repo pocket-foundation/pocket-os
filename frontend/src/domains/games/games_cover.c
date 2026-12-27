@@ -27,6 +27,18 @@ static unsigned      g_gen;
 
 unsigned games_cover_gen(void) { return g_gen; }
 
+/* A game is known by its file, never by the address of its record: an effect works on a copy of its own. */
+static unsigned long key_of(const char *path) {
+    unsigned long key = 5381;
+    for (const char *p = path; *p; ++p) key = key * 33u + (unsigned char)*p;
+    return key | 1ul;
+}
+static slot_t *slot_of(const game_rom_t *rom) {
+    unsigned long key = key_of(rom->path);
+    for (int i = 0; i < LRU_SLOTS; ++i) if (g_slot[i].used && g_slot[i].rom && g_slot[i].key == key) return &g_slot[i];
+    return NULL;
+}
+
 void games_cover_flush(void) {
     for (int i = 0; i < LRU_SLOTS; ++i) {
         if (g_slot[i].tex) SDL_DestroyTexture(g_slot[i].tex);
@@ -128,8 +140,8 @@ int games_cover_any(int con) {
 }
 
 int games_cover_pending(const game_rom_t *rom) {
-    for (int i = 0; i < LRU_SLOTS; ++i) if (g_slot[i].used && g_slot[i].rom == rom) return g_slot[i].pending;
-    return 0;
+    const slot_t *s = slot_of(rom);
+    return s ? s->pending : 0;
 }
 
 /* Locates art for `rom`; 1 and `out` set on success. */
@@ -224,14 +236,11 @@ cover_state_t games_cover_look(SDL_Renderer *r, const game_rom_t *rom, int ask, 
     memset(o, 0, sizeof(*o));
     if (ask) games_cover_get_src(r, rom, NULL);
     else if (g_r != r) return COVER_UNKNOWN;
-    for (int i = 0; i < LRU_SLOTS; ++i) {
-        slot_t *s = &g_slot[i];
-        if (!s->used || s->rom != rom) continue;
-        s->stamp = ++g_clock;
-        *o = (cover_look_t){s->tex, s->src, s->iw, s->ih, s->fam, s->serial};
-        return s->pending ? COVER_PENDING : s->tex ? COVER_READY : COVER_NONE;
-    }
-    return COVER_UNKNOWN;
+    slot_t *s = slot_of(rom);
+    if (!s) return COVER_UNKNOWN;
+    s->stamp = ++g_clock;
+    *o = (cover_look_t){s->tex, s->src, s->iw, s->ih, s->fam, s->serial};
+    return s->pending ? COVER_PENDING : s->tex ? COVER_READY : COVER_NONE;
 }
 
 int games_cover_file(const game_rom_t *rom, char *out, size_t cap) { return find_art(rom, out, cap); }
@@ -241,14 +250,14 @@ SDL_Texture *games_cover_get(SDL_Renderer *r, const game_rom_t *rom) { return ga
 SDL_Texture *games_cover_get_src(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect *src) {
     if (g_r != r) { games_cover_flush(); g_r = r; }
     drain();
-    for (int i = 0; i < LRU_SLOTS; ++i)
-        if (g_slot[i].used && g_slot[i].rom == rom) {
-            g_slot[i].stamp = ++g_clock;
-            if (src) *src = g_slot[i].src;
-            return g_slot[i].tex;
-        }
+    slot_t *s = slot_of(rom);
+    if (s) {
+        s->stamp = ++g_clock;
+        if (src) *src = s->src;
+        return s->tex;
+    }
     char path[640];
-    slot_t *s = claim(r, rom, 0, find_art(rom, path, sizeof(path)) ? path : NULL);
+    s = claim(r, rom, key_of(rom->path), find_art(rom, path, sizeof(path)) ? path : NULL);
     if (src) *src = s->src;
     return s->tex;
 }
@@ -258,9 +267,7 @@ SDL_Texture *games_cover_get_file(SDL_Renderer *r, const char *path) {
     if (!path || !path[0]) return NULL;
     if (g_r != r) { games_cover_flush(); g_r = r; }
     drain();
-    unsigned long key = 5381;
-    for (const char *p = path; *p; ++p) key = key * 33u + (unsigned char)*p;
-    key |= 1ul;
+    unsigned long key = key_of(path);
     for (int i = 0; i < LRU_SLOTS; ++i)
         if (g_slot[i].used && !g_slot[i].rom && g_slot[i].key == key) { g_slot[i].stamp = ++g_clock; return g_slot[i].tex; }
     return claim(r, NULL, key, readable(path) ? path : NULL)->tex;
@@ -269,9 +276,7 @@ SDL_Texture *games_cover_get_file(SDL_Renderer *r, const char *path) {
 /* Drops one path from the cache (the file changed: accepted, removed, previewed again). */
 void games_cover_forget_file(const char *path) {
     if (!path) return;
-    unsigned long key = 5381;
-    for (const char *p = path; *p; ++p) key = key * 33u + (unsigned char)*p;
-    key |= 1ul;
+    unsigned long key = key_of(path);
     for (int i = 0; i < LRU_SLOTS; ++i)
         if (g_slot[i].used && !g_slot[i].rom && g_slot[i].key == key) {
             if (g_slot[i].tex) SDL_DestroyTexture(g_slot[i].tex);

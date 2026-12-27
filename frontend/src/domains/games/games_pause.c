@@ -3,10 +3,12 @@
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/game_overlay_screen.h"
 #include "domains/games/games_cheats.h"
+#include "domains/games/games_direct.h"
 #include "domains/games/games_ff.h"
 #include "domains/games/games_hotkeys.h"
 #include "domains/games/cheat_store.h"
 #include "domains/games/games_menu_sub.h"
+#include "domains/games/games_reel.h"
 #include "domains/games/games_slots.h"
 #include "domains/games/games_state.h"
 #include "domains/games/retroarch.h"
@@ -27,10 +29,12 @@ static int          g_confirm_row = -1;
 static int          g_disc_pick;   /* disc row: the disc Left / Right picked */
 static char         g_title[128], g_cheat_val[40], g_core[40];
 static int          g_cheat_acc, g_cheat_sig, g_cheat_dead;
+static int          g_others;    /* another game was played: there is one to switch to */
+static int          g_quick;     /* Switch game was opened from the game itself, not from the menu */
 static int          g_pending;   /* slot stats + cheat match: after the first drawer frame (GM-15) */
 
 const gp_state_t *gp_state(void) { static gp_state_t st; st.sel = gp_nav_sel(); st.confirm_row = g_confirm_row; st.disc_pick = g_disc_pick; return &st; }
-int gp_row_on(int row) { return (row >= R_PAGE2) == gp_nav_page() && (row != R_DISC || ra_disk_count() > 1); }
+int gp_row_on(int row) { return !(row == R_SWITCH && games_direct_on()) && (row >= R_PAGE2) == gp_nav_page() && (row != R_DISC || ra_disk_count() > 1); }
 int gp_row_step(int row) { return row == R_DISC || row == R_FF || row == R_AUDIO; }
 
 /* Which cheats are on, as one number: a resume toasts "3 cheats on" only when it changed. */
@@ -50,10 +54,11 @@ int gp_row_dead(int row) {
     if (row == R_LOAD) return !g_pending && games_state_count() == 0;
     if (row == R_CHEATS) return g_cheat_dead;
     if (row == R_CORE) return retroarch_opt_count() <= 0;
+    if (row == R_SWITCH) return !g_others;
     return 0;
 }
 static const char *dead_why(int row) {
-    return row == R_LOAD ? "Nothing saved yet" : row == R_CHEATS ? "This emulator can't use cheats" : "This emulator has no options to change";
+    return row == R_SWITCH ? "No other game played yet" : row == R_LOAD ? "Nothing saved yet" : row == R_CHEATS ? "This emulator can't use cheats" : "This emulator has no options to change";
 }
 int gp_pending(void) { return g_pending; }
 const char *gp_cheats_value(int *accent) { *accent = g_cheat_acc; return g_cheat_val; }
@@ -62,6 +67,7 @@ const char *gp_core_name(void) { return g_core; }
 void games_pause_reset_cursor(void) {
     g_view = GMENU_MAIN;
     gp_nav_reset();
+    g_others = games_reel_switch_any();
     media_quick_close();
     g_confirm_row = -1;
     g_disc_pick = ra_disk_index();
@@ -71,6 +77,15 @@ void games_pause_reset_cursor(void) {
     g_cheat_acc = 0; g_cheat_dead = 0;
     gp_stage_dirty();
 }
+
+int games_pause_switch(int from_play) {
+    if (!games_reel_switch_any()) return 0;
+    if (from_play) games_pause_reset_cursor();
+    g_confirm_row = -1; g_quick = from_play; g_view = GMENU_SWITCH;
+    games_reel_switch_open(from_play);
+    return 1;
+}
+int games_pause_switching(void) { return g_view == GMENU_SWITCH; }
 
 /* The drawer's first frame is on screen: now the slow part (once per open). */
 static void finish_open(void) {
@@ -83,7 +98,7 @@ static void finish_open(void) {
 
 static int resume(app_ctx_t *ctx) {
     int on = cheat_store_on_count();
-    if (on > 0 && cheat_sig() != g_cheat_sig) {
+    if (!g_pending && on > 0 && cheat_sig() != g_cheat_sig) {
         char m[32];
         snprintf(m, sizeof(m), on == 1 ? "1 cheat on" : "%d cheats on", on);
         shell_toast(ctx, m, 0);
@@ -92,7 +107,7 @@ static int resume(app_ctx_t *ctx) {
 }
 
 int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
-    finish_open();   /* a press before the second frame: the values it acts on are needed now */
+    if (g_view != GMENU_SWITCH) finish_open();   /* a press before the second frame: the values it acts on are needed now */
     if (act == ACT_QUICK && g_view != GMENU_CHEATS) {   /* MENU: back to the game from any sub-view (GM-13) */
         if (g_view == GMENU_STATES) games_slots_close();
         media_quick_close();
@@ -108,6 +123,11 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
         int res = games_slots_on_action(ctx, act);
         if (res) g_view = GMENU_MAIN;
         return res == 2 ? 1 : 0;
+    }
+    if (g_view == GMENU_SWITCH) {
+        int res = games_reel_switch_action(act);
+        if (res == REEL_BACK) { g_view = GMENU_MAIN; gp_stage_dirty(); if (g_quick) return resume(ctx); }
+        return res == REEL_PICK ? GP_SWITCH : 0;
     }
     if (g_view == GMENU_MUSIC) {   /* the music buttons keep their job; the rest is the list's */
         if (act == ACT_SELECT) return GP_MUSIC_APP;   /* the full app on top; B there comes back to this list */
@@ -162,6 +182,7 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
 
     if (sel == R_RESUME) return resume(ctx);
     if (sel == R_SAVE || sel == R_LOAD) { g_view = GMENU_STATES; games_slots_open(sel == R_SAVE); return 0; }
+    if (sel == R_SWITCH) { g_quick = 0; g_view = GMENU_SWITCH; games_reel_switch_open(0); return 0; }
     if (sel == R_OPTIONS) { gp_nav_open(1); return 0; }
     if (sel == R_DISPLAY) { g_view = GMENU_DISPLAY;   games_sub_reset(g_view); return 0; }
     if (sel == R_CHEATS)  { g_view = GMENU_CHEATS;    games_cheats_open(g_title, g_core); return 0; }
@@ -185,6 +206,7 @@ void games_pause_set_core(const char *core_so) {
         {"fbneo", "FinalBurn Neo"}, {"mame2003_plus", "MAME 2003-Plus"}, {"mednafen_pce_fast", "Beetle PCE Fast"},
         {"mednafen_ngp", "Beetle NeoPop"}, {"mednafen_wswan", "Beetle Cygne"}, {"stella2014", "Stella 2014"},
         {"prosystem", "ProSystem"}, {"handy", "Handy"},
+        {"flycast", "Flycast"}, {"ppsspp", "PPSSPP"},
     };
     char stem[40] = "";
     if (core_so) snprintf(stem, sizeof(stem), "%.39s", core_so);
@@ -199,6 +221,7 @@ void games_pause_set_core(const char *core_so) {
 const char *games_pause_hint(void) {
     if (g_view == GMENU_CHEATS) return games_cheats_hint();
     if (g_view == GMENU_STATES) return games_slots_hint();
+    if (g_view == GMENU_SWITCH) return games_reel_switch_hint();
     if (g_view == GMENU_MUSIC) return media_quick_hint();
     if (g_view != GMENU_MAIN) return games_sub_hint(g_view);
     int sel = gp_nav_sel();   /* the media buttons are on the card (media_card.c), not repeated here */
@@ -252,6 +275,7 @@ void games_pause_render(app_ctx_t *ctx, SDL_Renderer *r,
     if (g_pending == 1) finish_open();   /* the first frame has been presented: the slow part, then this frame shows it */
     g_shown.valid = 0;
     if (g_view == GMENU_CHEATS) { games_cheats_render(ctx, r); return; }   /* full screen, own bands */
+    if (g_view == GMENU_SWITCH) { games_reel_switch_render(ctx, r); return; }   /* the same */
     gp_frame(ctx, r, g_view == GMENU_DISPLAY);
     if (g_view == GMENU_MUSIC && !media_quick_active()) g_view = GMENU_MAIN;   /* the Control Center's list took it over */
     if (g_view == GMENU_MAIN) {

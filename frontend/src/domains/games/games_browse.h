@@ -15,8 +15,10 @@ void        games_browse_render(app_ctx_t *ctx, SDL_Renderer *r, int sheet_open)
 /* Focus a game (search, recent activity) or a tab with its cursor (back from a port). */
 int         games_browse_focus(const char *path, wall_ref_t *ref);   /* 0 = not in the library */
 void        games_browse_show(int tab_con, int sel);
+void        games_browse_follow(const wall_ref_t *ref);   /* switched to that game: leaving it lands on it; Recents and Play Time stay */
 void        games_browse_recents(void);             /* Home > Recents: that list alone; B leaves */
 int         games_browse_alone(void);               /* it is on the screen */
+int         games_browse_full(void);                /* and as the reel (games_reel.h): it draws the whole screen */
 void        games_browse_cursor(int *tab_con, int *sel);
 void        games_browse_played(void);              /* a game started: it is first in recents now */
 int         games_browse_modal(void);               /* one of its sheets is open */

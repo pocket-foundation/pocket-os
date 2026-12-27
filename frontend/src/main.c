@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "core/app_icon.h"
+#include "core/busy.h"
 #include "core/draw.h"
 #include "core/motion.h"
 #include "platform/fbdev.h"
@@ -103,6 +104,9 @@ static input_action_t map_pad(Uint8 btn) {
     }
 }
 
+static fbdev_t *g_fb;   /* the panel, when it is ours */
+static uint32_t *front_page(int *pitch) { *pitch = g_fb->stride / 4; return fbdev_front(g_fb); }
+
 int main(void) {
     main_exit_install();   /* before anything registers an exit handler */
     const char *snap = dev_snapshot_path();
@@ -110,6 +114,8 @@ int main(void) {
     fbdev_t fb;
     fb.fd = -1;
     if (use_fbdev && fbdev_open(&fb) == 0) {
+        g_fb = &fb;
+        busy_set_page(front_page);
         SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");   /* never GLES, even once SDL has "mali" */
     } else {

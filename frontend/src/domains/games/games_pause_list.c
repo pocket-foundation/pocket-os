@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Pause menu drawer, both looks (docs/ux/02-content-and-utility-apps.md §1.5).
  * Page 0, short: resume, save | load, change disc (multi-disc games), fast
- * forward, game options, and reset over quit on the drawer's floor. Page 1,
+ * forward, game options, switch game, and reset | quit on the drawer's floor. Page 1,
  * game options: volume, display & sound, cheats, core options, finished. Everything fits at the
  * standard text size; larger console text scrolls. Icons stand bare in one
  * column, values in one right-aligned column; rows that open something end in a
@@ -14,6 +14,7 @@
 #include "domains/games/retroarch.h"
 #include "domains/games/games_ff.h"
 #include "domains/games/games_library.h"
+#include "domains/games/games_icons.h"
 #include "domains/games/games_state.h"
 #include "domains/games/cheat_store.h"
 #include "domains/games/retroarch_fx.h"
@@ -42,27 +43,27 @@ static int boxes(const lm_t *L, SDL_Rect *b) {
     for (int i = 0; i < MAIN_LEFT; ++i) {
         if (!gp_row_on(i)) continue;
         int h = i == R_RESUME ? L->h_res : i == R_SAVE || i == R_LOAD ? L->h_pair : L->h_opt;
-        int floor = i == R_QUIT ? box - h : i == R_RESET ? box - 2 * h - L->gap : 0;   /* reset, quit: on the drawer's floor */
+        int floor = i == R_RESET ? box - h : 0;   /* reset | quit: on the drawer's floor */
         if (y < floor) y = floor;
         b[i] = (SDL_Rect){L->x, y, L->w, h};
-        if (i == R_SAVE) { b[i].w = half; continue; }
-        if (i == R_LOAD) { b[i].x = L->x + L->w - half; b[i].w = half; }
+        if (i == R_SAVE || i == R_RESET) { b[i].w = half; continue; }
+        if (i == R_LOAD || i == R_QUIT) { b[i].x = L->x + L->w - half; b[i].w = half; }
         y += h + L->gap;
     }
     return y - L->gap;
 }
 
-static int opens(int row) { return row == R_OPTIONS || ((row == R_DISPLAY || row == R_CHEATS || row == R_CORE) && !gp_row_dead(row)); }
+static int opens(int row) { return row == R_OPTIONS || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE) && !gp_row_dead(row)); }
 
 static const char *title_of(int row) {
-    static const char *const t[MAIN_LEFT] = {"Resume", "Save state", "Load state", "Change disc", "Fast forward", "Game options", "Reset game", "Quit game",
+    static const char *const t[MAIN_LEFT] = {"Resume", "Save state", "Load state", "Change disc", "Fast forward", "Game options", "Switch game", "Reset game", "Quit game",
         "Game volume", "Display & sound", "Cheats", "Core options", "Mark as finished"};
     if (row == R_DONE && game_overlay_done()) return "Finished";
     return t[row];
 }
 
 static int icon_of(int row) {
-    static const int ic[MAIN_LEFT] = {-1, ICON_SD, ICON_RECENT, ICON_REPEAT, -1, ICON_SETTINGS, ICON_RESTART, ICON_POWER,
+    static const int ic[MAIN_LEFT] = {-1, ICON_SD, ICON_RECENT, ICON_REPEAT, -1, ICON_SETTINGS, -1, ICON_RESTART, ICON_POWER,
         ICON_VOL, ICON_SUN, ICON_STAR, ICON_CTRL, -1};
     return ic[row];
 }
@@ -90,6 +91,7 @@ static void value_of(int row, char *v, size_t cap, int *accent) {
 
 static void icon(SDL_Renderer *r, const lm_t *L, int row, int cx, int cy, SDL_Color c) {
     if (row == R_FF) sprite_glyph(r, GLYPH_FF, L->ic, cx, cy, c);
+    else if (row == R_SWITCH) games_icon_draw(r, GICON_SWITCH, L->ic, cx - L->ic / 2, cy - L->ic / 2, c);
     else if (row == R_DONE) kb_check(r, cx, cy, L->ic, c);
     else sprite_icon(r, icon_of(row), L->ic, cx, cy, c);
 }
@@ -114,7 +116,8 @@ static void draw_opt(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SD
     char v[48];
     value_of(row, v, sizeof(v), &acc);
     if (opens(row) || (step && foc)) icon_chevron_right(r, right - 6, cy, L->chev, mu);
-    int vr = right - (L->con ? 28 : 26), px = step ? L->px_t : L->px_v;   /* the value column ends here on every row */
+    int end = row == R_RESET || row == R_QUIT;   /* half a row, and no value */
+    int vr = end ? b.x + b.w - 8 : right - (L->con ? 28 : 26), px = step ? L->px_t : L->px_v;   /* the value column ends here on every row */
     if (v[0]) {
         const char *t = title_of(row);   /* the title wins; the value gets what is left */
         int vw = font_measure(f, v, px, FONT_MEDIUM), lim = vr - x - font_measure(f, t, L->px_t, FONT_SEMIBOLD) - 12;
@@ -125,7 +128,9 @@ static void draw_opt(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SD
         if (step && foc) icon_chevron_left(r, vr - vw - 20, cy, L->chev, mu);
         vr -= vw + (step && foc ? 36 : 12);
     }
-    font_draw_ellipsis(f, r, title_of(row), x, kb_ty(cy, L->px_t), vr - x, L->px_t, FONT_SEMIBOLD, fg);
+    const char *name = title_of(row);
+    if (end && font_measure(f, name, L->px_t, FONT_SEMIBOLD) > vr - x) name = row == R_RESET ? "Reset" : "Quit";   /* large text */
+    font_draw_ellipsis(f, r, name, x, kb_ty(cy, L->px_t), vr - x, L->px_t, FONT_SEMIBOLD, fg);
 }
 
 /* Quit / reset after the first A: the whole row is the red key. */
@@ -189,14 +194,17 @@ void gp_main_list(app_ctx_t *ctx, SDL_Renderer *r, const char *con_tag, const ch
     if (had) SDL_RenderGetClipRect(r, &outer);
     if (had && !SDL_IntersectRect(&clip, &outer, &clip)) return;
     SDL_RenderSetClipRect(r, &clip);
+    int ask = st->confirm_row == R_RESET || st->confirm_row == R_QUIT;   /* the question takes the place of both */
+    if (ask) { b[st->confirm_row].x = L.x; b[st->confirm_row].w = L.w; }
     if (!page) draw_resume(ctx, r, &L, (SDL_Rect){b[0].x, b[0].y + oy, b[0].w, b[0].h}, sel == R_RESUME);
     for (int i = 1; i < MAIN_LEFT; ++i)
-        if (gp_row_on(i) && st->confirm_row != i) kb_row(r, th, b[i].x, b[i].y + oy, b[i].w, b[i].h, 0);
+        if (gp_row_on(i) && st->confirm_row != i && !(ask && (i == R_RESET || i == R_QUIT))) kb_row(r, th, b[i].x, b[i].y + oy, b[i].w, b[i].h, 0);
     /* the plate lives in list space and rides the scroll: it never chases a moving row */
     if (sel != R_RESUME && st->confirm_row != sel) kb_focus_slide_dy(r, th, &slide, b[sel].x, L.top + b[sel].y, b[sel].w, b[sel].h, -sy);
     else kb_slide_jump(&slide);
     for (int i = 1; i < MAIN_LEFT; ++i) {
         SDL_Rect q = {b[i].x, b[i].y + oy, b[i].w, b[i].h};
+        if (ask && i != st->confirm_row && (i == R_RESET || i == R_QUIT)) continue;
         if (!gp_row_on(i) || q.y + q.h < L.top - 8 || q.y > L.bot + 8) continue;
         if (st->confirm_row == i) draw_armed(ctx, r, &L, i, q, i == sel);
         else if (i == R_SAVE || i == R_LOAD) draw_half(ctx, r, &L, i, q, i == sel);

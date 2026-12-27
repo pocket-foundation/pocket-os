@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/games_state.h"
+#include "domains/games/games_shot.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/cheat_store.h"
 #include "core/clock.h"
@@ -37,7 +38,7 @@ static struct {
     char         path[640];
     void        *buf;
     size_t       n;
-    uint16_t    *thumb;
+    uint32_t    *screen;  /* the game's screen: the worker makes its pictures (games_shot.h) */
 } g_job;
 
 static int writes_allowed(void) { return !dev_snapshot_active() || getenv("POCKETOS_SNAPSHOT_STATES"); }
@@ -180,12 +181,17 @@ static int worker(void *arg) {
         if (!g_job.ok) g_job.full = no_room(g_job.path, g_job.n);
         free(g_job.buf); g_job.buf = NULL;   /* states can be several MB (PS1): drop it right away */
         char tp[660]; snprintf(tp, sizeof(tp), "%s.thumb", g_job.path);
-        if (g_job.ok && g_job.thumb) {
+        uint16_t *thumb = g_job.ok && g_job.screen ? games_shot_pack(g_job.screen, GST_THUMB_W, GST_THUMB_H) : NULL;
+        if (thumb) {
             uint8_t hdr[THUMB_HDR] = {'P', 'S', 'T', 'H', GST_THUMB_W & 255, GST_THUMB_W >> 8, GST_THUMB_H & 255, GST_THUMB_H >> 8,
                                       g_job.mark ? 'C' : 0};
-            games_write_atomic(tp, hdr, sizeof(hdr), g_job.thumb, THUMB_PX * 2);
+            size_t all = THUMB_PX * 2;
+            shot_t big = {g_job.slot == GST_AUTO ? games_shot_pack(g_job.screen, GSHOT_W, GSHOT_H) : NULL, GSHOT_W, GSHOT_H, (float)GSHOT_W / GSHOT_H};
+            void *both = big.px ? games_shot_join(thumb, all, &big, &all) : NULL;
+            if (games_write_atomic(tp, hdr, sizeof(hdr), both ? both : thumb, all) != 0) unlink(tp);   /* never the picture of an older spot */
+            free(both); games_shot_free(&big);
         } else if (g_job.ok) unlink(tp);
-        free(g_job.thumb); g_job.thumb = NULL;
+        free(thumb); free(g_job.screen); g_job.screen = NULL;
     } else {
         FILE *fp = fopen(g_job.path, "rb");
         long sz = -1;
@@ -204,39 +210,16 @@ static int start_job(int kind, int slot) {
     SDL_AtomicSet(&g_job.done, 0);
     g_job.th = SDL_CreateThread(worker, "pocket-state", NULL);
     if (g_job.th) return 0;
-    free(g_job.buf); free(g_job.thumb); g_job.buf = NULL; g_job.thumb = NULL; g_job.kind = 0;
+    free(g_job.buf); free(g_job.screen); g_job.buf = NULL; g_job.screen = NULL; g_job.kind = 0;
     return -1;
 }
 
 int games_state_busy(void) { return g_job.th ? g_job.kind : 0; }
-int games_state_busy_slot(void) { return g_job.th ? g_job.slot : -1; }
-
-/* Letterboxed box-filter downscale of the core frame (by its display aspect). */
-static uint16_t *make_thumb(void) {
-    unsigned sw, sh; float ar;
-    const uint32_t *src = retroarch_peek_frame(&sw, &sh, &ar);
-    if (!src || !sw || !sh) return NULL;
-    uint16_t *t = calloc(THUMB_PX, sizeof(uint16_t));
-    if (!t) return NULL;
-    if (ar < 0.1f) ar = (float)sw / (float)sh;
-    int dw = GST_THUMB_W, dh = (int)(GST_THUMB_W / ar + 0.5f);
-    if (dh > GST_THUMB_H) { dh = GST_THUMB_H; dw = (int)(GST_THUMB_H * ar + 0.5f); }
-    int ox = (GST_THUMB_W - dw) / 2, oy = (GST_THUMB_H - dh) / 2;
-    for (int y = 0; y < dh; ++y) {
-        unsigned y0 = (unsigned)y * sh / (unsigned)dh, y1 = (unsigned)(y + 1) * sh / (unsigned)dh;
-        if (y1 <= y0) y1 = y0 + 1;
-        for (int x = 0; x < dw; ++x) {
-            unsigned x0 = (unsigned)x * sw / (unsigned)dw, x1 = (unsigned)(x + 1) * sw / (unsigned)dw;
-            if (x1 <= x0) x1 = x0 + 1;
-            unsigned r = 0, g = 0, b = 0, n = 0;
-            for (unsigned yy = y0; yy < y1; ++yy)
-                for (unsigned xx = x0; xx < x1; ++xx) { uint32_t p = src[yy * sw + xx]; r += (p >> 16) & 255; g += (p >> 8) & 255; b += p & 255; ++n; }
-            r /= n; g /= n; b /= n;
-            t[(oy + y) * GST_THUMB_W + ox + x] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-        }
-    }
-    return t;
+int games_state_writes(const char *thumb) {
+    const char *a = strrchr(g_job.path, '/'), *b = strrchr(thumb, '/');
+    return games_state_busy() == GST_EV_SAVED && a && b && !strncmp(a, b, strlen(a)) && !strcmp(b + strlen(a), ".thumb");
 }
+int games_state_busy_slot(void) { return g_job.th ? g_job.slot : -1; }
 
 void games_state_fresh(void) { g_fresh = games_state_used(GST_AUTO); }
 
@@ -262,7 +245,7 @@ int games_state_save(int slot) {
     if (mkdir(g_dir, 0755) != 0 && errno != EEXIST) { free(buf); return -1; }
     if (slot == GST_AUTO && g_fresh) keep_skipped();
     slot_path(slot, g_job.path, sizeof(g_job.path));
-    g_job.buf = buf; g_job.n = n; g_job.thumb = make_thumb();
+    g_job.buf = buf; g_job.n = n; g_job.screen = games_shot_screen();
     g_job.mark = cheat_store_on_count() > 0;   /* the load picker shows "cheats were on" */
     return start_job(GST_EV_SAVED, slot);
 }
@@ -307,17 +290,15 @@ int games_state_poll(gst_event_t *ev) {
     return !quiet;
 }
 
-void games_state_event_text(const gst_event_t *ev, int resume, char *out, size_t cap) {
+void games_state_event_text(const gst_event_t *ev, char *out, size_t cap) {
     int s = ev->slot;
     if (ev->kind == GST_EV_SAVED) {
         if (!ev->ok && ev->full) snprintf(out, cap, s == GST_AUTO ? "Card full \xC2\xB7 your spot was not saved" : "Card full \xC2\xB7 not saved");
         else if (!ev->ok)       snprintf(out, cap, s == GST_AUTO ? "Auto save failed" : "Save failed");
         else if (s >= GST_QUICK) snprintf(out, cap, "Quick saved");
-        else if (s == GST_AUTO) snprintf(out, cap, "Saved your spot");
         else                    snprintf(out, cap, "Saved to slot %d", s);
     }
     else if (!ev->ok)         snprintf(out, cap, "Could not load that save state");
-    else if (resume && s == GST_AUTO) snprintf(out, cap, "Continuing from your auto save");
     else if (s == GST_AUTO)   snprintf(out, cap, "Loaded the auto save");
     else if (s == GST_CHEATS) snprintf(out, cap, "Loaded before cheats");
     else if (s == GST_FRESH)  snprintf(out, cap, "Loaded the skipped save");

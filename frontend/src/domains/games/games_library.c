@@ -227,7 +227,7 @@ unsigned games_lib_gen(void) { return g_gen; }
 
 void games_lib_rescan(void) {
     ++g_gen;
-    games_cover_flush();      /* cached covers key on ROM pointers */
+    games_cover_flush();      /* the files may have changed */
     for (int c = 0; c < GAMES_CON_COUNT; ++c) {
         for (int i = 0; i < g_cnt[c]; ++i) free_rom(&g_roms[c][i]);
         g_cnt[c] = 0;

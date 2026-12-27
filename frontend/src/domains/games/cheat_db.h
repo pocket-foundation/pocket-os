@@ -36,6 +36,8 @@ int   cheat_db_lookup(const char *sys, const char *key, cdb_row_t *rows, int max
  * exact stem, then no code-format tag, then the ROM's region, then
  * USA > World > Europe > Japan, then the most cheats. -1 when n == 0. */
 int   cheat_db_best(const char *rom_stem, const cdb_row_t *rows, int n);
+/* 1 = the names are the same, or name the same region. */
+int   cheat_db_same_release(const char *rom_stem, const char *name);
 /* Word-overlap candidates (Jaccard >= 0.5), best first; reads the whole .idx. */
 int   cheat_db_fuzzy(const char *sys, const char *key, cdb_row_t *rows, int max);
 /* Live search for the picker: every query word must start a key word.

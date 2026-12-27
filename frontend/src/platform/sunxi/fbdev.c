@@ -98,6 +98,12 @@ static int hidden_page(void) { return g_dbl == 1 ? fbpan_front() == 0 : 0; }
 
 void fbdev_flush(void) { pan_wait(); }
 
+void *fbdev_front(const fbdev_t *fb) {
+    if (!fb->mem || g_dbl < 0) return NULL;
+    pan_wait();
+    return (Uint8 *)fb->mem + (g_dbl == 1 ? (size_t)fbpan_front() * (size_t)g_page_h * (size_t)fb->stride : 0);
+}
+
 static void decide(const fbdev_t *fb, int ch) {
     if (g_dbl >= 0) return;
     g_dbl = 0;

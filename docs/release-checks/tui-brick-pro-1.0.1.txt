@@ -1,0 +1,3 @@
+sha256=f6cbdd915246cadc4ff0a6fc5d102becd55bf393dd8e3222b545211ce1aee200
+date=2026-12-27
+unchecked The owner decided on 2026-12-27 to publish without the checklist. Seen: this exact file installed with pocket-update over an earlier 1.0.1 build, the handheld restarted into it, the UI, music and button services ran and the screen showed a picture. Not checked: installing from Settings over 1.0.0, brightness, screen off and on, a game with sound, going back to the version before.

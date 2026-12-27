@@ -44,6 +44,8 @@ int games_direct_start(app_ctx_t *ctx) {
     return 1;
 }
 
+int games_direct_on(void) { return g_direct; }
+
 void games_direct_quit(void) {
     if (g_direct) end_process();
 }

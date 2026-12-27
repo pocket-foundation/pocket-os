@@ -14,7 +14,7 @@
  *   <POCKET_FILES_ROOT>/states/<system>/<rom>.state.cheats "before cheats" (docs/ux/cheats.md §5.2)
  *   <POCKET_FILES_ROOT>/states/<system>/<rom>.state.fresh "skipped save": the auto save a fresh start replaced
  *   <POCKET_FILES_ROOT>/states/<system>/<rom>.state.reset "before reset": the spot the last reset left
- *   <state file>.thumb   176x132 RGB565 thumbnail, 16-byte "PSTH" header, read raw;
+ *   <state file>.thumb   176x132 RGB565 picture of the whole screen, look and bezel too, 16-byte "PSTH" header, read raw;
  *                        header byte 8 = 'C' when cheats were on at save time
  * Old flat states/<rom>.state<N> files are still found (read / delete).
  * Serialising runs on the UI thread (a memcpy inside the core); file I/O runs on one
@@ -51,12 +51,13 @@ int    games_state_save(int slot);             /* 0 = started; result arrives vi
 int    games_state_save_quick(void);           /* the same into a new quick save */
 int    games_state_load(int slot);             /* 0 = started; applied by poll on the UI thread */
 int    games_state_delete(int slot);
+int    games_state_writes(const char *thumb);   /* that picture is being written now */
 int    games_state_busy(void);                 /* GST_EV_SAVED / GST_EV_LOADED while running, else 0 */
 int    games_state_busy_slot(void);
 /* UI thread, every frame: 1 when a job finished (load already applied to the core). */
 int    games_state_poll(gst_event_t *ev);
-/* The toast for a finished job; resume = it was the load at launch. */
-void   games_state_event_text(const gst_event_t *ev, int resume, char *out, size_t cap);
+/* The toast for a finished job. */
+void   games_state_event_text(const gst_event_t *ev, char *out, size_t cap);
 /* hdr (may be NULL) + buf through a temp file, fsync and rename: 0 = safely on the card. */
 int    games_write_atomic(const char *path, const void *hdr, size_t hn, const void *buf, size_t n);
 void   games_state_wait(void);                 /* join the worker (quit / shutdown) */

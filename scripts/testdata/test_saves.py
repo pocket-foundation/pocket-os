@@ -121,7 +121,7 @@ def twice():
 def menu():
     """reset from the menu's first page, two presses"""
     c = Card("menu")
-    did = c.play(["fn-b", "up", "up", "a", "a"] + SOME + SOME)
+    did = c.play(["fn-b", "up", "left", "a", "a"] + SOME + SOME)
     assert [k for k, _ in did if k != "start"][:2] == ["save", "reset"], did
 
 

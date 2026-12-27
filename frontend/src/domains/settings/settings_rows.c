@@ -33,7 +33,7 @@ OPTS(O_BSIZE)   = {{"Small", "The most words on a page"}, {"Medium", "Comfortabl
 OPTS(O_SORT)    = {{"Name", "A to z"}, {"Newest", "The last changed on top"}, {"Size", "The biggest on top"}};
 OPTS(O_CONFIRM) = {{"A right", "B goes back"}, {"B bottom", "A goes back"}};
 OPTS(O_PORTS)   = {{"A right", "As it says on the buttons"}, {"A bottom", "What most ports were made for"}};
-OPTS(O_HSHORT)  = {{"Go home", "In a game: pause first, then home"}, {"Pause menu only", "In a game; nothing elsewhere"}, {"Nothing", "A press does nothing"}};
+OPTS(O_HSHORT)  = {{"Recents", "In a game: switch game"}, {"Pause menu only", "In a game; nothing elsewhere"}, {"Nothing", "A press does nothing"}, {"Go home", "In a game: pause first, then home"}};
 OPTS(O_HLONG)   = {{"App switcher", "Jump between your last apps"}, {"Control center", "Volume, Wi-Fi, lights and more"},
                    {"Screenshot", "Saves a picture of the screen"}, {"Nothing", "Holding does nothing"}};
 OPTS(O_SIDE)    = {{"Silent", "No speaker, headphones keep playing"}, {"Lock buttons", "Every button but power is ignored"},

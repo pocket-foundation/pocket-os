@@ -1,0 +1,202 @@
+PocketOS: cheats for the libretro core. retro_cheat_set() hands the codes over to the emulator's own cheat
+engine, which until now had no use there; they are taken over at a vblank, on the emulator's thread.
+
+--- a/core/cheats.h
++++ b/core/cheats.h
+@@ -21,6 +21,8 @@
+ #pragma once
+ #include "types.h"
+ 
++#include <atomic>
++#include <mutex>
+ #include <vector>
+ 
+ struct WidescreenCheat
+@@ -69,9 +71,7 @@
+ class CheatManager
+ {
+ public:
+-	~CheatManager() {
+-		reset("");
+-	}
++	~CheatManager();
+ 	void reset(const std::string& gameId);
+ 	void apply();
+ 	size_t cheatCount() const { return cheats.size(); }
+@@ -83,11 +83,16 @@
+ 	// Returns true if using 16:9 anamorphic screen ratio
+ 	bool isWidescreen() const { return widescreen_cheat != nullptr; }
+ 	void addGameSharkCheat(const std::string& name, const std::string& s);
++	// libretro: the codes that are on, from any thread. They take effect at the next vblank, on the emulator's thread.
++	void clearStaged();
++	void stage(const std::string& code);
+ 
+ private:
+ 	u32 readRam(u32 addr, u32 bits);
+ 	void writeRam(u32 addr, u32 value, u32 bits);
+ 	void setActive(bool active);
++	void takeStaged();
++	void addPlainCheat(const std::string& code);
+ 
+ 	static const WidescreenCheat widescreen_cheats[];
+ 	static const WidescreenCheat naomi_widescreen_cheats[];
+@@ -95,6 +100,10 @@
+ 	bool active = false;
+ 	std::vector<Cheat> cheats;
+ 	std::string gameId;
++	std::mutex stagedMutex;
++	std::vector<std::string> staged;
++	std::atomic<bool> stagedChanged { false };
++	bool taking = false;	// inside the vblank event: its list of listeners must not change
+ 
+ 	friend class CheatManagerTest_TestLoad_Test;
+ 	friend class CheatManagerTest_TestGameShark_Test;
+--- a/core/cheats.cpp
++++ b/core/cheats.cpp
+@@ -21,6 +21,7 @@
+     along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ #include "cheats.h"
++#include <algorithm>
+ #include "hw/sh4/sh4_mem.h"
+ #include "reios/reios.h"
+ #include "cfg/cfg.h"
+@@ -367,12 +368,24 @@
+ static void vblankCallback(Event event, void *param)
+ {
+ 	((CheatManager *)param)->apply();
++}
++
++CheatManager::~CheatManager()
++{
++	reset("");
++	EventManager::unlisten(Event::VBlank, vblankCallback, this);
+ }
+ 
+ void CheatManager::setActive(bool active)
+ {
+ 	this->active = active;
+-	if (active || widescreen_cheat != nullptr)
++	if (taking)
++		return;
++	bool listen = active || widescreen_cheat != nullptr;
++#ifdef LIBRETRO
++	listen = true;	// codes can come at any time
++#endif
++	if (listen)
+ 		EventManager::listen(Event::VBlank, vblankCallback, this);
+ 	else
+ 		EventManager::unlisten(Event::VBlank, vblankCallback, this);
+@@ -666,11 +679,94 @@
+ 	case 32:
+ 		WriteMem32_nommu(0x8C000000 + addr, value);
+ 		break;
++	}
++}
++
++void CheatManager::clearStaged()
++{
++	std::lock_guard<std::mutex> _(stagedMutex);
++	staged.clear();
++	stagedChanged = true;
++}
++
++void CheatManager::stage(const std::string& code)
++{
++	std::lock_guard<std::mutex> _(stagedMutex);
++	staged.push_back(code);
++	stagedChanged = true;
++}
++
++// <op><bits>:<address>:<value>[:<count>:<add to value>:<add to address>], hex but for the bits, joined by +.
++// op: S set, E N G L run the next one if equal, not equal, greater, less.
++void CheatManager::addPlainCheat(const std::string& code)
++{
++	size_t pos = 0;
++	while (pos < code.length())
++	{
++		size_t end = code.find('+', pos);
++		if (end == std::string::npos)
++			end = code.length();
++		const std::string part = code.substr(pos, end - pos);
++		pos = end + 1;
++		char op;
++		u32 bits, address, value, count = 1, addValue = 0, addAddress = 0;
++		int n = sscanf(part.c_str(), " %c%u:%x:%x:%x:%x:%x", &op, &bits, &address, &value, &count, &addValue, &addAddress);
++		if ((n != 4 && n != 7) || (bits != 8 && bits != 16 && bits != 32) || (address & (bits / 8 - 1)) != 0)
++			throw FlycastException("Invalid cheat code");
++		if (count == 0 || count > 0x10000 || addAddress > 0x10000
++				|| (u64)address + (u64)(count - 1) * addAddress * (bits / 8) + bits / 8 > RAM_SIZE)
++			throw FlycastException("Cheat code outside of the memory");
++		Cheat::Type type;
++		switch (op)
++		{
++		case 'S': type = Cheat::Type::setValue; break;
++		case 'E': type = Cheat::Type::runNextIfEq; break;
++		case 'N': type = Cheat::Type::runNextIfNeq; break;
++		case 'G': type = Cheat::Type::runNextIfGt; break;
++		case 'L': type = Cheat::Type::runNextIfLt; break;
++		default: throw FlycastException("Invalid cheat code");
++		}
++		Cheat cheat(type, "", true, bits, address, value);
++		cheat.repeatCount = count;
++		cheat.repeatValueIncrement = addValue;
++		cheat.repeatAddressIncrement = addAddress;
++		cheats.push_back(cheat);
++	}
++}
++
++void CheatManager::takeStaged()
++{
++	std::vector<std::string> codes;
++	{
++		std::lock_guard<std::mutex> _(stagedMutex);
++		stagedChanged = false;
++		codes = staged;
+ 	}
++	taking = true;
++	cheats.erase(std::remove_if(cheats.begin(), cheats.end(), [](const Cheat& c) { return !c.builtIn; }), cheats.end());
++	for (const std::string& code : codes)
++	{
++		const size_t before = cheats.size();
++		try {
++			if (code.find(':') != std::string::npos)
++				addPlainCheat(code);
++			else
++				addGameSharkCheat("", code);
++			for (size_t i = before; i < cheats.size(); i++)
++				cheats[i].enabled = true;
++		} catch (const std::exception& e) {
++			cheats.erase(cheats.begin() + before, cheats.end());
++			WARN_LOG(COMMON, "Cheat code left out: %s", e.what());
++		}
++	}
++	taking = false;
++	active = !cheats.empty();
+ }
+ 
+ void CheatManager::apply()
+ {
++	if (stagedChanged)
++		takeStaged();
+ 	if (widescreen_cheat != nullptr)
+ 	{
+ 		for (size_t i = 0; i < std::size(widescreen_cheat->addresses) && widescreen_cheat->addresses[i] != 0; i++)
+--- a/shell/libretro/libretro.cpp
++++ b/shell/libretro/libretro.cpp
+@@ -2552,11 +2552,12 @@
+ // Cheats
+ void retro_cheat_reset()
+ {
+-   // Nothing to do here
++	cheatManager.clearStaged();
+ }
+-void retro_cheat_set(unsigned unused, bool unused1, const char* unused2)
++void retro_cheat_set(unsigned index, bool enabled, const char *code)
+ {
+-   // Nothing to do here
++	if (enabled && code != nullptr)
++		cheatManager.stage(code);
+ }
+ 
+ 

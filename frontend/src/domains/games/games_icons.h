@@ -20,6 +20,7 @@ typedef enum {
     GICON_BAG,    /* shopping bag with a plus (PortMaster: get more games) */
     GICON_FOLDER, /* folder (bios sheet) */
     GICON_FILE,   /* file (bios sheet) */
+    GICON_SWITCH, /* switch game: two arrows, to and fro */
     GICON_COUNT    /* values from here on are system badges (GICON_COUNT + system index) */
 } games_icon_t;
 
