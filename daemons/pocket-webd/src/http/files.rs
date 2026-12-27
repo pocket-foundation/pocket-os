@@ -165,23 +165,37 @@ pub async fn rename(State(ctx): State<Ctx>, Json(r): Json<NewReq>) -> ApiResult<
 #[derive(Deserialize)]
 pub struct DelReq {
     root: String,
-    path: String,
+    paths: Vec<String>,
 }
 
+/// Several at once; one that can't be deleted does not stop the others, one that is gone already
+/// is fine. `{ok, deleted, error}`: `error` = the reason of the last that stayed, else null.
 pub async fn delete(State(ctx): State<Ctx>, Json(r): Json<DelReq>) -> ApiResult<Json<serde_json::Value>> {
     let app = ctx.app.clone();
     let r = blocking(move || {
-        let e = app.roots.resolve_entry(&r.root, &r.path)?;
-        let p = e.path();
-        let m = p.symlink_metadata().map_err(io_err)?;
-        // remove_dir_all never follows symlinks inside the tree.
-        if m.is_dir() {
-            std::fs::remove_dir_all(&p).map_err(io_err)?;
-        } else {
-            std::fs::remove_file(&p).map_err(io_err)?;
+        let (mut deleted, mut error) = (0usize, None);
+        for rel in &r.paths {
+            let one = || -> ApiResult<()> {
+                let e = app.roots.resolve_entry(&r.root, rel)?;
+                let p = e.path();
+                let m = p.symlink_metadata().map_err(io_err)?;
+                // remove_dir_all never follows symlinks inside the tree.
+                if m.is_dir() {
+                    std::fs::remove_dir_all(&p).map_err(io_err)?;
+                } else {
+                    std::fs::remove_file(&p).map_err(io_err)?;
+                }
+                eprintln!("pocket-webd: delete {}:{}", r.root, rel_of(&e.root, &p));
+                Ok(())
+            };
+            match one() {
+                Ok(()) => deleted += 1,
+                // Gone already; not a folder that lost something inside meanwhile and still stands.
+                Err(e) if e.code() == "not_found" && app.roots.resolve_entry(&r.root, rel).is_err() => deleted += 1,
+                Err(e) => error = Some(e.code()),
+            }
         }
-        eprintln!("pocket-webd: delete {}:{}", r.root, rel_of(&e.root, &p));
-        Ok(Json(json!({ "ok": true })))
+        Ok(Json(json!({ "ok": true, "deleted": deleted, "error": error })))
     })
     .await;
     ctx.app.presence.files_changed();
@@ -232,7 +246,7 @@ fn resolve_transfer_pairs(
 async fn transfer(ctx: Ctx, r: TransferReq, moving: bool) -> ApiResult<Json<serde_json::Value>> {
     let app = ctx.app.clone();
     let (root, dir) = (r.dest_root.clone(), r.dest_dir.clone());
-    let (slow, total, done) = blocking(move || {
+    let r = blocking(move || {
         let (mut slow, mut done) = (Vec::new(), 0usize);
         for it in resolve_transfer_pairs(&app, &r)? {
             if moving {
@@ -256,10 +270,11 @@ async fn transfer(ctx: Ctx, r: TransferReq, moving: bool) -> ApiResult<Json<serd
         }
         Ok((slow, total, done))
     })
-    .await?;
-    if done > 0 {
-        ctx.app.presence.files_changed();
+    .await;
+    if moving {
+        ctx.app.presence.files_changed(); // also when it stopped half way
     }
+    let (slow, total, done) = r?;
     let mut job = None;
     if let Some(first) = slow.first() {
         let name = if slow.len() > 1 { format!("{} items", slow.len()) } else { first.dst.file_name().unwrap_or_default().to_string_lossy().into_owned() };

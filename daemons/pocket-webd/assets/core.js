@@ -37,6 +37,7 @@ const I = {
   file: '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   settings: '<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/>',
+  redo: '<path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19.5 3.5V8H15"/>',
   upload: '<path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/>',
   download: '<path d="M12 5v11M7.5 11.5L12 16l4.5-4.5M5 19h14"/>',
   play: '<path class="f" d="M8 5.2v13.6a.6.6 0 0 0 .9.5l11-6.8a.6.6 0 0 0 0-1l-11-6.8a.6.6 0 0 0-.9.5z"/>',
@@ -119,7 +120,7 @@ const wide = () => innerWidth >= 700;
 const CARD = { card: 'SD card 1', sd2: 'SD card 2' };
 
 const ERR = {
-  bad_pin: 'That PIN is not right.', exists: 'That name is taken.', bad_name: 'That name is not allowed.', no_space: 'Not enough room on ', too_large: 'Too large (over 8 GB)',
+  bad_pin: 'That PIN is not right.', exists: 'That name is taken.', is_folder: 'A folder there has the same name', file_changed: 'The file was moved or changed on this computer. Choose it again', stalled: 'The connection was lost', too_many_uploads: 'Another browser is uploading', read_only: 'The card is read only', io_error: "The card can't be read or written", sync_failed: "PocketOS couldn't write it", bad_name: 'That name is not allowed.', no_space: 'Not enough room on ', too_large: 'Too large (over 8 GB)',
   outside_root: 'Not allowed here', bad_path: 'Not allowed here', root_unavailable: 'That card is not in PocketOS', musicd_unavailable: 'The player is not running on PocketOS',
   network_error: 'The connection was lost', not_media: "That can't be played", unauthorized: 'Signed out', audio_in_use: "A game is using the handheld's sound",
   stale_library: 'The library changed. Try again', stale_queue: 'The playlist changed. Try again', playlist_full: 'That playlist is full', queue_full: 'The playlist is full', nothing_to_add: 'No songs in there',
@@ -360,14 +361,14 @@ const PAGES = {};
 const NAV = [['home', 'Home', 'home'], ['music', 'Music', 'music'], ['videos', 'Videos', 'video'], ['books', 'Books', 'book'], ['games', 'Games', 'game'], ['files', 'Files', 'folder']];
 const TABS = [NAV[0], NAV[1], NAV[2], NAV[4], ['more', 'More', 'more']];
 function navs() {
-  const p = S.page, cur = (k) => (k === p ? 'page' : null), u = UP.left(), d = S.device, b = d && d.battery && d.battery.percent, st = P.asleep ? 'Asleep' : P.down ? 'Offline' : b != null ? b + '%' : '';
-  const key = [p, u, st, S.devName].join('|'); if (navs.key === key) return; navs.key = key;
+  const p = S.page, cur = (k) => (k === p ? 'page' : null), d = S.device, b = d && d.battery && d.battery.percent, st = P.asleep ? 'Asleep' : P.down ? 'Offline' : b != null ? b + '%' : '';
+  const key = [p, st, S.devName].join('|'); if (navs.key === key) return; navs.key = key;
   const a = document.activeElement, was = a && a.closest('#nav,#tabs') ? a.getAttribute('href') : null;
   put($('nav'), NAV.map(([k, t, i]) => h('a', { href: '#/' + k, 'aria-current': cur(k) }, ic(i), h('span', null, t))),
-    u ? h('a', { href: '#/uploads', 'aria-current': cur('uploads') }, ic('upload'), h('span', null, 'Uploads'), h('span', { class: 'n num' }, u)) : null, h('span', { class: 'sp' }),
+    h('span', { class: 'sp' }),
     h('a', { href: '#/settings', 'aria-current': cur('settings') }, ic('settings'), h('span', null, 'Settings')),
     h('a', { href: '#/settings', 'aria-label': 'PocketOS: ' + (P.asleep ? 'asleep' : P.down ? 'not connected' : 'connected' + (b != null ? ', battery ' + b + ' percent' : '')) }, h('i', { class: 'dot ' + (P.asleep ? 'off' : P.down ? 'off bad' : '') }), h('span', null, 'PocketOS'), h('span', { class: 'n num' }, st)));
-  put($('tabs'), TABS.map(([k, t, i]) => h('a', { href: '#/' + k, 'aria-current': k === p || (k === 'more' && /^(books|files|uploads|settings)$/.test(p)) ? 'page' : null }, ic(i), h('span', null, t))));
+  put($('tabs'), TABS.map(([k, t, i]) => h('a', { href: '#/' + k, 'aria-current': k === p || (k === 'more' && /^(books|files|settings)$/.test(p)) ? 'page' : null }, ic(i), h('span', null, t))));
   if (was) { const f = [...document.querySelectorAll('#nav a,#tabs a')].find((x) => x.getAttribute('href') === was && x.offsetParent); if (f) f.focus(); }
 }
 const SCROLL = new Map();
@@ -410,7 +411,7 @@ function guessName() {
   return b + (d ? ' on ' + d : '');
 }
 function lockedOut(why) {
-  SSE.close(); S.csrf = '';
+  SSE.close(); S.csrf = ''; UP.pause();
   if (S.started) OUTPUT.stop();
   if (document.querySelector('.pair .pin')) return; // several requests can fail at once: keep what is being typed
   pairPage(why || 'This browser was signed out. Type the PIN again.');
@@ -481,7 +482,7 @@ function start() {
     $('skip').onclick = () => { const t = $('view').querySelector('h1') || $('view'); t.tabIndex = -1; t.focus(); };
   }
   if (!location.hash || location.hash.startsWith('#pair')) history.replaceState(null, '', '#/home');
-  route.at = null; route(true); P.next = 0; SSE.open(); tick();
+  route.at = null; route(true); P.next = 0; SSE.open(); tick(); UP.resume();
   OUTPUT.comeBack();
 }
 
@@ -560,7 +561,7 @@ function banner() {
 
 // ------------------------------------------------------------------ keys
 const KEYS = [['Play or pause', 'K'], ['Next, previous', 'Shift+→ Shift+←'], ['Forward, back 10 s', 'L J'], ['Volume', 'Shift+↑ Shift+↓'], ['Where the sound comes out', 'O'], ['Playlist', 'Q'], ['Video: subtitles on or off', 'C'], ['Video: next sound track', 'A'],
-  ['Video: full screen', 'F'], ['Player', 'P'], ['Search', '/'], ['Go to a section', 'G then H M V B G F'], ['Files: rename, delete', 'F2 Delete'], ['Playlist: move an item', 'Alt+↑ Alt+↓'], ['This list', '?']];
+  ['Video: full screen', 'F'], ['Player', 'P'], ['Search', '/'], ['Go to a section', 'G then H M V B G F'], ['Files: rename, delete', 'F2 Delete'], ['Files: select all', 'Ctrl+A'], ['Uploads', 'U'], ['Playlist: move an item', 'Alt+↑ Alt+↓'], ['This list', '?']];
 const keysHelp = () => dialog((close) => ({ title: 'Keyboard shortcuts', cls: 'keysd', body: h('div', { class: 'keys' }, KEYS.map(([t, k]) => [h('span', null, t), h('span', null, k.split(' ').map((x) => (x === 'then' ? ' then ' : [h('kbd', { class: 'kbd' }, x.replace('+', ' ')), ' '])))])), foot: cancel(close, 'Close') }));
 function keys() {
   const sq = $('q'); let t = 0, g = 0;
@@ -576,7 +577,7 @@ function keys() {
     else if (k === '?') { did(); keysHelp(); } else if (k === '/') { did(); if (sq.offsetParent) { sq.focus(); sq.select(); } else go('#/search'); }
     else if (e.shiftKey || e.repeat && k !== 'l' && k !== 'j') return;
     else if (k === 'k') { did(); PL.toggle(); } else if (k === 'l') { did(); PL.seekTo(PL.pos() + 10); } else if (k === 'j') { did(); PL.seekTo(PL.pos() - 10); }
-    else if (k === 'o') { did(); PL.picker(); } else if (k === 'q') { did(); plKey(); } else if (k === 'p') { did(); go('#/playing'); } else if (k === 'g') { did(); g = Date.now(); }
+    else if (k === 'o') { did(); PL.picker(); } else if (k === 'q') { did(); plKey(); } else if (k === 'p') { did(); go('#/playing'); } else if (k === 'u') { did(); UP.show(); } else if (k === 'g') { did(); g = Date.now(); }
     else if (film && k === 'c') { did(); FILM.toggleSubs(); } else if (film && k === 'a') { did(); FILM.nextSound(); } else if (film && k === 'f') { did(); FILM.full(); }
   });
 }

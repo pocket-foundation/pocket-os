@@ -77,10 +77,19 @@ impl Uploads {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn is_full(&self, g: &Inner) -> bool {
+        g.active.iter().filter(|u| u.kind == "upload").count() >= self.max_active
+    }
+
+    /// No room for another upload right now.
+    pub fn full(&self) -> bool {
+        self.is_full(&self.lock())
+    }
+
     /// Register a transfer; `None` when the concurrency cap is reached.
     pub fn begin(&self, name: &str, root: &str, dir: &str, total: u64) -> Option<Arc<Upload>> {
         let mut g = self.lock();
-        if g.active.iter().filter(|u| u.kind == "upload").count() >= self.max_active {
+        if self.is_full(&g) {
             return None;
         }
         Some(Self::add(&mut g, name, root, dir, total, "upload"))

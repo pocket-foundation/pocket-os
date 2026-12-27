@@ -68,7 +68,8 @@ async def main():
                 if w:
                     conns[i] = w
             elif kind == b"D" and i in conns:
-                conns[i].write(d)
+                if not conns[i].is_closing():
+                    conns[i].write(d)
             elif kind == b"H":  # the reader there is full: leave it in the socket
                 held[i] = asyncio.Event()
             elif kind == b"G" and i in held:

@@ -163,10 +163,10 @@ All JSON. Errors are `{"error":"<code>"[,"retry_after":s]}`. Every `/api/*` rout
 | `GET /api/files` | `?root=&path=` | `{root, path, entries:[{name,dir,size,mtime,link}], truncated, skipped, writable}` |
 | `POST /api/mkdir` | `{root, path, name}` | `409 exists`, `400 bad_name` |
 | `POST /api/rename` | `{root, path, name}` | Within the same folder. `409 exists` |
-| `POST /api/move`, `POST /api/copy` | `{root, paths, dest_root, dest_dir}` | Nothing is overwritten (`409 exists`). Another card or a copy runs in the background, one at a time: `{job}`, then followed in `news` and `GET /api/uploads` |
-| `POST /api/delete` | `{root, path}` | Folders are removed recursively (the UI asks first). The root cannot be deleted |
+| `POST /api/move`, `POST /api/copy` | `{root, paths, dest_root, dest_dir}` | Nothing is overwritten (`409 exists`). Another card or a copy runs in the background, one at a time; a move deletes the original only after the copy is on the card (`syncfs`): `{job}`, then followed in `news` and `GET /api/uploads` |
+| `POST /api/delete` | `{root, paths}` | `{deleted, error}`: one that fails does not stop the others, one that is gone already counts. Folders are removed recursively (the UI asks first). The root cannot be deleted |
 | `GET /api/download` | `?root=&path=[&inline=1]` | Streams the file (64 KiB chunks) as an attachment |
-| `PUT /api/upload` | `?root=&path=&name=[&overwrite=1]`, raw body | `201`. Errors: `409 exists`, `411`, `413 too_large`, `429 too_many_uploads`, `507 no_space`, `409 cancelled` |
+| `PUT /api/upload` | `?root=&path=&name=[&overwrite=1]`, raw body | `201`. Errors: `409 exists`, `411`, `413 too_large`, `429 too_many_uploads`, `507 no_space`, `409 cancelled`. `GET /api/upload/check` (same query and `size`) says the same before a body is sent. Both have their own budget of 200 requests a second |
 | `GET /api/uploads` / `DELETE /api/uploads/:id` | | Active + last 30 finished / cancel |
 | `GET /api/music/status`, `GET /api/music/tracks` | | Parsed musicd `STATUS` / `LIST`: `{qrev, tracks}`; each row has its own number `uid` while it is in the list, `auto` (a random song) and `gone` (not on the card) |
 | `POST /api/music/cmd` | `{cmd, value?}` | Whitelist: `toggle play pause stop next prev`, `seek ±3600`, `vol 0–150`, `select n`, `shuffle 0/1`, `repeat 0–2`. The latest command wins (§15.6) |
@@ -325,7 +325,7 @@ Licences: `cargo deny check licenses` uses `deny.toml`. The allow-list is MIT, A
 Tests against the real daemons, with self-made files, private sockets and ports (on a Mac the build container must be running):
 
 ```sh
-scripts/test-companion.sh [output lost sync list games film page page2 page3 page4]   # REUSE=1 skips the build; page* need Chrome
+scripts/test-companion.sh [output lost sync list games film page page2 page3 page4 upload several]   # REUSE=1 skips the build; page* need Chrome
 scripts/test-webui.sh       # every page at 390, 820, 1180 and 1440 px, against made-up answers
 scripts/test-playtime.sh    # play time, days, marks; the same card as the unit tests of games.rs
 scripts/test-hush.sh        # the UI and pocket-audio-route with this and an older pocket-musicd

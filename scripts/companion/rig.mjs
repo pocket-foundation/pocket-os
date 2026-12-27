@@ -73,12 +73,15 @@ for name, sec in files.items():
 os.makedirs(os.path.join(root, "card", ".pocketos"), exist_ok=True)
 `;
 
-export async function startRig(name, port, files, silence = '12,90') {
+// sd2: a second card on another filesystem (memory), so moving there really copies.
+export async function startRig(name, port, files, silence = '12,90', sd2 = false) {
   const ag = new Agent(), dir = WORK + '/run-' + process.pid + '-' + name, card = dir + '/card', msock = dir + '/m.sock', wsock = dir + '/w.sock';
   const mk = ag.program(['python3', '-c', MAKE, dir, JSON.stringify(files)], {}, '/dev/null');
   if (await mk.ended !== 0) throw new Error('no test files');
   const base = { POCKET_FILES_ROOT: card, POCKET_MUSIC_SOCK: msock, POCKET_MUSIC_DIR: card + '/musics', POCKETOS_PREFS: card + '/.pocketos/settings.conf', HOME: dir, POCKET_UI_STATE: dir + '/ui.state', POCKET_FFMPEG: FFMPEG_IN.trim() };
-  const R = { ag, dir, card, procs: {}, cookies: '', csrf: '', url: 'http://127.0.0.1:' + port, port };
+  const two = '/dev/shm/pocket-' + process.pid + '-' + name;
+  if (sd2) { await ag.program(['mkdir', '-p', two], {}, '/dev/null').ended; Object.assign(base, { POCKET_SD2_ROOT: two, POCKET_WEBD_FREE_RESERVE_MB: '1' }); }
+  const R = { ag, dir, card, two, procs: {}, cookies: '', csrf: '', url: 'http://127.0.0.1:' + port, port };
   R.m = (line) => ag.line(msock, line);
   R.w = (line) => ag.line(wsock, line, true);
   R.st = async () => {
@@ -122,7 +125,7 @@ export async function startRig(name, port, files, silence = '12,90') {
     R.proxy.close();
     for (const k of Object.keys(R.procs)) R.procs[k].kill('SIGTERM');
     await Promise.race([Promise.all(Object.values(R.procs).map((p) => p.ended)), sleep(4000)]);
-    await R.run(['rm', '-rf', dir]); await ag.close();
+    await R.run(['rm', '-rf', dir, ...(sd2 ? [two] : [])]); await ag.close();
   };
   await R.startMusic(); await R.startWeb();
   return R;

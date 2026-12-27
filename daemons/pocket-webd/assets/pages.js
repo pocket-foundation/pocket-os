@@ -150,7 +150,7 @@ PAGES.search = async (v) => {
 // ------------------------------------------------------------------ settings, more
 PAGES.settings = async (v) => {
   const row = (t, s, right, cls) => h('div', { class: 'setrow ' + (cls || '') }, h('span', null, h('b', null, t), s ? h('span', { class: 's' }, s) : null), right), val = (t) => h('span', { class: 'num' }, t);
-  const out = async () => { try { await api('POST', '/api/logout'); } catch (_) { /* signed out here all the same */ } S.csrf = ''; lockedOut('Type the PIN shown on the handheld.'); };
+  const out = async () => { try { await api('POST', '/api/logout'); } catch (_) { /* signed out here all the same */ } S.csrf = ''; UP.drop(UP.list); lockedOut('Type the PIN shown on the handheld.'); };
   const br = h('div', { class: 'gap' }), dev = h('div', { class: 'gap' });
   const paint = async () => {
     const [ss, roots] = await Promise.all([soft(api('GET', '/api/sessions')), soft(api('GET', '/api/roots'))]); if (!v.isConnected) return;

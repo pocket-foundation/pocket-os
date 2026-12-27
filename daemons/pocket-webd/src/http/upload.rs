@@ -110,6 +110,9 @@ pub async fn check(
     if free < q.size.saturating_add(app.cfg.free_reserve) {
         return Err(ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "no_space"));
     }
+    if app.uploads.full() {
+        return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too_many_uploads").retry(2));
+    }
     Ok(Json(json!({ "ok": true })))
 }
 

@@ -196,8 +196,7 @@ input[type=range][disabled]{opacity:.45}
 .queue .row,.tracks .row{grid-template-columns:minmax(0,1fr) 72px var(--hit)}
 .tracks .no{width:44px;text-align:center;color:var(--muted);flex:none}
 .files .row{grid-template-columns:var(--hit) minmax(0,1fr) auto var(--hit)}
-.files.nosel .row{grid-template-columns:minmax(0,1fr) auto var(--hit)}
-.files.nosel .cb{display:none}
+.files.nosel .cb i{background:var(--fill-2)}.files .row:hover .cb i,.files .cb:focus-visible i{background:var(--control)}.files .cb[aria-checked=true] i{background:var(--accent)!important}
 .rows2 .row,.up .row{grid-template-columns:minmax(0,1fr) auto}
 .eq{display:inline-flex;gap:2px;align-items:flex-end;height:14px;flex:none;vertical-align:-1px}
 .eq i{width:3px;border-radius:1px;background:var(--play-ink);animation:eq 1s ease-in-out infinite alternate}
@@ -427,7 +426,7 @@ body{--dockh:76px} body.sheet{--dockh:0px}
   .songs .row,.queue .row{grid-template-columns:minmax(0,1fr) var(--hit)}
   .tracks .row{grid-template-columns:minmax(0,1fr) auto var(--hit)}.tracks .no{width:28px}
   .files .row{grid-template-columns:var(--hit) minmax(0,1fr) var(--hit)}
-  .files.nosel .row{grid-template-columns:minmax(0,1fr) var(--hit)}
+  .files.nosel .row{grid-template-columns:minmax(0,1fr) var(--hit)}.files.nosel .cb{display:none}
   .hm{display:none!important}.queue .r{display:none}
   .row{min-height:60px}
   .toasts{bottom:140px}
@@ -603,4 +602,39 @@ body.wide .view{max-width:none}
   .veil.plsheet{place-items:end stretch}
   .plsheet .dialog{width:100%;height:calc(100dvh - 56px);border-radius:var(--r-l) var(--r-l) 0 0;border-right:2px solid var(--control);padding-bottom:0}
   .grab{touch-action:none}
+}
+
+/* ------------------------------------------------------------------ uploads: the key at the bottom right of every page, and its list */
+.upkey{position:fixed;z-index:20;right:var(--s5);bottom:calc(var(--dockh) + var(--s4));display:flex;align-items:center;gap:var(--s2);min-height:52px;padding:0 var(--s5) 0 var(--s4);border-radius:26px;overflow:hidden;background:var(--accent);color:var(--accent-fg);font-weight:600;white-space:nowrap}
+.upkey[hidden]{display:none}
+.upkey.done{background:var(--fill-2);color:var(--text)}.upkey.done .ic{color:var(--ok-ink)}
+.upkey.need{background:var(--danger);color:var(--danger-fg)}
+.upkey.pause{background:var(--fill-2);color:var(--text)}
+.upkey .fillup{position:absolute;left:0;bottom:0;height:4px;background:currentColor;opacity:.8}
+.upkey:focus-visible{background:var(--plate);color:var(--plate-fg)}
+body.picking .upkey{bottom:calc(var(--dockh) + 88px)}
+body.hasup .view{padding-bottom:96px}
+/* while selecting, the bar stays at the bottom (also of a short list), the key above it */
+body.picking .main{display:flex;flex-direction:column}
+body.picking .main>*{flex:none;width:100%}
+body.picking .view{flex:1 0 auto;display:flex;flex-direction:column;padding-bottom:var(--s3)}
+body.picking .view>*{flex:1 0 auto;display:flex;flex-direction:column}
+body.picking .view>*>*{flex:none}
+body.picking .selbar{flex:none;margin-top:auto}
+body.picking .files{margin-bottom:var(--s3)}body.hasup.picking .files{margin-bottom:72px}
+body.hasup .np .pl,body.hasup #view .pl{max-height:calc(100dvh - 72px - var(--dockh) - 84px)}
+.upd .dialog{width:min(560px,100%)}
+.upd .list{margin:0}
+.uphead{position:sticky;top:calc(-1*var(--s2));background:var(--bg);padding:var(--s2) 0;z-index:1}
+.upd footer .btn:first-child{margin-right:auto}
+.upsum{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}.upd .btn[hidden]{display:none}
+@media (min-width:700px){.tryk .ic{display:none}}
+@media (max-width:699px){
+  .fhead{flex-wrap:wrap}.fhead>.crumbs{flex:1 0 100%}.fhead>.row-actions{width:100%}.fhead>.row-actions>:first-child{margin-right:auto}
+  .upkey{right:var(--s4);bottom:calc(64px + 60px + env(safe-area-inset-bottom) + var(--s3));min-height:48px}
+  .tryk{width:var(--hit);padding:0}.tryk>span{display:none}.upsum{flex-wrap:wrap}
+  body.sheet .upkey{bottom:calc(var(--s4) + env(safe-area-inset-bottom))}
+  body.player .upkey{bottom:auto;top:58px;min-height:44px} /* beside the closing arrow: the playlist is at the bottom */
+  body.picking .upkey{bottom:calc(64px + 60px + env(safe-area-inset-bottom) + 84px)}
+  body.hasup .toasts{bottom:196px}
 }

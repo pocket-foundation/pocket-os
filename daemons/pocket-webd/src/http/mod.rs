@@ -97,9 +97,10 @@ pub fn router(app: App, gen: u64, ip: Ipv4Addr, port: u16) -> Router {
         .route("/api/files", get(files::list))
         .route("/api/mkdir", post(files::mkdir))
         .route("/api/rename", post(files::rename))
-        .route("/api/delete", post(files::delete))
-        .route("/api/move", post(files::move_files))
-        .route("/api/copy", post(files::copy_files))
+        // Everything in a big folder can be selected: room for all the names.
+        .route("/api/delete", post(files::delete).layer(DefaultBodyLimit::max(4 << 20)))
+        .route("/api/move", post(files::move_files).layer(DefaultBodyLimit::max(4 << 20)))
+        .route("/api/copy", post(files::copy_files).layer(DefaultBodyLimit::max(4 << 20)))
         .route("/api/download", get(files::download))
         .route("/api/upload", put(upload::upload))
         .route("/api/upload/check", get(upload::check))
@@ -124,6 +125,9 @@ pub struct ApiError {
 impl ApiError {
     pub fn new(status: StatusCode, code: &'static str) -> ApiError {
         ApiError { status, code, retry_after: None }
+    }
+    pub fn code(&self) -> &'static str {
+        self.code
     }
     pub fn retry(mut self, secs: u64) -> ApiError {
         self.retry_after = Some(secs.max(1));
@@ -195,6 +199,8 @@ fn budget(path: &str) -> (u32, u32) {
         "/" | "/favicon.svg" => (1, 200),
         p if p.starts_with("/a/") => (1, 200),
         "/api/music/cmd" | "/api/music/report" | "/api/music/output" | "/api/music/play" | "/api/music/queue" | "/api/film/data" | "/api/events" => (2, REQ_PER_SEC),
+        // A folder of small files; how many run at once is limited in uploads.rs.
+        "/api/upload" | "/api/upload/check" => (3, 200),
         _ => (0, REQ_PER_SEC),
     }
 }

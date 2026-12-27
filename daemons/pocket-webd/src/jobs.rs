@@ -78,6 +78,16 @@ fn remove(p: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Everything written to this filesystem, folder entries included, is on the card.
+fn on_card(dir: &Path) -> std::io::Result<()> {
+    let d = std::fs::File::open(dir)?;
+    // SAFETY: an open folder.
+    if unsafe { libc::syncfs(d.as_raw_fd()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn one(it: &Item, moving: bool, u: &Upload) -> std::io::Result<()> {
     let dir = it.dst.parent().unwrap_or(Path::new("/"));
     let part = dir.join(format!(".copy.{}{PART_SUFFIX}", crate::rng::hex(8)));
@@ -91,7 +101,11 @@ fn one(it: &Item, moving: bool, u: &Upload) -> std::io::Result<()> {
         let _ = remove(&part);
         return Err(e);
     }
-    if moving { remove(&it.src) } else { Ok(()) }
+    if moving {
+        on_card(dir)?; // a power cut now must not cost both
+        remove(&it.src)?;
+    }
+    Ok(())
 }
 
 /// Runs in the background until all are done, one fails or it is stopped.

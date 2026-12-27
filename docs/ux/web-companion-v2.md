@@ -27,11 +27,11 @@ The handheld is the server and the player; a browser is a window onto it. Three 
 | `#/games`, `#/games/:id` | Play time, one game | last 7 days; the game's time | open a game; Mark as finished |
 | `#/files/:card/*path` | Files | the folder; a song or video opens as a queue of the folder | Upload |
 | `#/files/:card/*path?view` | Text file | the text, read only | Download |
-| `#/uploads` | Uploads | the transfers | act on the ones that need you |
+| `#/uploads` | | an old address: opens the uploads list over the page before | |
 | `#/search?q=` | Search | results by kind | open |
 | `#/settings` | Settings | rows | |
 
-Navigation: **Home, Music, Videos, Books, Games, Files**; `Uploads` appears only while its list is not empty; `Settings` and the device line (`PocketOS 76 %`, a green / grey / red dot) are pinned at the bottom of the rail and never scroll away. Playlists are not in the rail. Search is one field in the top bar. The top bar holds nothing else.
+Navigation: **Home, Music, Videos, Books, Games, Files**; `Settings` and the device line (`PocketOS 76 %`, a green / grey / red dot) are pinned at the bottom of the rail and never scroll away. Playlists are not in the rail. Search is one field in the top bar. The top bar holds nothing else.
 
 Search typing uses `history.replaceState` (one history step per search, not per letter). Opening the output picker, a menu or a dialog never changes the route.
 
@@ -39,7 +39,7 @@ Search typing uses `history.replaceState` (one history step per search, not per 
 
 | | Phone, under 700 px | Tablet, 700 to 1099 px | Computer, 1100 px and up |
 | :--- | :--- | :--- | :--- |
-| Navigation | bottom tab bar, 5 tabs: Home, Music, Videos, Games, More (Books, Files, Uploads, Settings) | icon rail 84 px, icon over a 14 px label | rail 216 px, icon beside the label |
+| Navigation | bottom tab bar, 5 tabs: Home, Music, Videos, Games, More (Books, Files, Settings) | icon rail 84 px, icon over a 14 px label | rail 216 px, icon beside the label |
 | Top bar | 56 px: logo, search button | 72 px: search field | 72 px: search field (max 440 px) |
 | Content | padding 16 px | padding 24 px | padding 32 px, column max 1160 px, centred |
 | Player | mini player 64 px above the tabs: cover, title, status line, one key, output button; progress as a 3 px line (not a control) | dock 76 px: cover + title, previous / play / next, output pill; seek on the dock's top edge | the same, plus the time, like, volume, shuffle and repeat (the one full set of controls, §6.1) |
@@ -129,8 +129,7 @@ All interactive things are real `<a>` or `<button>` (or `<input>`), at least 44 
 - Video: Download · Show in files. Book: Download · Show in files.
 - Game: Show in files. A game that is gone from the card: Forget this game (red; asks first: `Forget this game?` / `Its play time and finished mark are removed.` / `Cancel` · `Forget`).
 - File or folder: Download · Rename · Move · Copy · Delete.
-- Folder page: Upload a folder (hidden where the browser cannot, e.g. iPhone) · New folder · Select · Sort by name / size / newest first.
-- Uploads page: Clear finished · Cancel all.
+- Folder page: Upload a folder (hidden where the browser cannot, e.g. iPhone) · New folder · Sort by name / size / newest first.
 
 ## 6. The player
 
@@ -299,7 +298,7 @@ Rows: cover (whole, on its mat; no art: the system's short tag), title, one mute
 States: nothing played `No play time yet` / `Play any game. Its time is counted here by itself.`; nothing finished `Nothing finished yet` / `Open a game, then Mark as finished.`; incognito: banner `Incognito is on.` `Nothing is counted.`; a game running: banner `Playing now` + game + minutes. Hundreds of games: the list is virtual.
 **One game:** cover (tick when finished), title, `system · genre · year` (only what is known), the key `Mark as finished` (becomes `Not finished after all`), a heart key, `⋯`. Then `Play time` large and the rows, each only when known: `Finished`, `Played` (`once`, `14 times`), `Last 7 days`, `Last played`, `First played`. Not played: `Not played yet`. Marking shows the toast `Finished! 14 h 10 min`; undoing, `Not finished after all`. No ratings, percentages, streaks, goals or reminders, and no word that compares one week with another.
 
-**Files.** The folder's breadcrumbs are the title; blue `Upload`; `⋯`. Below: `SD card 1 | SD card 2` (only when there are two) and the free space. Rows: icon, name, size and date as one muted text, `⋯`. Photos open in the viewer. Dropping files anywhere on the page shows `Drop to upload to <folder>` over a veil (no dashed box; nothing on touch devices). `Select` (or shift-click, or a long press) shows checkboxes and a plate bar at the bottom: `2 selected` · Download · Move · Copy · Delete; `Done` leaves. **Move / Copy:** a dialog titled `Move 2 items`, the card switch (only the two real cards), breadcrumbs, the folders of that place (one-column rows of their own; a tap opens), `+` new folder here, `Cancel`, blue `Move here` (disabled where the items already are). Toast `Moved 2 items to roms` · `Undo` (moves back). Delete: `Delete 2 items?` / `This cannot be undone.` · `Cancel` (focused) · red `Delete`. Rename and New folder: a field; errors under it: `A name can't contain /`, `That name is taken.` Empty: `This folder is empty` / `Drop files anywhere on this page.` Could not load: `Couldn't open this folder` · `Try again`.
+**Files.** The folder's breadcrumbs are the title; blue `Upload`; `⋯`. Below: `SD card 1 | SD card 2` (only when there are two) and the free space. Rows: checkbox (always there from 700 px, on a phone after `Select` or a long press), icon, name, size and date as one muted text, `⋯`. Photos open in the viewer. Dropping files anywhere on the page shows `Drop to upload to <folder>` over a veil (no dashed box; nothing on touch devices). Ticking one (or shift-click for a range, `Ctrl A` for all) shows `Select all`, `Done` and a plate bar at the bottom: `2 selected` · Download · Move · Copy · Delete; `Done` leaves. **Move / Copy:** a dialog titled `Move 2 items`, the card switch (only the two real cards), breadcrumbs, the folders of that place (one-column rows of their own; a tap opens), `+` new folder here, `Cancel`, blue `Move here` (disabled where the items already are). A taken name: nothing is moved, `m2 is already in roms. Nothing was moved.` Toast `Moved 2 items to roms` · `Undo` (moves back). Delete: `Delete 2 items?` / `This cannot be undone.` · `Cancel` (focused) · red `Delete`. Rename and New folder: a field; errors under it: `A name can't contain /`, `That name is taken.` Empty: `This folder is empty` / `Drop files anywhere on this page.` Could not load: `Couldn't open this folder` · `Try again`.
 
 **Files opens things as the handheld does.** A tap on a row opens it by kind:
 
@@ -323,7 +322,7 @@ How the queue shows: the row that plays has the playing fill, the yellow title a
 
 Opening a single video from Files while the output is PocketOS plays it in this browser (the person asked for it here) and the output moves to this browser.
 
-**Uploads.** A page, not a floating panel (so toasts and it never cover each other). One honest summary line, e.g. `1 of 5 done · 2 need you · about 1 min left`, and one bar that counts only bytes really sent. Rows: name, status, a key only where one is needed.
+**Uploads** (user decision 2026-12-27: a floating key, not a page). `#upkey` at the bottom right of every page (full-screen player on a phone: top right, the playlist is at the bottom), only while there is something to show: `2 of 5` blue, `Paused` grey, `4 need you` red, `Moving` / `Copying`, `5 uploaded` until `Clear finished`. It opens the list as a dialog over the page; `U` too. In the list: `Try all again` (failed ones only), `Replace all` (taken names only, asks once), `Clear finished`, `Cancel all` (asks). More than 200 files: the first 200, what needs you and what runs first, then `And 1,300 more`. Signed out or asleep: paused, goes on afterwards; signing out by hand empties the list. One honest summary line, e.g. `1 of 5 done · 2 need you · about 1 min left`, and one bar that counts only bytes really sent. Rows: name, status, a key only where one is needed.
 
 | Status | Line | Keys |
 | :--- | :--- | :--- |
@@ -358,6 +357,8 @@ Shortcuts are off while a field, the reader, the photo viewer or a dialog has fo
 | `P` | open the player |
 | `/` | focus search |
 | `G` then `H M V B G F` | home, music, videos, books, games, files |
+| `U` | the uploads list |
+| `Ctrl A`, `Delete` in Files | select all, delete the selection |
 | `?` | the shortcut list |
 | `Esc` | close the overlay; leave selection |
 | `Tab`, `Shift Tab` | every control in reading order: skip link, rail, search, page, dock |
@@ -426,8 +427,8 @@ Every row is built (2026-12-26). The last column names the test that does it by 
 | Music tabs, album / artist pages, playlists (new, rename, delete, add, remove), likes, folders, sort, list / grid switch | the same tabs and pages; actions in `⋯`; the list / grid switch is gone (albums are a grid, the rest lists) | yes: page4 |
 | Videos: all, folders, not finished; resume; download hint | the same three tabs; Continue / Start over; the can't-play message with Download; **added:** subtitles and sound track in the video's bar | yes: page3, page4, webui |
 | Books: keep reading, filters, reader (contents, text size, swipe, arrows), PDF in the browser, CBR download | Home › Continue and the bars on the shelf; chips; the reader bar; unchanged for PDF and CBR | yes: page4 |
-| Files: card switch, breadcrumbs, `..` row, upload files / folder, drag and drop, new folder, rename, delete, select several, download, photo viewer | the same; `..` is replaced by breadcrumbs and the browser's Back; the rest in `⋯` and the selection bar; **added:** move, copy; a song or video opens as a queue of its folder; text files open read only; other files offer Download | yes: page4 |
-| Uploads panel: totals, per-file state, cancel all, retry, replace, clear finished, pause around sleep | Uploads page; `⋯` › Clear finished, Cancel all | yes: page4, page2 (sleep) |
+| Files: card switch, breadcrumbs, `..` row, upload files / folder, drag and drop, new folder, rename, delete, select several, download, photo viewer | the same; `..` is replaced by breadcrumbs and the browser's Back; the rest in `⋯`, the checkboxes and the selection bar; **added:** move, copy; a song or video opens as a queue of its folder; text files open read only; other files offer Download | yes: page4, several |
+| Uploads panel: totals, per-file state, cancel all, retry, replace, clear finished, pause around sleep | the uploads key and its list | yes: page4, upload |
 | Settings: sign out, connected browsers, game art source | Settings (the theme choice is removed with the light theme) | yes: page4, page2 |
 | Keyboard help `?` | `?` and Settings › Keyboard shortcuts (not on touch-only phones) | yes: page4 |
 | Sleep / screen-off / disconnected notices | one banner + the dock state; the `screen off · power saving` note is gone (it asked nothing of the user) | yes: webui, page2 |
@@ -454,7 +455,7 @@ Every row is built (2026-12-26). The last column names the test that does it by 
 | B8, B9 PIN copy | wording table §7 |
 | B10 comic does not fit | comic pages are sized to the window height |
 | B11 second tab | the newest tab plays |
-| B12 toast over upload keys | Uploads is a page; one toast at a time above the dock |
+| B12 toast over upload keys | toasts sit above the uploads key on a phone; one toast at a time above the dock |
 | C1 to C3, C5 keyboard, dialogs, small targets | §5 (real links and buttons, 44 px, focus trap, Cancel focused), §8 |
 | D1, D2, D3, D5 rings, glow, borders, tall Files header, PIN | the plate; border budget; Files header is one line; PIN submits itself |
 | E unused CSS, missing font | one stylesheet written from this spec's component list; open choice 3 |

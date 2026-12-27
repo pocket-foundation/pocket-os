@@ -7,7 +7,7 @@
 const FICON = { photo: 'image', music: 'music', video: 'video', book: 'book', zip: 'zip' };
 const TEXT_MAX = 512 * 1024, FSORT = [['name', 'Sort by name'], ['size', 'Sort by size'], ['newest', 'Newest first']];
 const FX = {
-  root: 'card', path: '', list: [], sel: null, last: -1, view_: '',
+  root: 'card', path: '', list: [], sel: null, last: '', view_: '',
   href: (root, path) => '#/files/' + root + (path ? '/' + enc(path) : ''),
   at: (n) => join(FX.path, n),
   where: (root, path) => base(path) || CARD[root] || root,
@@ -35,8 +35,11 @@ const FX = {
   del(l) {
     confirm2(l.length === 1 ? 'Delete ' + l[0].name + '?' : 'Delete ' + l.length + ' items?', 'This cannot be undone.', 'Delete', async () => {
       const [root, path] = [this.root, this.path]; let n = 0, err = null;
-      for (const f of l) try { await api('POST', '/api/delete', { root, path: join(path, f.name) }); n++; } catch (e) { err = e; if (e.message === 'unauthorized') throw e; }
-      this.pick(null); await this.load(); if (err) oops(err); else toast('Deleted ' + (n === 1 ? l[0].name : n + ' items'));
+      if (l.length > 5) toast('Deleting ' + l.length + ' items');
+      for (let i = 0; i < l.length; i += 100) try { const r = await api('POST', '/api/delete', { root, paths: l.slice(i, i + 100).map((f) => join(path, f.name)) }); n += r.deleted; if (r.error) err = new Error(r.error); } catch (e) { err = e; break; }
+      if (err && err.message === 'unauthorized') return;
+      if (onPage('files') && this.root === root && this.path === path) { this.pick(null); await this.load(); }
+      if (!err) toast('Deleted ' + (l.length === 1 ? l[0].name : n + ' items')); else if (l.length === 1) oops(err); else toast('Deleted ' + n + ' of ' + l.length + '. ' + errText(err.message), { bad: true });
     });
   },
   // ---- move and copy: the two cards, the folders of a place, a new folder there
@@ -58,19 +61,27 @@ const FX = {
       };
       paint(); return { title: word + ' ' + things, sheet: true, body, foot: [cancel(close), key] };
     });
+    // PocketOS looks at all of them first: when one name is taken, none was touched.
+    const clash = async (to, names) => {
+      let hit = []; try { const there = new Set((await api('GET', '/api/files?' + q({ root: to.root, path: to.path }))).entries.map((x) => x.name.toLowerCase())); hit = names.filter((n) => there.has(n.toLowerCase())); } catch (_) { /* then without the name */ }
+      toast((hit.length > 1 ? hit.length + ' of them are' : hit.length ? hit[0] + ' is' : 'That name is') + ' already in ' + this.where(to.root, to.path) + '. Nothing was ' + (op === 'move' ? 'moved' : 'copied') + '.', { bad: true });
+    };
     const run = async () => {
       const to = { root, path }, names = l.map((f) => f.name), did = (r) => {
         const done = r && (r.moved || r.copied) ? (r.moved || r.copied) : names;
         toast((op === 'move' ? 'Moved ' : 'Copied ') + things + ' to ' + this.where(to.root, to.path), op === 'move' ? { undo: async () => { try { const x = await api('POST', '/api/move', { root: to.root, paths: names.map((n) => join(to.path, n)), dest_root: from.root, dest_dir: from.path }); if (x.job) UP.tell(x.job, () => toast('Moved back')); else toast('Moved back'); this.load(); } catch (e) { oops(e); } } } : {}); this.load(); return done; };
-      try { const r = await api('POST', '/api/' + op, { root: from.root, paths: names.map((n) => join(from.path, n)), dest_root: to.root, dest_dir: to.path }); this.pick(null); if (r.job) { UP.tell(r.job, did); toast((op === 'move' ? 'Moving ' : 'Copying ') + things, { key: ['Show', () => go('#/uploads')] }); this.load(); } else did(r); } catch (e) { oops(e); this.load(); }
+      try { const r = await api('POST', '/api/' + op, { root: from.root, paths: names.map((n) => join(from.path, n)), dest_root: to.root, dest_dir: to.path }); this.pick(null); if (r.job) { UP.tell(r.job, did); toast((op === 'move' ? 'Moving ' : 'Copying ') + things, { key: ['Show', () => UP.show()] }); this.load(); } else did(r); } catch (e) { if (e.message === 'exists') await clash(to, names); else oops(e); this.load(); }
     };
   },
   // ---- select several
-  pick(set) { this.sel = set; this.last = -1; if (this.paint) this.paint(); },
+  got() { return this.sel ? this.list.filter((f) => this.sel.has(f.name)) : []; },
+  all() { return !!this.sel && this.sel.size === this.list.length; },
+  pick(set) { this.sel = set; this.asked = !!set && !set.size; this.last = ''; if (this.paint) this.paint(); },
   tick(i, range) {
     const s = this.sel || new Set(), n = this.list[i].name;
-    if (range && this.last >= 0) for (let k = Math.min(i, this.last); k <= Math.max(i, this.last); k++) s.add(this.list[k].name); else if (s.has(n)) s.delete(n); else s.add(n);
-    this.last = i; this.sel = s; this.paint();
+    const was = this.last ? this.list.findIndex((f) => f.name === this.last) : -1; // by name: the list may have changed
+    if (range && was >= 0) for (let k = Math.min(i, was); k <= Math.max(i, was); k++) s.add(this.list[k].name); else if (s.has(n)) s.delete(n); else s.add(n);
+    this.last = n; this.sel = s.size || this.asked ? s : null; this.paint();
   },
   // ---- the photo viewer: arrows / swipe for the next, wheel / pinch / keys to zoom
   view(name) {
@@ -101,26 +112,27 @@ PAGES.files = async (v, parts) => {
   const root = parts[0] && parts[0] !== 'card' ? parts[0] : 'card', path = parts.slice(1).filter(Boolean).join('/');
   if (S.query.has('view')) return textPage(v, root, path);
   if (!FX.roots) FX.roots = (await api('GET', '/api/roots')).roots;
-  FX.cards = FX.roots.filter((r) => CARD[r.id] && r.available); Object.assign(FX, { root, path, sel: null, last: -1, list: [] });
+  FX.cards = FX.roots.filter((r) => CARD[r.id] && r.available); Object.assign(FX, { root, path, sel: null, last: '', list: [] });
   const crumbs = [CARD[root] || root, ...(path ? path.split('/') : [])], L = vlist('files'), bot = h('div', { class: 'lay' }), none = h('div'), keys_ = h('div', { class: 'row-actions' });
   const files = h('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true', onchange: () => { UP.add([...files.files].map((file) => ({ file, dir: '' })), root, path); files.value = ''; } });
   const dirs = h('input', { type: 'file', multiple: true, webkitdirectory: true, hidden: true, 'aria-hidden': 'true', onchange: () => { UP.add([...dirs.files].map((file) => ({ file, dir: dirOf(file.webkitRelativePath || file.name) })), root, path); dirs.value = ''; } });
   const free = h('span', { class: 'muted num' });
   const row = (i) => {
     const f = FX.list[i], on = !!FX.sel && FX.sel.has(f.name), now = !f.dir && PL.isFile(root, join(path, f.name)), info = [f.dir ? '' : fmtB(f.size), fmtDay(f.mtime)].filter(Boolean).join(' · '), k = f.dir ? 'folder' : FICON[kindOf(f.name)] || 'file';
-    const r = h('li', { class: 'row' + (on ? ' sel' : '') + (now ? ' now' : ''), 'aria-current': now ? 'true' : null }, FX.sel ? h('button', { class: 'cb', type: 'button', role: 'checkbox', 'aria-checked': String(on), 'aria-label': 'Select ' + f.name, onclick: (e) => FX.tick(i, e.shiftKey) }, h('i', null, ic('check'))) : null,
+    const r = h('li', { class: 'row' + (on ? ' sel' : '') + (now ? ' now' : ''), 'aria-current': now ? 'true' : null }, h('button', { class: 'cb', type: 'button', role: 'checkbox', 'aria-checked': String(on), 'aria-label': 'Select ' + f.name, onclick: (e) => FX.tick(i, e.shiftKey) }, h('i', null, ic('check'))),
       h(f.dir && !FX.sel ? 'a' : 'button', { class: 'name', type: f.dir && !FX.sel ? null : 'button', href: f.dir && !FX.sel ? FX.href(root, join(path, f.name)) : null, onclick: (e) => { if (r.held) { r.held = false; e.preventDefault(); return; } if (FX.sel || e.shiftKey) { e.preventDefault(); FX.tick(i, e.shiftKey); } else if (!f.dir) FX.open(f); } }, ic(k), h('span', null, h('span', { class: 't el' }, now ? [eq(), ' '] : null, f.name), h('span', { class: 's only-p' }, info))),
       h('span', { class: 'r num hm' }, info), more(f.name, () => FX.menu(f)));
-    let t = 0; r.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' || e.target.closest('.btn,.cb')) return; const y = e.clientY; t = setTimeout(() => { r.held = true; FX.tick(i); }, 500); const off = (x) => { if (x.type === 'pointermove' && Math.abs(x.clientY - y) < 10) return; clearTimeout(t); r.removeEventListener('pointermove', off); }; r.addEventListener('pointermove', off); r.addEventListener('pointerup', off, { once: true }); r.addEventListener('pointercancel', off, { once: true }); });
+    r.f = f.name; let t = 0; r.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' || e.target.closest('.btn,.cb')) return; const y = e.clientY; t = setTimeout(() => { r.held = true; FX.tick(i); }, 500); const off = (x) => { if (x.type === 'pointermove' && Math.abs(x.clientY - y) < 10) return; clearTimeout(t); r.removeEventListener('pointermove', off); }; r.addEventListener('pointermove', off); r.addEventListener('pointerup', off, { once: true }); r.addEventListener('pointercancel', off, { once: true }); });
     r.addEventListener('contextmenu', (e) => { if (r.held) e.preventDefault(); });
-    r.addEventListener('keydown', (e) => { if (e.key === 'F2') { e.preventDefault(); FX.rename(f); } else if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) { e.preventDefault(); FX.del([f]); } else if (e.key === 'Escape' && FX.sel) FX.pick(null); });
+    r.addEventListener('keydown', (e) => { if (e.key === 'F2') { e.preventDefault(); FX.rename(f); } else if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) { e.preventDefault(); FX.del(FX.sel && FX.sel.size ? FX.got() : [f]); } else if (e.key === 'Escape' && FX.sel) FX.pick(null); });
     return r;
   };
-  const folderMenu = () => [canDir ? ['Upload a folder', 'upload', () => dirs.click()] : null, ['New folder', 'plus', () => FX.mkdir(root, path, () => { toast('Folder created'); FX.load(); })], FX.list.length ? ['Select', 'check', () => FX.pick(new Set())] : null, '-', ...FSORT.map(([k, t]) => [t, FX.sort() === k ? 'check' : '', () => { store.set('fsort', k); FX.list = FX.order(FX.raw); FX.paint(); }])];
+  const folderMenu = () => [canDir ? ['Upload a folder', 'upload', () => dirs.click()] : null, ['New folder', 'plus', () => FX.mkdir(root, path, () => { toast('Folder created'); FX.load(); })], '-', ...FSORT.map(([k, t]) => [t, FX.sort() === k ? 'check' : '', () => { store.set('fsort', k); FX.list = FX.order(FX.raw); FX.paint(); }])];
   FX.paint = () => {
-    const s = FX.sel; put(keys_, s ? btn('Done', '', '', () => FX.pick(null)) : [btn('Upload', 'pri', 'upload', () => files.click()), more('this folder', folderMenu)]);
-    L.el.classList.toggle('nosel', !s); L.set(FX.list.length, row); put(none, FX.list.length ? null : empty('folder', 'This folder is empty', matchMedia('(hover: hover)').matches ? 'Drop files anywhere on this page.' : 'Upload puts files here.')); L.el.hidden = !FX.list.length;
-    const got = () => FX.list.filter((f) => FX.sel.has(f.name)), n = s ? s.size : 0;
+    const s = FX.sel, at = document.activeElement, li = at && L.el.contains(at) ? at.closest('.row') : null, nth = li ? [...li.querySelectorAll('.cb,.name,.btn')].indexOf(at) : -1; put(keys_, s ? [btn(FX.all() ? 'Select none' : 'Select all', '', '', () => { FX.asked = true; FX.sel = new Set(FX.all() ? [] : FX.list.map((f) => f.name)); FX.paint(); }), btn('Done', '', '', () => FX.pick(null))] : [FX.list.length ? btn('Select', 'only-p', '', () => FX.pick(new Set())) : null, btn('Upload', 'pri', 'upload', () => files.click()), more('this folder', folderMenu)]);
+    L.el.classList.toggle('nosel', !s); document.body.classList.toggle('picking', !!s); L.set(FX.list.length, row); if (nth >= 0) for (const [i, x] of L.rows) if (FX.list[i].name === li.f) x.at(-1).querySelectorAll('.cb,.name,.btn')[nth].focus({ preventScroll: true });
+    put(none, FX.list.length ? null : empty('folder', 'This folder is empty', matchMedia('(hover: hover)').matches ? 'Drop files anywhere on this page.' : 'Upload puts files here.')); L.el.hidden = !FX.list.length;
+    const got = () => FX.got(), n = s ? s.size : 0;
     put(bot, s ? h('div', { class: 'selbar', role: 'toolbar', 'aria-label': n + ' selected' }, h('b', { class: 'num' }, n + ' selected'), [['Download', 'download', () => { const l = got().filter((f) => !f.dir); if (!l.length) toast('Folders can only be moved or copied'); l.forEach((f, k) => setTimeout(() => save(root, join(path, f.name)), k * 400)); }], ['Move', 'move', () => FX.move('move', got())], ['Copy', 'copy', () => FX.move('copy', got())], ['Delete', 'trash', () => FX.del(got())]].map(([t, i, fn]) => btn(t, '', i, fn, { disabled: !n, 'aria-label': t }))) : null);
   };
   FX.load = async () => {
@@ -130,9 +142,18 @@ PAGES.files = async (v, parts) => {
     FX.raw = d.entries; FX.list = FX.order(d.entries); if (FX.sel) FX.sel = new Set([...FX.sel].filter((x) => FX.list.some((f) => f.name === x)));
     const c = FX.roots.find((r) => r.id === root); free.textContent = c && c.total ? fmtB(c.free) + ' free' : ''; put(tail, d.truncated ? 'Only the first ' + d.entries.length.toLocaleString('en') + ' are shown.' : ''); FX.paint(); $('main').scrollTop = y;
   };
-  const tail = h('p', { class: 'muted' }), hd = h('div', { class: 'head' }, h('h1', { class: 'sr', tabindex: '-1' }, crumbs[crumbs.length - 1]), h('nav', { class: 'crumbs big', 'aria-label': 'Folder' }, crumbs.map((c, i) => [i ? ic('right') : null, h('a', { href: FX.href(root, crumbs.slice(1, i + 1).join('/')), 'aria-current': i === crumbs.length - 1 ? 'page' : null }, c)])), keys_);
+  const tail = h('p', { class: 'muted' }), hd = h('div', { class: 'head fhead' }, h('h1', { class: 'sr', tabindex: '-1' }, crumbs[crumbs.length - 1]), h('nav', { class: 'crumbs big', 'aria-label': 'Folder' }, crumbs.map((c, i) => [i ? ic('right') : null, h('a', { href: FX.href(root, crumbs.slice(1, i + 1).join('/')), 'aria-current': i === crumbs.length - 1 ? 'page' : null }, c)])), keys_);
   put(v, hd, path ? null : h('div', { class: 'toolbar' }, FX.cards.length > 1 ? seg('Card', FX.cards.map((c) => [c.id, CARD[c.id], FX.href(c.id, '')]), root) : null, free), L.el, none, tail, bot, files, dirs);
-  await FX.load(); followNow(L); S.onNews = (w) => { if (w === 'files') { api('GET', '/api/roots').then((r) => { FX.roots = r.roots; }).catch(() => {}); FX.load(); } };
+  const keys = (e) => {
+    if (LAY.length || e.target.closest('input,textarea')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && FX.list.length) { e.preventDefault(); FX.sel = new Set(FX.list.map((f) => f.name)); FX.paint(); }
+    else if (e.key === 'Escape' && FX.sel) FX.pick(null);
+    else if (e.key === 'Delete' && !e.defaultPrevented && FX.sel && FX.sel.size) { e.preventDefault(); FX.del(FX.got()); }
+  };
+  document.addEventListener('keydown', keys); S.leave.push(() => { document.removeEventListener('keydown', keys); document.body.classList.remove('picking'); });
+  await FX.load(); followNow(L); let due = 0; S.leave.push(() => clearTimeout(due));
+  const fresh = () => { due = 0; api('GET', '/api/roots').then((r) => { FX.roots = r.roots; }).catch(() => {}); FX.load(); };
+  S.onNews = (w) => { if (w === 'files' && !due) due = setTimeout(fresh, UP.active ? 1500 : 150); }; // a big upload brings one after the other
   if (FX.view_) { const n = FX.view_; FX.view_ = ''; FX.view(n); }
 };
 async function textPage(v, root, path) {
@@ -149,5 +170,5 @@ async function textPage(v, root, path) {
   document.addEventListener('dragenter', (e) => { if (ours(e)) { e.preventDefault(); deep++; show(true); } });
   document.addEventListener('dragleave', (e) => { if (ours(e) && --deep <= 0) { deep = 0; show(false); } });
   document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
-  document.addEventListener('drop', async (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); const mine = ours(e); deep = 0; show(false); if (mine) UP.add(await dropped(e.dataTransfer), FX.root, FX.path); });
+  document.addEventListener('drop', async (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); const mine = ours(e), root = FX.root, path = FX.path; deep = 0; show(false); if (mine) UP.add(await dropped(e.dataTransfer), root, path); });
 }
