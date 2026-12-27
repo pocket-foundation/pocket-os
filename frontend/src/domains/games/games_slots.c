@@ -5,6 +5,7 @@
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/cheat_store.h"
 #include "domains/games/retroarch.h"
+#include "core/ui.h"
 #include "core/kb.h"
 
 #include <stdio.h>
@@ -141,7 +142,7 @@ static void draw_cell(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const s
     int ny = ty + L->th + 6, wy = ny + L->name_px + 4;
     if (armed) {
         font_draw(f, r, "Press again", tx, ny, L->sub_px, FONT_SEMIBOLD, th->danger);
-        font_draw(f, r, g_arm == ARM_DELETE ? "X deletes it" : "A overwrites it", tx, wy, L->sub_px, FONT_REGULAR, sub);
+        font_draw(f, r, g_arm == ARM_DELETE ? "X deletes it" : ui_ab("A overwrites it"), tx, wy, L->sub_px, FONT_REGULAR, sub);
         return;
     }
     font_draw_ellipsis(f, r, nm, tx, ny, L->cw - 2 * INS, L->name_px, FONT_SEMIBOLD, ink);
@@ -178,14 +179,14 @@ void games_slots_render(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t hcap
     if (n <= 0) { snprintf(help, hcap, "Nothing saved yet. Menu + Y makes a quick save while you play."); return; }
 
     int used = games_state_used(g_sel);
-    if (g_arm == ARM_DELETE)         snprintf(help, hcap, "X again deletes this save state. B keeps it.");
-    else if (g_arm == ARM_OVERWRITE) snprintf(help, hcap, "A again replaces this save state with your spot now. B keeps it.");
+    if (g_arm == ARM_DELETE)         snprintf(help, hcap, "%s", ui_ab("X again deletes this save state. B keeps it."));
+    else if (g_arm == ARM_OVERWRITE) snprintf(help, hcap, "%s", ui_ab("A again replaces this save state with your spot now. B keeps it."));
     else if (g_sel == GST_CHEATS)    snprintf(help, hcap, "Saved just before the first cheat was turned on. Loading it turns cheats off.");
     else if (g_sel == GST_FRESH)     snprintf(help, hcap, "Your spot from before you started fresh.");
     else if (g_sel == GST_RESET)     snprintf(help, hcap, "Your spot from before the last reset.");
     else if (g_sel == GST_AUTO)      snprintf(help, hcap, "Saved when you last quit. States only load in the same emulator version.");
-    else if (g_save)                 snprintf(help, hcap, used ? "A replaces this slot. X deletes it." : "A saves your spot here. While you play, menu + Y makes a quick save.");
-    else                             snprintf(help, hcap, "A loads it and goes back to the game. X deletes it.");
+    else if (g_save)                 snprintf(help, hcap, "%s", ui_ab(used ? "A replaces this slot. X deletes it." : "A saves your spot here. While you play, menu + Y makes a quick save."));
+    else                             snprintf(help, hcap, "%s", ui_ab("A loads it and goes back to the game. X deletes it."));
 }
 
 const char *games_slots_hint(void) {

@@ -63,7 +63,7 @@ void games_dash_sheet_render(app_ctx_t *ctx, SDL_Renderer *r) {
     for (int i = 0; i < g_n; ++i) draw_rrect(r, x + pad, ry + i * (ch + gy), tw, ch, con ? 20 : KB_R_ROW, th->surface);
     if (g_armed) {
         SDL_Color c = kb_armed_row(r, th, x + pad, ry, tw, ch, 1);
-        font_draw_center(f, r, "Press A again", x + w / 2, kb_ty(ry + ch / 2, lp), lp, FONT_SEMIBOLD, c);
+        font_draw_center(f, r, ui_ab("Press A again"), x + w / 2, kb_ty(ry + ch / 2, lp), lp, FONT_SEMIBOLD, c);
         return;
     }
     kb_focus_slide(r, th, &slide, x + pad, ry + g_y * (ch + gy), tw, ch);

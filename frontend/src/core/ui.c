@@ -5,6 +5,9 @@
 #include "core/prefs.h"
 #include "core/types.h"
 
+#include <ctype.h>
+#include <stdio.h>
+
 static const ui_metrics_t MODERN = {
     .console = 0,
     .topbar_h = 70, .hintbar_h = 62,
@@ -38,6 +41,21 @@ static ui_metrics_t g_m;
 static int g_key = -1;
 
 static int scale(int px, int k100) { return (px * k100 + 50) / 100; }
+
+int ui_swap_ab(void) { return prefs_get()->swap_ab; }
+
+const char *ui_ab(const char *text) {
+    static char b[4][128];
+    static int at;
+    if (!ui_swap_ab()) return text;
+    char *o = b[at++ & 3];
+    snprintf(o, sizeof(b[0]), "%s", text);
+    for (char *p = o; *p; ++p) {
+        if ((*p != 'A' && *p != 'B') || isalnum((unsigned char)p[1]) || (p > o && isalnum((unsigned char)p[-1]))) continue;
+        *p = *p == 'A' ? 'B' : 'A';
+    }
+    return o;
+}
 
 ui_mode_t ui_mode(void) { return prefs_get()->ui_mode == 1 ? UI_MODERN : UI_CONSOLE; }
 

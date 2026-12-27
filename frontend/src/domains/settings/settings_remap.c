@@ -4,11 +4,12 @@
  * Applied in pocket-inputd's virtual pad (buttons.conf, SIGHUP), not in the UI
  * input layer: the UI, the in-process cores and PortMaster ports all read that
  * one pad, so a remap means the same thing everywhere and nothing else needs a
- * second table. MENU, the D-pad, volume, F1 / F2, home and FN stay fixed
+ * second table. The usual wish, confirm with the bottom button, is not here: that is
+ * settings > buttons > confirm with, which leaves games alone. MENU, the D-pad, volume, F1 / F2, home and FN stay fixed
  * (reserved OS keys). Per-game mapping in the game pause menu is a later step.
  *
  * Edits are staged; "apply" saves and starts a 10 s "keep this layout?"
- * countdown that has to be answered with the new A. No answer, or B, puts the
+ * countdown that has to be answered with the button that now confirms. No answer, or B, puts the
  * old layout back, so a mapping that loses A or B cannot lock anyone out. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_ctrl.h"
@@ -19,8 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define R_SWAP  0
-#define R_FIRST 1                        /* first mapping row */
+#define R_FIRST 0                        /* first mapping row */
 #define R_RESET (R_FIRST + CTRL_REMAP_N)
 #define R_APPLY (R_RESET + 1)
 #define R_COUNT (R_APPLY + 1)
@@ -38,7 +38,6 @@ void remap_open(void) {
     g_err = NULL;
 }
 
-static int swapped(const ctrl_remap_t *m) { return m->fn[CP_A] == CP_B && m->fn[CP_B] == CP_A; }
 int remap_counting(void) { return g_count_at != 0; }
 
 static void put(app_ctx_t *ctx, const ctrl_remap_t *m) {
@@ -83,12 +82,8 @@ int remap_on_action(app_ctx_t *ctx, input_action_t act) {
     else if (g_sel >= R_FIRST && g_sel < R_RESET && (act == ACT_LEFT || act == ACT_RIGHT)) {
         int *fn = &g_m.fn[g_sel - R_FIRST];
         *fn = (*fn + (act == ACT_RIGHT ? 1 : -1) + CTRL_REMAP_N) % CTRL_REMAP_N;
-    } else if (act == ACT_CONFIRM || ((act == ACT_LEFT || act == ACT_RIGHT) && g_sel == R_SWAP)) {
-        if (g_sel == R_SWAP) {
-            int on = swapped(&g_m);
-            g_m.fn[CP_A] = on ? CP_A : CP_B;
-            g_m.fn[CP_B] = on ? CP_B : CP_A;
-        } else if (g_sel == R_RESET) {
+    } else if (act == ACT_CONFIRM) {
+        if (g_sel == R_RESET) {
             ctrl_remap_default(&g_m);
         } else if (g_sel == R_APPLY) {
             apply(ctx);
@@ -108,7 +103,7 @@ static void render_keep(app_ctx_t *ctx, SDL_Renderer *r) {
     font_draw(f, r, "Keep this layout?", x + 28, kb_ty(y + (con ? 52 : 46), tp), tp, FONT_SEMIBOLD, th->text);
     Uint32 left = KEEP_MS - (SDL_GetTicks() - g_count_at);
     char body[160];
-    snprintf(body, sizeof(body), "Press the new A to keep it. If nothing is pressed, the old layout comes back in %u s.",
+    snprintf(body, sizeof(body), "Press the button that confirms to keep it. If nothing is pressed, the old layout comes back in %u s.",
              (unsigned)((left + 999) / 1000));
     font_draw_wrapped(f, r, body, x + 28, y + (con ? 92 : 80), w - 56, bp, con ? pn_line(bp) : 28, FONT_MEDIUM, th->muted);
     int kw = con ? 240 : 200, kh = pn_key_h(), ky = y + h - kh - 32;
@@ -127,20 +122,14 @@ void remap_render(app_ctx_t *ctx, SDL_Renderer *r) {
         char label[40], sub[48], val[24];
         ctrl_row_t row = {label, sub, val, 0, 0, 0};
         sub[0] = val[0] = '\0';
-        if (i == R_SWAP) {
-            snprintf(label, sizeof(label), "Swap A and B");
-            snprintf(sub, sizeof(sub), "Xbox layout: confirm on the bottom button");
-            row.kind = 1;
-            row.toggle_on = swapped(&g_m);
-            row.value = NULL;
-        } else if (i == R_RESET) {
+        if (i == R_RESET) {
             snprintf(label, sizeof(label), "Reset to default");
             snprintf(sub, sizeof(sub), "Every button does what it says");
             row.kind = 2;
             row.value = NULL;
         } else if (i == R_APPLY) {
             snprintf(label, sizeof(label), "Apply");
-            snprintf(sub, sizeof(sub), "%s", dirty ? "You confirm with the new A" : "No changes yet");
+            snprintf(sub, sizeof(sub), "%s", dirty ? "Then you have 10 seconds to keep it" : "No changes yet");
             row.kind = 2;
             row.value = NULL;
         } else {
@@ -159,6 +148,5 @@ void remap_render(app_ctx_t *ctx, SDL_Renderer *r) {
 const char *remap_hint(void) {
     if (g_count_at) return "[A] Keep  [B] Go back";
     if (g_sel >= R_FIRST && g_sel < R_RESET) return "[Up/Down] Choose  [Left/Right] Change  [B] Back";
-    if (g_sel == R_SWAP) return "[Up/Down] Choose  [A] Switch  [B] Back";
     return g_sel == R_APPLY ? "[Up/Down] Choose  [A] Apply  [B] Back" : "[Up/Down] Choose  [A] Reset  [B] Back";
 }

@@ -41,6 +41,9 @@ void ctrl_remap_default(ctrl_remap_t *m);
 void ctrl_remap_load(ctrl_remap_t *m);
 int  ctrl_remap_save(const ctrl_remap_t *m);
 int  ctrl_remap_valid(const ctrl_remap_t *m);    /* some button is still a and some b */
+/* Once per card: 1.0.0 swapped A and B in the pad itself, so in games too. That swap becomes the
+ * setting for our screens (swap_ab) and the pad goes back to what is printed on it. */
+void ctrl_swap_move(void);
 int  ctrl_remap_is_default(const ctrl_remap_t *m);
 
 /* ---- hotkeys.conf ---- */

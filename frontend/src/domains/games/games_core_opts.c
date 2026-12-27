@@ -10,6 +10,7 @@
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/games_ui.h"
 #include "domains/games/retroarch.h"
+#include "core/ui.h"
 #include "core/draw.h"
 #include "core/empty_state.h"
 
@@ -112,7 +113,7 @@ static void draw_foot(app_ctx_t *ctx, SDL_Renderer *r, const ol_t *o, int foc, i
     char m[48];
     if (g_armed) {
         SDL_Color lg = kb_armed_row(r, th, L.x, o->foot_y, L.w, o->foot_h, foc);
-        snprintf(m, sizeof(m), n == 1 ? "Press A to reset 1 option" : "Press A to reset %d options", n);
+        snprintf(m, sizeof(m), "%s %d option%s", ui_ab("Press A to reset"), n, n == 1 ? "" : "s");
         font_draw_center(f, r, m, L.x + L.w / 2, kb_ty(cy, px), px, FONT_SEMIBOLD, lg);
         return;
     }
@@ -149,7 +150,7 @@ void games_core_opts_render(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t 
     const ra_core_opt_t *op = retroarch_opt_get(g_sel);
     if (op && changed(g_sel)) snprintf(help, hcap, "%s\nDefault: %s. X puts it back.", op->label, op->vals[op->def]);
     else if (op) snprintf(help, hcap, "%s\nthis is the default.", op->label);
-    else if (g_armed) snprintf(help, hcap, "A puts every option back to its default. B keeps them.");
+    else if (g_armed) snprintf(help, hcap, "%s", ui_ab("A puts every option back to its default. B keeps them."));
     else snprintf(help, hcap, "%s", n ? "Puts every option back to its default. It asks once more." : "Every option is at its default.");
 }
 

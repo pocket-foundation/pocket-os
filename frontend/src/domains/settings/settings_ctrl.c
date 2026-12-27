@@ -58,6 +58,7 @@ int settings_ctrl_animating(void) { return remap_counting(); }
 /* The live stick view redraws at 30 fps (main_wait.c), not at the 60 fps of a busy loop. */
 int settings_ctrl_frame_ms(void) { return g_open == CTRL_STICKS ? 33 : 0; }
 int settings_controls_animating(void) { return settings_ctrl_animating() || settings_sys_animating(); }   /* + hold to reset */
+void settings_controls_start(void) { ctrl_swap_move(); }
 int settings_home_is_hotkey(void) { return ctrl_home_is_hotkey(); }
 
 static void summarise(void) {

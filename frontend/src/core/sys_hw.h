@@ -45,6 +45,8 @@ typedef struct {
     int ui_mode;      /* interface: 0 = console ui (Roomy, default), 1 = modern ui (Keybed); core/ui.h */
     int ui_text;      /* console ui text size: 0 standard, 1 large, 2 extra large */
     int ui_motion;    /* transitions: 0 on (default), 1 reduced, 2 off (core/motion.h) */
+    int swap_ab;      /* 1 = the bottom button (B) confirms and A goes back, in PocketOS only: games never see it (core/ui.h ui_swap_ab) */
+    int swap_moved;   /* 1 = the swap of 1.0.0, which also reached the games, was looked for (ctrl_conf.c ctrl_swap_move) */
     int port_buttons; /* PortMaster ports: 0 = PocketOS layout (A right, B bottom; default), 1 = Xbox layout (A bottom) */
     int lock_wall;    /* wallpaper: 0 = never chosen (hills), 1..68 stock, 100 = the user's picture, 101 = plain (core/wallpaper.h) */
     int wall_daily;   /* new wallpaper every day: 0 off (default), 1 from all, 2..7 from one collection */

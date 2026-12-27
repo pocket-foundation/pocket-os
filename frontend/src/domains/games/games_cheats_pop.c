@@ -3,6 +3,7 @@
  * warning (§4.4). Both looks; the sheet slides up (MO_SHEET). */
 #include "domains/games/games_cheats_priv.h"
 #include "domains/games/retroarch.h"
+#include "core/ui.h"
 #include "core/icons.h"
 #include "core/sprite.h"
 
@@ -96,7 +97,7 @@ static void row_text(int row, char *t, size_t tc, char *sub, size_t sc, char *va
         break;
     case SR_ADD:    snprintf(t, tc, "Add a code"); break;
     case SR_EDIT:   snprintf(t, tc, "Edit this code"); break;
-    case SR_DELETE: snprintf(t, tc, g_gc.sh_arm ? "Press A again to delete" : "Delete this code"); break;
+    case SR_DELETE: snprintf(t, tc, "%s", g_gc.sh_arm ? ui_ab("Press A again to delete") : "Delete this code"); break;
     case SR_START:  snprintf(t, tc, "Start with these on"); snprintf(sub, sc, "Cheats turn on when the game starts."); break;
     case SR_FILE:   snprintf(t, tc, "Cheat file"); snprintf(val, vc, "%s", cheat_store_file_label()); break;
     case SR_CODES:  snprintf(t, tc, "Show codes in the list"); break;

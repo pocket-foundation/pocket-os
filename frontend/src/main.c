@@ -195,6 +195,7 @@ int main(void) {
     shell_register(shell, ebook_screen_vtable());
     shell_register(shell, search_screen_vtable());
     shell_register(shell, settings_screen_vtable());
+    settings_controls_start();
     shell_register(shell, photos_screen_vtable());
 
     fprintf(stderr, "[PocketOS] UI build %s %s | music socket %s | joysticks %d\n",

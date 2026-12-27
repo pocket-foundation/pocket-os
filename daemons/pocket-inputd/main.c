@@ -167,10 +167,11 @@ static long debounce_tick(long now) {
 }
 
 static void apply_conf(int first) {
-    if (!first) {   /* let go of everything under the old mapping, then re-read the pins */
+    if (!first) {   /* let go of everything under the old mapping; what is still held stays silent until it is
+                     * pressed again: sent now it would be a second press, of another button (2026-12-27) */
         for (int i = 0; i < PIN_COUNT; ++i)
             if (g_ps[i].prev && g_ps[i].pass && i < PIN_UP) emit_pin(i, 0);
-        for (int i = 0; i < PIN_FN; ++i) { g_ps[i].prev = 0; g_ps[i].db.waiting = 0; }
+        for (int i = 0; i < PIN_FN; ++i) g_ps[i].pass = 0;
         update_hat();
     }
     input_conf_load(&g_conf);

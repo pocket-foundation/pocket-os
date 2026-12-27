@@ -180,6 +180,22 @@ int ctrl_remap_save(const ctrl_remap_t *m) {
     return fsx_commit(&o, 0);
 }
 
+void ctrl_swap_move(void) {
+    sys_prefs_t p = *prefs_get();
+    if (p.swap_moved || dev_snapshot_active()) return;
+    ctrl_remap_t m;
+    ctrl_remap_load(&m);
+    if (m.fn[CP_A] == CP_B && m.fn[CP_B] == CP_A) {
+        m.fn[CP_A] = CP_A;
+        m.fn[CP_B] = CP_B;
+        if (ctrl_remap_save(&m) != 0) return;   /* tried again at the next start */
+        ctrl_notify_inputd();
+        p.swap_ab = 1;
+    }
+    p.swap_moved = 1;
+    sys_hw_prefs_save(&p);
+}
+
 /* ---------------- hotkeys ---------------- */
 
 void ctrl_hotkeys_default(ctrl_hotkeys_t *h) {

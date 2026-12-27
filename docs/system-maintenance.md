@@ -253,7 +253,7 @@ Shown once, from `shell/first_boot.c`, when `<prefs dir>/setup-done` is
 missing and the card is writable; turned off half way, it comes back. Steps:
 welcome → wi-fi (opens the normal wi-fi
 panel) → date & time (zone list, date and time editors, 24-hour) → buttons
-(standard or a / b swapped, written to `buttons.conf`) → done ("start using
+(which button confirms in PocketOS: `swap_ab` in `settings.conf`, games never see it) → done ("start using
 PocketOS" writes the flag and goes Home). Y skips the whole setup on welcome
 and skips the wi-fi and date & time steps; the other steps already have a choice
 made, so they only offer A / B. B goes back. One progress cue: `step 3 of 5`

@@ -38,7 +38,10 @@ void set_cat_summary(int cat, char *out, size_t cap) {
     case CAT_SOUND:   set_format(set_row(SID_VOLUME), v, sizeof(v)); snprintf(out, cap, "Volume %s", v); break;
     case CAT_NET:     snprintf(out, cap, "%s", settings_net_wifi_summary()); break;   /* network names keep their case */
     case CAT_APPS:    snprintf(out, cap, "%s", saved == 0 ? "Games carry on" : saved == 1 ? "Games ask first" : "Games start fresh"); break;
-    case CAT_BUTTONS: set_format(set_row(SID_REMAP), v, sizeof(v)); snprintf(out, cap, "%s", v); break;
+    case CAT_BUTTONS:
+        if (ui_swap_ab()) snprintf(v, sizeof(v), "B confirms");
+        else set_format(set_row(SID_REMAP), v, sizeof(v));
+        snprintf(out, cap, "%s", v); break;
     case CAT_POWER:
         set_format(set_row(SID_SCREEN_OFF), v, sizeof(v));
         if (set_row(SID_SCREEN_OFF)->value == set_row(SID_SCREEN_OFF)->nopt - 1) snprintf(out, cap, "Screen stays on");

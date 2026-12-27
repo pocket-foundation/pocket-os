@@ -21,6 +21,7 @@ int settings_controls_animating(void);
 /* HOME is the hotkey modifier or a single-press hotkey: the shell's HOME
  * functions step aside (shell/shell_keys.c). */
 int settings_home_is_hotkey(void);
+void settings_controls_start(void);   /* once at the start of the UI: the A / B swap of 1.0.0 leaves the games (ctrl_conf.h) */
 /* Settings -> system (settings_sys.c, docs/system-maintenance.md). Shell, every
  * frame on any screen: results of finished update / backup jobs. */
 void settings_sys_frame(app_ctx_t *ctx);

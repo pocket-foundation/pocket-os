@@ -18,6 +18,7 @@
  * code first, then change or remove. The wallpaper editor (lock_wall.c) is
  * routed the same way: lock_setup_open / _action / _render. */
 #include "shell/shell_priv.h"
+#include "core/ui.h"
 #include "core/dev_mode.h"
 #include "core/idle.h"
 #include "core/lock.h"
@@ -152,7 +153,7 @@ void lock_dispatch(app_ctx_t *ctx, input_action_t act) {
     settle();
     if (transport(act)) return;
     if (g_mode == LM_GUARD) {
-        if (act != ACT_BACK) { flash("Press B to unlock"); return; }
+        if (act != ACT_BACK) { flash(ui_ab("Press B to unlock")); return; }
         if (!lock_pin_is_set()) { unlock(); return; }
         g_mode = LM_CODE;
         g_n = 0;

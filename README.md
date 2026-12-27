@@ -61,7 +61,7 @@ It shows the cards it found. You pick yours and type `ERASE`; then it downloads 
 3. If Windows or macOS now says the card can't be read, or offers to format it, choose **Cancel** or **Eject**. This is normal.
 4. **Turn the handheld off**, put the card in and turn it on.
 5. **Wait for the first start.** PocketOS prepares the whole card, which takes longer than a normal start. Do not turn it off or take the card out.
-6. **Follow the short setup:** the look, buttons, Wi-Fi and the time. You can change all of it later in Settings.
+6. **Follow the short setup:** Wi-Fi, the time and the buttons. You can change all of it later in Settings.
 
 PocketOS runs from the card. To use the original system again, turn the handheld off and take the card out.
 

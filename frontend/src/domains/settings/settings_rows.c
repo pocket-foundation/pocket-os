@@ -31,7 +31,8 @@ OPTS(O_VDARK)   = {{"Pause", "The video waits for you"}, {"Keep the sound", "Lik
 OPTS(O_FONT)    = {{"Serif", "Letters with feet, like a printed book"}, {"Plain", "Clean letters, like the menus"}};
 OPTS(O_BSIZE)   = {{"Small", "The most words on a page"}, {"Medium", "Comfortable for most"}, {"Large", "Easier on the eyes"}, {"Extra large", "The fewest words on a page"}};
 OPTS(O_SORT)    = {{"Name", "A to z"}, {"Newest", "The last changed on top"}, {"Size", "The biggest on top"}};
-OPTS(O_PORTS)   = {{"A right", "The same as everywhere else"}, {"A bottom", "What most ports were made for"}};
+OPTS(O_CONFIRM) = {{"A right", "B goes back"}, {"B bottom", "A goes back"}};
+OPTS(O_PORTS)   = {{"A right", "As it says on the buttons"}, {"A bottom", "What most ports were made for"}};
 OPTS(O_HSHORT)  = {{"Go home", "In a game: pause first, then home"}, {"Pause menu only", "In a game; nothing elsewhere"}, {"Nothing", "A press does nothing"}};
 OPTS(O_HLONG)   = {{"App switcher", "Jump between your last apps"}, {"Control center", "Volume, Wi-Fi, lights and more"},
                    {"Screenshot", "Saves a picture of the screen"}, {"Nothing", "Holding does nothing"}};
@@ -88,7 +89,8 @@ static setting_item_t g_rows[] = {
     {SID_SORT, CAT_APPS, "Files", "Sort files by", "Folders always come first.", "file sort order storage", PICK(O_SORT), 0, 0},
     {SID_HIDDEN, CAT_APPS, NULL, "Show hidden folders", "Folders that start with a dot, and folders with a file named .hidden in them.", "dot files storage", SWITCH, 0, 0},
 
-    {SID_REMAP, CAT_BUTTONS, NULL, "Button mapping", "What each button does everywhere. Menu, the d-pad and volume keep their job.", "remap swap a b layout controls", PAGE, FAC_PAGE, 0},
+    {SID_SWAP_AB, CAT_BUTTONS, NULL, "Confirm with", "In PocketOS only. Games keep their own buttons.", "swap a b nintendo xbox layout controls back", PICK(O_CONFIRM), 0, 0},
+    {SID_REMAP, CAT_BUTTONS, NULL, "Button mapping", "What each button does everywhere, also in games. Menu, the d-pad and volume keep their job.", "remap swap a b layout controls", PAGE, FAC_PAGE, 0},
     {SID_HOTKEYS, CAT_BUTTONS, NULL, "Shortcuts", "Two buttons at once: quit a port, brightness, play and pause.", "hotkeys combo keys controls", PAGE, FAC_PAGE, 0},
     {SID_PORT_BUTTONS, CAT_BUTTONS, NULL, "A and B in ports", "For games from PortMaster. Counts from the next port you start.", "port buttons xbox swap portmaster", PICK(O_PORTS), 0, 0},
     {SID_HOME_SHORT, CAT_BUTTONS, "Home button", "Short press", "What a short press of the home button does.", "home button", PICK(O_HSHORT), 0, 0},
@@ -101,7 +103,7 @@ static setting_item_t g_rows[] = {
     {SID_CPU, CAT_POWER, NULL, "Speed", "Save battery runs cooler, fastest is for heavy games.", "cpu profile performance turbo powersave fast slow heat", PICK(O_CPU), 0, 0},
     {SID_WIFI_PS, CAT_POWER, NULL, "Wi-Fi rests when the screen is off", "Saves battery. Stays awake for downloads, the companion and remote login.", "wifi power saving", SWITCH, 1, 0},
 
-    {SID_LOCK, CAT_LOCK, NULL, "Lock when the screen goes off", "B unlocks. The power button always locks.", "lock screen", SWITCH, 1, 0},
+    {SID_LOCK, CAT_LOCK, NULL, "Lock when the screen goes off", "The back button unlocks. The power button always locks.", "lock screen", SWITCH, 1, 0},
     {SID_PASSCODE, CAT_LOCK, NULL, "Passcode", "4 d-pad presses. Forgot it? Delete the passcode line in .pocketos/settings.conf on the card.", "pin password code unlock security", PAGE, FAC_NONE, 0},
     {SID_INCOGNITO, CAT_LOCK, NULL, "Incognito", "Nothing you open or search for is remembered. Off again after a restart.", "private history secret", SWITCH, FAC_NONE, 0},
     {SID_CLEAR_HISTORY, CAT_LOCK, NULL, "Clear history", "Empties recent activity, searches and play times. Your files, saves and places in books stay.", "delete recent activity private", PAGE, FAC_NONE, 0},

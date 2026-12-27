@@ -12,9 +12,10 @@
 #include "domains/settings/settings_priv.h"
 #include "domains/settings/settings_net.h"
 #include "domains/settings/settings_screen.h"
-#include "domains/settings/ctrl_conf.h"
 #include "core/dev_mode.h"
 #include "core/prefs.h"
+#include "core/sys_hw.h"
+#include "core/ui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -23,12 +24,6 @@ static setup_state_t g_s;
 
 const setup_state_t *setup_state(void) { return &g_s; }
 int setup_wifi_ok(void) { return settings_net_available() && settings_net_bar_level() != -1; }
-
-static int remap_swapped(void) {
-    ctrl_remap_t m;
-    ctrl_remap_load(&m);
-    return m.fn[CP_A] == CP_B && m.fn[CP_B] == CP_A;
-}
 
 /* Focus a step lands on. */
 static void enter(int step) {
@@ -41,19 +36,17 @@ static void enter(int step) {
 
 void setup_open(void) {
     memset(&g_s, 0, sizeof(g_s));
-    g_s.swap = remap_swapped();
+    g_s.swap = ui_swap_ab();
     enter(ST_WELCOME);
 }
 
 void settings_open_setup(app_ctx_t *ctx) { settings_sys_open(ctx, SYS_SETUP); }
 
 static void apply_layout(void) {
-    if (remap_swapped() == g_s.swap) return;
-    ctrl_remap_t m;
-    ctrl_remap_load(&m);
-    if (g_s.swap) { m.fn[CP_A] = CP_B; m.fn[CP_B] = CP_A; }
-    else ctrl_remap_default(&m);
-    if (ctrl_remap_save(&m) == 0) ctrl_notify_inputd();
+    if (ui_swap_ab() == g_s.swap) return;
+    sys_prefs_t p = *prefs_get();
+    p.swap_ab = g_s.swap;
+    sys_hw_prefs_save(&p);
 }
 
 static void finish(app_ctx_t *ctx) {

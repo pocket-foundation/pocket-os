@@ -96,6 +96,8 @@ static const pref_key_t KEYS[] = {
     K("wall_used4", wall_recent[3], 0, 0, 68),
     K("wall_used5", wall_recent[4], 0, 0, 68),
     K("auto_update", auto_update, 1, 0, 2),
+    K("swap_ab", swap_ab, 0, 0, 1),
+    K("swap_moved", swap_moved, 0, 0, 1),
     K("port_buttons", port_buttons, 0, 0, 1),   /* read by pocket-port-run, not by the UI */
 };
 #define NKEYS ((int)(sizeof(KEYS) / sizeof(KEYS[0])))

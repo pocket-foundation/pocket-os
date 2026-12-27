@@ -19,6 +19,7 @@
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_disk.h"
 #include "domains/media/media_session.h"
+#include "core/ui.h"
 #include "core/icons.h"
 #include "core/sprite.h"
 #include "core/kb_form.h"
@@ -131,7 +132,7 @@ static void draw_opt(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SD
 static void draw_armed(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SDL_Rect b, int foc) {
     int px = L->px_t;
     SDL_Color lg = kb_armed_row(r, app_theme(ctx), b.x, b.y, b.w, b.h, foc);
-    font_draw_center(app_font(ctx), r, row == R_QUIT ? "Press A again to quit" : "Press A again to reset", b.x + b.w / 2, kb_ty(b.y + b.h / 2, px), px, FONT_SEMIBOLD, lg);
+    font_draw_center(app_font(ctx), r, row == R_QUIT ? ui_ab("Press A again to quit") : ui_ab("Press A again to reset"), b.x + b.w / 2, kb_ty(b.y + b.h / 2, px), px, FONT_SEMIBOLD, lg);
 }
 
 /* The one primary key. */

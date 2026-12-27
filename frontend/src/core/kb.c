@@ -289,8 +289,8 @@ static int eq(const char *a, const char *b) { return strcmp(a, b) == 0; }
 static void norm_key(const char *key, char *out, size_t n, kb_key_style_t *st, int *glyph) {
     *st = KEY_MOD;
     *glyph = GL_NONE;
-    if (eq(key, "A")) { *st = KEY_PRI; snprintf(out, n, "A"); return; }
-    if (eq(key, "B") || eq(key, "B/F")) { *st = KEY_ESC; snprintf(out, n, "B"); return; }
+    if (eq(key, "A")) { *st = KEY_PRI; snprintf(out, n, ui_swap_ab() ? "B" : "A"); return; }   /* the job keeps its colour, the letter is the printed one */
+    if (eq(key, "B") || eq(key, "B/F")) { *st = KEY_ESC; snprintf(out, n, ui_swap_ab() ? "A" : "B"); return; }
     if (eq(key, "X") || eq(key, "Y")) { *st = KEY_ALPHA; snprintf(out, n, "%s", key); return; }
     if (eq(key, "</>") || eq(key, "LR") || eq(key, "L/R") || strstr(key, "Left/Right")) { *glyph = GL_LR; return; }
     if (eq(key, "Up/Down") || eq(key, "Up/Dn") || eq(key, "UD")) { *glyph = GL_UD; return; }
@@ -304,7 +304,7 @@ static void norm_key(const char *key, char *out, size_t n, kb_key_style_t *st, i
     size_t i = 0;
     for (; key[i] && i + 1 < n; ++i) out[i] = key[i] == '/' ? ' ' : key[i];
     out[i] = '\0';
-    if (eq(out, "Y B")) *st = KEY_ALPHA;
+    if (eq(out, "Y B")) { *st = KEY_ALPHA; if (ui_swap_ab()) snprintf(out, n, "Y A"); }
 }
 
 static void glyph_tri(SDL_Renderer *r, int cx, int cy, int dir, SDL_Color c) {

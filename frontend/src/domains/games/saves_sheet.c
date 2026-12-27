@@ -82,7 +82,7 @@ void saves_sheet_render(app_ctx_t *ctx, SDL_Renderer *r, const save_game_t *g) {
         SDL_Color fg = kb_row_fg(th, foc), mu = kb_row_muted(th, foc);
         if (foc && g_armed) fg = mu = kb_armed_row(r, th, x + pad, yy, tw, ch, 1);
         font_draw_right(f, r, g_val[i], x + pad + tw - 22, kb_ty(cy, sp), sp, FONT_MEDIUM, mu);
-        font_draw_ellipsis(f, r, foc && g_armed ? "Press A again to delete" : g_lab[i], x + pad + 22, kb_ty(cy, lp), tw - 60 - vw, lp,
+        font_draw_ellipsis(f, r, foc && g_armed ? ui_ab("Press A again to delete") : g_lab[i], x + pad + 22, kb_ty(cy, lp), tw - 60 - vw, lp,
                            FONT_SEMIBOLD, fg);
     }
     font_draw_ellipsis(f, r, "Slots 1 to 5, automatic and before reset always stay", x + pad + 8, kb_ty(y + h - foot / 2, np), tw - 16, np,

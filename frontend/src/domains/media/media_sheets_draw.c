@@ -159,7 +159,7 @@ static void render_options_grid(const media_sheet_state_t *st, app_ctx_t *ctx, S
     const ui_metrics_t *m = ui_m();
     const char *hdr = media_session_tab() == MEDIA_TAB_VIDEO ? "Video options" : "Music options";
     font_draw(f, r, hdr, x + pad, kb_ty(py + 38, m->heading_px), m->heading_px, FONT_BOLD, (SDL_Color){248, 248, 252, 255});
-    font_draw_right(f, r, "Y / B  Close", x + w - pad, kb_ty(py + 38, m->meta_px), m->meta_px, FONT_MEDIUM, (SDL_Color){184, 190, 206, 220});
+    font_draw_right(f, r, ui_ab("Y / B  Close"), x + w - pad, kb_ty(py + 38, m->meta_px), m->meta_px, FONT_MEDIUM, (SDL_Color){184, 190, 206, 220});
 
     static kb_slide_t g_grid_slide;
     for (int i = 0; i < n; ++i) {

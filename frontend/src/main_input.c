@@ -2,6 +2,7 @@
 /* pocket-inputd virtual pad: raw SDL button index -> action. */
 #include "main_input.h"
 #include "core/stick.h"
+#include "core/ui.h"
 
 input_action_t main_input_joy_btn(Uint8 b) {
     /* SDL numbers raw joystick buttons by evdev code: all codes >= BTN_JOYSTICK
@@ -23,7 +24,10 @@ input_action_t main_input_joy_btn(Uint8 b) {
      * The side switch is not a button: pocket-inputd writes /run/pocketos/side-switch
      * (core/side_switch.h); its EV_SW SW_TABLET_MODE is invisible to SDL.
      * The Brick Pro uses a Nintendo face layout: the bottom button is B and the
-     * right button is A, so BTN_SOUTH must act as Back and BTN_EAST as Confirm. */
+     * right button is A, so BTN_SOUTH must act as Back and BTN_EAST as Confirm.
+     * The user may swap those two for our screens; games read the pad themselves
+     * (retroarch_input.c, ports) and keep their buttons. */
+    if (b < 2 && ui_swap_ab()) b ^= 1;
     static const input_action_t tbl[] = {
         ACT_BACK, ACT_CONFIRM, ACT_CTX, ACT_SEC,
         ACT_L1, ACT_R1, ACT_L2, ACT_R2,

@@ -9,6 +9,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_ctrl.h"
 #include "domains/settings/ctrl_conf.h"
+#include "core/ui.h"
 #include "core/dev_mode.h"
 #include "core/idle.h"
 #include "core/kb.h"
@@ -226,7 +227,7 @@ void sticks_render(app_ctx_t *ctx, SDL_Renderer *r) {
         font_draw_center(f, r, "Roll both sticks round the edge a few times", PNL_X + PNL_W / 2, kb_ty(ty + 40, hp), hp,
                          FONT_SEMIBOLD, th->text);
         font_draw_center(f, r, done, PNL_X + PNL_W / 2, kb_ty(ty + sy, bp), bp, FONT_MEDIUM, th->muted);
-        ctrl_footer(ctx, r, g_msg ? g_msg : "Press A when every dot is lit.", g_msg != NULL);
+        ctrl_footer(ctx, r, g_msg ? g_msg : ui_ab("Press A when every dot is lit."), g_msg != NULL);
         return;
     }
     char dz[16];

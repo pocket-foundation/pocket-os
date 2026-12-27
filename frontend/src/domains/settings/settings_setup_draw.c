@@ -130,7 +130,7 @@ static void pad(app_ctx_t *ctx, SDL_Renderer *r, int cx, int cy, int swap, int f
 static void controls_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
-    head(ctx, r, ST_CONTROLS, "Buttons", "Pick the button that confirms. The other one goes back.");
+    head(ctx, r, ST_CONTROLS, "Buttons", "Pick the button that confirms in PocketOS. Games keep their own buttons.");
     int cw = (W0 - 32) / 2;
     static const char *const name[2] = {"Standard", "Swapped"};
     static const char *const what[2] = {"A (right) confirms \xC2\xB7 B (bottom) goes back",

@@ -8,6 +8,7 @@
  * stands in. Nothing is read or redrawn at rest; all freed on leaving. */
 #include "domains/settings/settings_wall.h"
 #include "domains/settings/settings_ctrl.h"
+#include "core/ui.h"
 #include "core/clock.h"
 #include "core/dev_mode.h"
 #include "core/kb.h"
@@ -202,6 +203,6 @@ void wallp_sheet_render(app_ctx_t *ctx, SDL_Renderer *r) {
         [WPR_REMOVE] = {.label = "Remove from Yours", .sub = "It stays in its collection", .kind = 3},
     };
     if (wallp_focus() == WALL_CUSTOM)
-        rows[WPR_REMOVE] = (ctrl_row_t){.label = wp.armed ? "Press A again to remove" : "Remove my photo", .sub = "The photo itself stays in Photos", .kind = 3, .danger = 1};
+        rows[WPR_REMOVE] = (ctrl_row_t){.label = wp.armed ? ui_ab("Press A again to remove") : "Remove my photo", .sub = "The photo itself stays in Photos", .kind = 3, .danger = 1};
     for (int i = 0; i < n; ++i) ctrl_row_h(ctx, r, y + PNL_HEAD + i * pitch, rh, &rows[i], i == wp.row);
 }

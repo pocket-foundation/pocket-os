@@ -10,6 +10,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_sys.h"
 #include "domains/settings/settings_ctrl.h"
+#include "core/ui.h"
 #include "core/hold.h"
 #include "core/kb.h"
 #include "core/sys_hw.h"
@@ -137,7 +138,7 @@ static void start(int kind) {
 
 void rst_tick(app_ctx_t *ctx) {
     if (g_holding) {
-        if (hold_releases() != g_hold_rel) { g_holding = 0; snprintf(g_msg, sizeof(g_msg), "Keep holding A for 2 seconds"); }
+        if (hold_releases() != g_hold_rel) { g_holding = 0; snprintf(g_msg, sizeof(g_msg), "%s", ui_ab("Keep holding A for 2 seconds")); }
         else if (SDL_GetTicks() - g_hold_t0 >= HOLD_MS) { g_holding = 0; start(JOB_RESET); }
     }
     job_state_t j;
@@ -235,7 +236,7 @@ void rst_render(app_ctx_t *ctx, SDL_Renderer *r) {
         lines(ctx, r, x, &y, "These go back to how they were out of the box", gone, 4);
         lines(ctx, r, x, &y, "These stay as they are", kept, 3);
         font_draw(f, r, "A copy of your settings goes into backups first, without Wi-Fi and passwords.", x, kb_ty(y, bp), bp, FONT_MEDIUM, th->muted);
-        static const char *const lbl[2] = {"Cancel", "Hold A to reset"};
+        const char *const lbl[2] = {"Cancel", ui_ab("Hold A to reset")};
         sys_keys(ctx, r, x, ky, lbl, st, 2, g_ksel);
         if (g_holding) {
             double fr = (double)(SDL_GetTicks() - g_hold_t0) / HOLD_MS;

@@ -81,7 +81,8 @@ Headings inside a category are in brackets. The keys and numbers in `settings.co
 
 | Row | Values (factory in bold) | `settings.conf` |
 | :--- | :--- | :--- |
-| button mapping | opens a page |  |
+| confirm with | **A right** · B bottom (PocketOS only, games keep their own buttons; user decision 2026-12-27) | `swap_ab` |
+| button mapping | opens a page (also in games) |  |
 | shortcuts | opens a page |  |
 | a and b in ports | **a right** · a bottom | `port_buttons` |
 | short press *(home button)* | **go home** · pause menu only · nothing | `home_short` |

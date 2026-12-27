@@ -52,6 +52,11 @@ typedef struct {
 
 ui_mode_t           ui_mode(void);
 static inline int   ui_console(void) { return ui_mode() == UI_CONSOLE; }
+/* 1 = the bottom button (B) confirms and A goes back, in PocketOS's own screens only (settings >
+ * buttons > confirm with). Code keeps saying A for confirm and B for back: main_input.c swaps the
+ * press, kb_keychip() the letter, ui_ab() the A and B standing alone in a sentence (four calls stay valid). */
+int                 ui_swap_ab(void);
+const char         *ui_ab(const char *text);
 const ui_metrics_t *ui_m(void);
 /* Rows of height row_h + row_gap that fit in h px (at least 1). */
 int                 ui_rows_fit(int h, int row_h, int gap);

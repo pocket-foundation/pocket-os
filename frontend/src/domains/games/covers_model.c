@@ -2,6 +2,7 @@
 /* Covers: what its first page says. The panel (how far, how long, why it waits)
  * and the rows (what to get, or what the job did, does and will do). */
 #define _POSIX_C_SOURCE 200809L
+#include "core/ui.h"
 #include "domains/games/covers_priv.h"
 #include "domains/games/games_library.h"
 
@@ -217,7 +218,7 @@ static void fact_time(cov_panel_t *p, const char *k, int secs) {
 /* Why the job stands still, and what makes it go on. */
 static void why_words(cov_panel_t *p) {
     const art_status_t *st = art_job_status();
-    const char *w = "Paused", *n = "Press A to go on. What you have is kept.";
+    const char *w = "Paused", *n = ui_ab("Press A to go on. What you have is kept.");
     char hm[16] = "", buf[128];
     if (st->state == ART_ERROR) { w = "Stopped"; n = st->msg; }
     else switch (st->why) {

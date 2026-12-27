@@ -10,6 +10,7 @@
 #include "domains/games/retroarch_bezel.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_tone.h"
+#include "core/ui.h"
 #include "core/draw.h"
 #include "domains/games/games_ui.h"
 #include "core/icons.h"
@@ -89,7 +90,7 @@ static void render_display(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t h
     else if (row == D_BEZEL) snprintf(help, hcap, "%s kept for this system's games.", fx->aspect == RA_ASPECT_4_3
                                       ? "No room for it while the picture fills the screen." : "The handheld's own frame around the picture.");
     else if (row == D_SOUND) snprintf(help, hcap, "%s you hear it when you resume. Kept for this system's games.", ra_tone_desc(fx->tone));
-    else                     snprintf(help, hcap, "A puts back the look and sound this system starts with.");
+    else                     snprintf(help, hcap, "%s", ui_ab("A puts back the look and sound this system starts with."));
 }
 
 void games_sub_render(app_ctx_t *ctx, SDL_Renderer *r, gmenu_view_t view,

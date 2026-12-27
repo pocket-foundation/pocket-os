@@ -9,6 +9,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_priv.h"
 #include "domains/settings/settings_ctrl.h"
+#include "core/ui.h"
 #include "core/kb.h"
 #include "core/leds.h"
 #include "core/prefs.h"
@@ -121,8 +122,8 @@ void lights_render(app_ctx_t *ctx, SDL_Renderer *r) {
                            kb_row_focused(i == g_sel) ? kb_row_muted(th, 1) : (cur ? th->accent_ink : th->muted));
     }
     int bp = pn_body_px();
-    font_draw_wrapped(f, r, sys_hw_is_handheld() ? "The LEDs show each template as you move. A keeps it, B puts yours back."
-                                                 : "The LEDs show each template as you move on the handheld. A keeps it, B puts yours back.",
+    font_draw_wrapped(f, r, ui_ab(sys_hw_is_handheld() ? "The LEDs show each template as you move. A keeps it, B puts yours back."
+                                                 : "The LEDs show each template as you move on the handheld. A keeps it, B puts yours back."),
                       PNL_X + 32, ly + vis * pitch + 10, PNL_W - 64, bp, con ? pn_line(bp) : 24, FONT_MEDIUM, th->muted);
 }
 

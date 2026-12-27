@@ -7,6 +7,7 @@
 #include "domains/games/games_pm_install.h"
 #include "domains/games/games_time.h"
 #include "domains/media/media_session.h"
+#include "core/ui.h"
 #include "core/dev_mode.h"
 #include "domains/games/games_sysart.h"
 #include "core/empty_state.h"
@@ -178,7 +179,7 @@ void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int
             snprintf(body, sizeof(body), "%s of %s MB (%d%%)\nIt keeps going if you leave this screen", a, b, st->pct);
         else
             snprintf(body, sizeof(body), "%s\nIt keeps going if you leave this screen", st->msg[0] ? st->msg : st->phase);
-        if (g_cancel) snprintf(body, sizeof(body), "Stop the download?\nA cancels it, B keeps it going");
+        if (g_cancel) snprintf(body, sizeof(body), "%s", ui_ab("Stop the download?\nA cancels it, B keeps it going"));
         es.action = g_cancel ? "Cancel download" : "Cancel";
         empty_state_render_art(r, f, th, x, y, w, h - 40, &es, pm_art);
         if (body[0] >= 'a' && body[0] <= 'z') body[0] = (char)(body[0] - 32);
