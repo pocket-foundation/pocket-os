@@ -22,7 +22,7 @@
 #define IN_MS    240   /* the cover steps forward */
 #define OUT_MS   200   /* the game fades in */
 #define DOTS_MS  450   /* waiting this long after that: the dots come */
-#define BLIND_MS 4000  /* a core that draws nothing: show the black it has */
+#define BLIND_MS 10000  /* a game that stays black: show the black it has */
 #define SIDE     380   /* the cover's box */
 #define RAD      24
 #define BOX_Y    154

@@ -134,6 +134,8 @@ cmp -s "${WORK}/back" "${PKG}" || die "the published ${NAME} differs from this p
 P="repos/${RELEASES_REPO}/contents/stable/${DEVICE}.json"
 SHA="$(gh api "${P}" --jq .sha 2>/dev/null || true)"
 case "${SHA}" in *[!0-9a-f]*) SHA="" ;; esac
-gh api -X PUT "${P}" -f message="${DEVICE} ${VERSION}" -f content="$(base64 < "${OUT}" | tr -d '\n')" \
+# Without a name GitHub signs the public commit with the account's own mail address.
+N="${PUBLIC_NAME:-tonywei92}"; M="${PUBLIC_MAIL:-20355806+tonywei92@users.noreply.github.com}"
+gh api -X PUT "${P}" -f message="${DEVICE} ${VERSION}" -f "author[name]=${N}" -f "author[email]=${M}" -f "committer[name]=${N}" -f "committer[email]=${M}" -f content="$(base64 < "${OUT}" | tr -d '\n')" \
     ${SHA:+-f sha="${SHA}"} >/dev/null
 echo "[PocketOS] ${DEVICE} handhelds now get ${VERSION} (caches: up to about 5 minutes)."

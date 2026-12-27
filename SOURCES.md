@@ -1,4 +1,4 @@
-# The open-source projects in PocketOS 1.0.0 and 1.0.1
+# The open-source projects in PocketOS 1.0.0 to 1.0.2
 
 PocketOS stands on the work of these projects. Thank you.
 

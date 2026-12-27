@@ -162,6 +162,27 @@ def png(path, rgb, side=64):
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", side.to_bytes(4, "big") * 2 + b"\x08\x02\0\0\0") + part(b"IDAT", zlib.compress(row * side)) + part(b"IEND", b""))
 
 
+def middle(shot):
+    """blue and red in the middle of a picture"""
+    b = open("%s/%s.bmp" % (D, shot), "rb").read()
+    at, w, h, bits = int.from_bytes(b[10:14], "little"), int.from_bytes(b[18:22], "little"), int.from_bytes(b[22:26], "little", signed=True), b[28]
+    y = 344 if h < 0 else h - 1 - 344
+    i = at + y * ((w * bits // 8 + 3) & ~3) + 512 * bits // 8
+    return b[i], b[i + 2]
+
+
+def loads_black():
+    """a game that is black while it loads (PSP, discs): its cover stays until there is something to see"""
+    for black, shot in (("100000", "-loads"), ("2", "-plays")):
+        c = Card("loads_black" + shot)
+        c.env = dict(FAKE_BLACK=black)
+        png(c.dir + "/roms/snes/images/Made Up 03.png", (200, 0, 0))
+        c.past("snes/Made Up 03.sfc")
+        assert c.run(["left", "a"] + SOME + ["a"] + SOME * 2, shot=shot) == 1, "no game started"
+        blue, red = middle("loads_black%s-console%s" % (shot, shot))
+        assert (red > 150) == (shot == "-loads"), "%s: the middle is %d red, %d blue" % (shot, red, blue)
+
+
 def switch_cover():
     """a game is left behind its own cover, not behind the cover of the game played before it"""
     c = Card("switch_cover")
@@ -171,11 +192,7 @@ def switch_cover():
     png(c.dir + "/roms/snes/images/Made Up 03.png", (0, 0, 200))
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
     c.run(["a"] + SOME + ["a"] + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2, shot="-cover")
-    b = open("%s/switch_cover-console-cover.bmp" % D, "rb").read()
-    at, w, h, bits = int.from_bytes(b[10:14], "little"), int.from_bytes(b[18:22], "little"), int.from_bytes(b[22:26], "little", signed=True), b[28]
-    y = 344 if h < 0 else h - 1 - 344
-    i = at + y * ((w * bits // 8 + 3) & ~3) + 512 * bits // 8
-    blue, red = b[i], b[i + 2]
+    blue, red = middle("switch_cover-console-cover")
     assert blue > 150 and red < 60, "the middle is %d red, %d blue" % (red, blue)
 
 
@@ -227,6 +244,6 @@ def one(t):
 
 
 with ThreadPoolExecutor(4) as pool:
-    res = list(pool.map(one, [starts, starts_modern, update, switch, switch_unsaved, switch_full, switch_places, leave, switch_leave, switch_cover, switch_stay, side_button, switch_alone, empty, empty_modern]))
+    res = list(pool.map(one, [starts, starts_modern, update, switch, switch_unsaved, switch_full, switch_places, leave, switch_leave, loads_black, switch_cover, switch_stay, side_button, switch_alone, empty, empty_modern]))
 print("\n".join(r for r, _ in res))
 sys.exit(any(b for _, b in res))

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* A made-up libretro core for scripts/test-saves.sh: it counts frames, a save state is the counter, a reset puts it to 0.
  * $FAKE_SLIM: like FBNeo, its states are 64 KB smaller while GET_AUDIO_VIDEO_ENABLE gets no answer ("slim" in the log).
- * What happened goes to $FAKE_LOG; $FAKE_KB = size of a state (0: none), $FAKE_NOSTATE: saving fails. */
+ * What happened goes to $FAKE_LOG; $FAKE_KB = size of a state (0: none), $FAKE_NOSTATE: saving fails,
+ * $FAKE_BLACK: so many black pictures first, like a game that loads. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +19,7 @@ X void retro_init(void){} X void retro_deinit(void){} X unsigned retro_api_versi
 struct si{const char*n,*v,*e;_Bool a,b;}; X void retro_get_system_info(struct si*i){memset(i,0,sizeof*i);i->n="Fake";i->v="1";i->e="gba|sfc";i->a=1;}
 struct av{unsigned w,h,mw,mh;float ar;double fps,sr;}; X void retro_get_system_av_info(struct av*a){a->w=a->mw=240;a->h=a->mh=160;a->ar=1.5f;a->fps=60;a->sr=32000;}
 X void retro_set_controller_port_device(unsigned a,unsigned b){(void)a;(void)b;} X void retro_reset(void){lg("reset");n=0;}
-X void retro_run(void){++n;++runs;for(int i=0;i<240*160;i++)fb[i]=(uint16_t)((i%240<(int)(n%240))?0x7e0:0x18);if(vid)vid(fb,240,160,480);int16_t s[1068]={0};if(ab)ab(s,534);}
+X void retro_run(void){++n;++runs;for(int i=0;i<240*160;i++)fb[i]=(uint16_t)((i%240<(int)(n%240))?0x7e0:0x18);const char*bl=getenv("FAKE_BLACK");if(bl&&runs<(uint32_t)atoi(bl))memset(fb,0,sizeof fb);if(vid)vid(fb,240,160,480);int16_t s[1068]={0};if(ab)ab(s,534);}
 X size_t retro_serialize_size(void){return sz();}
 X _Bool retro_serialize(void*d,size_t z){if(getenv("FAKE_NOSTATE"))return 0;memset(d,7,z);memcpy(d,&n,4);lg(slim()?"slimsave":"save");return 1;}
 X _Bool retro_unserialize(const void*d,size_t z){if(getenv("FAKE_SLIM")&&z!=sz()){lg("mixup");return 0;}memcpy(&n,d,4);lg(slim()?"slimload":"load");return 1;}

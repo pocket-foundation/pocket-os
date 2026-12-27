@@ -275,7 +275,7 @@ static void render_playing(app_ctx_t *ctx, SDL_Renderer *r) {
         draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, (SDL_Color){0, 0, 0, 255});
         retroarch_render(r, 0, 0, SCREEN_W, SCREEN_H);
         games_ff_mark(ctx, r);
-        if (games_open_active()) { unsigned w, h; float ar; games_open_over(ctx, r, retroarch_peek_frame(&w, &h, &ar) != NULL); }
+        if (games_open_active()) games_open_over(ctx, r, games_open_fades() || games_shot_lit());
     }
     if (GO.state == STATE_REWIND) games_rw_render(ctx, r);
     if (GO.state == STATE_PAUSE) {

@@ -16,7 +16,7 @@ void games_open_load_end(void);
 void games_open_stop(app_ctx_t *ctx);        /* it could not start, or something is asked first */
 int  games_open_active(void);     /* from A until the game stands alone */
 void games_open_render(app_ctx_t *ctx, SDL_Renderer *r);   /* before the game runs */
-void games_open_over(app_ctx_t *ctx, SDL_Renderer *r, int picture);   /* over the running game; picture: it has drawn one */
+void games_open_over(app_ctx_t *ctx, SDL_Renderer *r, int picture);   /* over the running game; picture: it shows one, not black (a PSP or disc game loads behind black) */
 int  games_open_fades(void);      /* the game's first picture comes up: it stands still until it is alone */
 void games_open_free(void);       /* before the renderer goes */
 

@@ -31,6 +31,18 @@ SDL_Texture *games_shot_texture(SDL_Renderer *r) {
     return t;
 }
 
+int games_shot_lit(void) {
+    unsigned w, h; float ar;
+    const uint32_t *p = retroarch_peek_frame(&w, &h, &ar);
+    unsigned lit = 0, all = 0;
+    for (unsigned y = 1; p && y < h; y += 3)
+        for (unsigned x = y % 3; x < w; x += 3, ++all) {
+            uint32_t c = p[(size_t)y * w + x];
+            lit += (c >> 16 & 255) > 24 || (c >> 8 & 255) > 24 || (c & 255) > 24;
+        }
+    return lit * 50 > all;   /* 2 %: a speck in a corner while it loads is still a black screen */
+}
+
 uint32_t *games_shot_screen(void) {
     SDL_Texture *t = g_r ? games_shot_texture(g_r) : NULL, *was = g_r ? SDL_GetRenderTarget(g_r) : NULL;
     uint32_t *px = t ? malloc((size_t)SCREEN_W * SCREEN_H * 4) : NULL;
