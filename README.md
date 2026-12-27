@@ -1,37 +1,70 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/logo-lockup-dark.png">
-    <img src="images/logo-lockup.png" alt="PocketOS" width="360">
-  </picture>
+  <img src="images/hero.webp" width="100%" alt="PocketOS. Good things fit in your pocket. Three handhelds show a wall of game covers, the play time page and the music player.">
 </p>
 
 <p align="center">
-  <b>Games, music, videos, photos and books on your TrimUI Brick Pro.</b><br>
-  One simple system, made for buttons. No touch screen needed.
+  <b>PocketOS is a free system for the TrimUI Brick Pro.</b><br>
+  Games, music, videos, photos and books in one place, made for buttons.
 </p>
 
 <p align="center">
-  <a href="https://github.com/pocket-foundation/pocket-os/releases">Download</a> ·
-  <a href="#install">Install</a> ·
+  <a href="https://github.com/pocket-foundation/pocket-os/releases/latest"><img src="images/btn-download.png" height="44" alt="Download PocketOS"></a>
+  &nbsp;
+  <a href="#install"><img src="images/btn-install.png" height="44" alt="How to install"></a>
+</p>
+
+<p align="center">
+  <a href="#what-you-need">What you need</a> ·
   <a href="#add-your-games-and-media">Add games</a> ·
-  <a href="#questions-and-problems">Help</a> ·
-  <a href="https://ko-fi.com/tonysong">Support on Ko-fi</a>
+  <a href="#buttons">Buttons</a> ·
+  <a href="#update">Update</a> ·
+  <a href="#questions-and-problems">Help</a>
 </p>
 
-| | |
-| :---: | :---: |
-| ![Home](images/home-console.png) | ![Play Time](images/play-time-console.png) |
+## Pick a game. Keep your place.
 
-## What you get
+More than 25 systems, from Game Boy to PSP and Dreamcast, plus PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
 
-- **Games.** More than 25 systems, from Game Boy to PSP and Dreamcast, plus PortMaster. Save states, fast forward, rewind, cheats and screen effects. Continue where you stopped.
-- **Play Time.** See how long you played today, this week and in total, and mark games as finished.
-- **Music.** Albums, artists, playlists and an equalizer. Your music can keep playing while you play a game.
-- **Videos.** Subtitles, sound tracks, and it remembers where you stopped.
-- **Photos and books.** Albums, EPUB books, PDF files and comics.
-- **From your phone or computer.** Open a web page on the same Wi-Fi to copy files and enjoy your library. No app, no account.
+<p>
+  <img src="images/games.webp" width="100%" alt="Left: a wall of game covers with details of the chosen game. Right: the play time page, with the last 7 days as bars and the most played games.">
+</p>
+
+- **Made a mistake?** In many classic systems you can rewind and pick a moment from the last minutes.
+- **Slow part?** Hold `MENU` and `Right` to fast forward.
+- **Save any time.** Every quick save is a new one. It never replaces an older save.
+- **Play Time** shows how long you played today, this week and in total. Mark a game as finished when you are done.
+- **Cheats and screen effects** are in the game menu.
+
+## Your music comes along
+
+Albums, artists, playlists and an equalizer. Start a song, then start a game: the music can keep playing while you play.
+
+<p>
+  <img src="images/music.webp" width="100%" alt="Left: the music player with a large cover. Right: a wall of albums.">
+</p>
+
+## Also in your pocket
+
+Videos with subtitles, photo albums, EPUB books, PDF files and comics. The same buttons work everywhere, and the bottom of the screen always shows what they do.
+
+<p align="center">
+  <img src="images/tour.webp" width="720" alt="A slow tour: Home, videos, the photo wall, one photo, the book shelf, an open book and the control center.">
+</p>
+
+## Open it on your phone or computer
+
+Turn on the companion and open a web page on the same Wi-Fi. Copy files to the card without taking it out, play your music and videos, or read a book. No app, no account.
+
+<p>
+  <img src="images/companion.webp" width="100%" alt="The web companion: the home page on a computer and the music player on a phone.">
+</p>
+
+## Calm by design
+
 - **Safe updates.** A new version goes beside the old one. If it does not start, the handheld goes back to the version that worked. Nothing is installed without your yes.
-- **Private.** No account, no ads. Incognito mode when you want it.
+- **Private.** No account and no ads. Turn on Incognito when you want nothing remembered.
+- **Your buttons.** Choose whether `A` or `B` confirms in PocketOS. Games keep their own buttons.
+- **Easy to leave.** PocketOS runs from the card. Turn the handheld off, take the card out, and the original system is back.
 
 ## What you need
 
@@ -39,10 +72,10 @@
 - A **microSD card** of 16 GB or more, from a brand you trust.
 - A computer with a card reader.
 
+## Install
+
 > [!WARNING]
 > Installing **erases the whole microSD card**. Copy your games, saves and photos somewhere else first, or use a new card.
-
-## Install
 
 ### macOS and Linux: one line
 
@@ -129,10 +162,10 @@ PlayStation works without one, but more games run well with, for example, `scph5
 
 | Press | To |
 | :--- | :--- |
-| `A` / `B` | open / go back |
+| `A` / `B` | open / go back (you can swap them in **Settings › Buttons**) |
 | `Y` | options |
-| `MENU` | quick settings; in a game, the game menu |
-| Hold `POWER` | sleep, restart or turn off |
+| `MENU` | control center; in a game, the game menu |
+| Hold `POWER` | sleep, restart or power off |
 
 The bottom of every screen shows what the buttons do there.
 
@@ -191,7 +224,7 @@ Phone and handheld must be on the same Wi-Fi, not a guest network. Check that th
 
 PocketOS is free. If it makes your handheld better, you can buy me a coffee. Thank you!
 
-<a href="https://ko-fi.com/tonysong"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support PocketOS on Ko-fi" height="36"></a>
+<a href="https://ko-fi.com/tonysong"><img src="images/btn-kofi.png" height="44" alt="Support PocketOS on Ko-fi"></a>
 
 ## Good to know
 
@@ -199,6 +232,7 @@ PocketOS is free. If it makes your handheld better, you can buy me a coffee. Tha
 - It is not connected with TrimUI, Nintendo, Sega, Sony or any other company named here. The names belong to their owners.
 - PocketOS is free software under the [AGPL-3.0](LICENSE). The source is in this repository ([BUILDING.md](BUILDING.md)).
 - It uses the work of many others under their own licences: [the full list, with links to every original project](SOURCES.md).
+- All games, songs, videos, photos and books in the pictures are made up.
 
 ### Want to change something?
 
