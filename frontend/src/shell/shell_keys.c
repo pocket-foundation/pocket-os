@@ -15,7 +15,7 @@
  *
  * Side switch: core/side_switch.h gives on / off; prefs side_fn says what on
  * means. Applied at start, on each flip with a toast. The UI also starts anew
- * after each port, so a mute or unmute by hand (volume keys, Control Center)
+ * after each port, so a mute or unmute by hand (A on the Control Center's volume)
  * is kept in <run>/side-hand until the switch is moved or the handheld is off.
  * Starting muted by the switch is said once: no sound must not look broken. */
 #define _POSIX_C_SOURCE 200809L
@@ -107,7 +107,7 @@ static int hand_path(char *p, size_t cap) {
     return 1;
 }
 
-static int switch_mutes(void) { return g_on == 1 && (g_fn == SIDE_FN_SILENT || g_fn == SIDE_FN_STEALTH); }
+int keys_switch_mutes(void) { return g_on == 1 && (g_fn == SIDE_FN_SILENT || g_fn == SIDE_FN_STEALTH); }
 
 static void hand_restore(void) {   /* at start, after the switch was applied */
     char p[256];
@@ -120,12 +120,12 @@ static void hand_restore(void) {   /* at start, after the switch was applied */
         }
         fclose(fp);
     }
-    g_say = sys_hw_speaker_muted() && switch_mutes() && !getenv("POCKET_RESUME");
+    g_say = sys_hw_speaker_muted() && keys_switch_mutes() && !getenv("POCKET_RESUME");
     fprintf(stderr, "[PocketOS] sound at start: %s%s\n", sys_hw_speaker_muted() ? "muted" : "on", g_hand >= 0 ? " (set by hand)" : "");
 }
 
 static void hand_note(void) {
-    int muted = sys_hw_speaker_muted(), hand = muted != switch_mutes() ? muted : -1;
+    int muted = sys_hw_speaker_muted(), hand = muted != keys_switch_mutes() ? muted : -1;
     char p[256];
     if (hand == g_hand || !hand_path(p, sizeof(p))) return;
     g_hand = hand;

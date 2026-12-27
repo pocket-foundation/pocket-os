@@ -53,6 +53,7 @@ const game_console_t *games_lib_console(int con_idx);
 int                   games_sys_find(const char *dirname);
 /* 1 when the system's libretro core is installed (ports: always 0 until the launcher lands). */
 int                   games_lib_core_ready(int con_idx);
+const char           *games_core_version(const char *so);   /* games_corever.c; "" = not known */
 
 /* ---- library (games_library.c) ---- */
 void                  games_lib_rescan(void);

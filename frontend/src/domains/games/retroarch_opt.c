@@ -25,6 +25,7 @@ static const struct { const char *key, *val; } OWN[] = {
     {"ppsspp_texture_mipmaps", "enabled"},                  /* the GE8300 has little memory bandwidth (ours, in the package) */
     {"ppsspp_analog_is_circular", "enabled"},               /* our stick gives a circle (0.7 / 0.7 at a full diagonal), */
                                                             /* games expect a square and would walk, not run */
+    {"fbneo-hiscores", "disabled"},                         /* they would sit in the save states with addresses of this run */
     {"reicast_per_content_vmus", "VMU A1"},                 /* a memory card per game, with the other saves */
     {"reicast_anisotropic_filtering", "off"},               /* like the psp one */
     {"reicast_analog_stick_deadzone", "0%"},                /* pocket-inputd has one */

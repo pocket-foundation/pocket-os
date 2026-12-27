@@ -48,6 +48,9 @@ void        shell_set_fullscreen(app_ctx_t *ctx, int fs);
 void        shell_toast(app_ctx_t *ctx, const char *msg, int is_error);
 void        shell_open_clock(app_ctx_t *ctx);     /* settings › date & time, on the date (shell/clock_prompt.c) */
 void        shell_restart(app_ctx_t *ctx);   /* "restarting…" screen, then reboot (shell/first_boot.c) */
+/* 1: a backup runs, so "Stop it?" is on screen now; `go` runs if the answer is yes (shell/power_menu.c).
+ * 0: nothing would be stopped, just go on. `yes` is the label of that key. */
+int         shell_ask_backup(app_ctx_t *ctx, const char *yes, void (*go)(app_ctx_t *ctx));
 int         shell_overlay_visible(const app_ctx_t *ctx);  /* toast, volume/brightness OSD or Control Center on screen */
 int         shell_overlay_modal(const app_ctx_t *ctx);    /* the same minus the OSD and toasts (those fit the game fast path) */
 int         shell_hud_active(const app_ctx_t *ctx);       /* volume/brightness OSD or a toast on screen */

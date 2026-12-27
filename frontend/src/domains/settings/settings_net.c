@@ -21,7 +21,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 
 #define NET_BIN "/usr/libexec/pocketos/pocket-net"
 #define OUT_CAP 16384
@@ -81,7 +80,7 @@ static char *run_capture(char *const argv[], const char *in, int *rc) {
     posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
     posix_spawn_file_actions_addclose(&fa, op[0]);
     pid_t pid;
-    int e = posix_spawn(&pid, argv[0], &fa, NULL, argv, environ);
+    int e = fsx_spawn(&pid, argv[0], &fa, argv);
     posix_spawn_file_actions_destroy(&fa);
     close(op[1]);
     if (in) close(ip[0]);

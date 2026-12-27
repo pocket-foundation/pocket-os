@@ -6,6 +6,7 @@
  * and turns "set by itself" off. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_priv.h"
+#include "core/ui.h"
 #include "core/clock.h"
 #include "core/kb.h"
 #include "core/prefs.h"
@@ -118,8 +119,7 @@ static void save(app_ctx_t *ctx) {
 void settings_time_on_action(app_ctx_t *ctx, input_action_t act) {
     if (act == ACT_BACK || act == ACT_QUICK) { g_mode = TE_NONE; g_have_date = 0; g_chain = 0; return; }
     if (g_mode == TE_TZ) {
-        if (act == ACT_UP && g_tz_sel > 0) --g_tz_sel;
-        if (act == ACT_DOWN && g_tz_sel < CLOCK_TZ_COUNT - 1) ++g_tz_sel;
+        ui_list_nav(act, &g_tz_sel, CLOCK_TZ_COUNT, TROWS);
         ui_scroll_follow(&g_tz_top, g_tz_sel, TROWS, CLOCK_TZ_COUNT);
         if (act == ACT_CONFIRM) {
             sys_prefs_t p = *prefs_get();
@@ -138,7 +138,7 @@ void settings_time_on_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 const char *settings_time_hint(void) {
-    if (g_mode == TE_TZ) return "[Up/Down] Choose  [A] Set  [B] Cancel";
+    if (g_mode == TE_TZ) return "[Up/Down] Choose  [Left/Right] Page  [A] Set  [B] Cancel";
     if (g_mode != TE_NONE) return "[Up/Down] Change  [Left/Right] Field  [A] Save  [B] Cancel";
     return NULL;
 }

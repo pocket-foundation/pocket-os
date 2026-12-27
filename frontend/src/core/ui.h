@@ -15,6 +15,7 @@
  * serves both. Chosen on first boot (default console), changed in settings ›
  * look › interface. prefs: ui_mode, ui_text. POCKETOS_UI_MODE=modern|console
  * overrides it for snapshots. */
+#include "core/types.h"
 
 typedef enum { UI_CONSOLE = 0, UI_MODERN = 1 } ui_mode_t;
 
@@ -59,6 +60,10 @@ int                 ui_rows_fit(int h, int row_h, int gap);
  * least amount; then it is clamped to [0, max(0, count - visible)]. Keep *first
  * in persistent state and reset it to 0 when the list's content changes. */
 void                ui_scroll_follow(int *first, int sel, int visible, int count);
+/* The cursor of every list of rows: Up / Down a row, Left / Right and L2 / R2 a page (held: they
+ * repeat), stopping at both ends. 1 = it was one of these keys. A list whose Left / Right do
+ * something else (tabs, a value) handles those before it calls this. */
+int                 ui_list_nav(input_action_t act, int *sel, int count, int page);
 /* Scale a console px value by the text-size step (1.00 / 1.15 / 1.30);
  * modern ui returns px unchanged. */
 int                 ui_px(int px);

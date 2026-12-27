@@ -68,7 +68,8 @@ With all of them the test player drew 50 pictures/s in the fight. With one switc
 - **Problem:** the core drew into a buffer, the UI scaled that with the GPU into a 1024 × 768 page, and the screen read the full page.
 - **Fix:** the core draws into the page itself (`retroarch_direct.c`, `retroarch_show.c`; patch `0015` turns the picture the right way up). With the look `soft` the page is only 480 × 360, and the display engine enlarges it while it is shown (`fbdev_pan.c`).
 - **Gain:** without frameskip 55.5 → 59.4 pictures/s and 93 → 99 % speed for the small page alone. Core time 16.4 → 13.7 ms.
-- **Trade-off:** only `soft` can use the small page. We did not change anyone's look: `sharp` stays the default and keeps its own scaling pass. To turn it off, choose another look.
+- **Trade-off:** only `soft` can use the small page. Since 2026-12-27 `soft` is what PSP starts with (`games_fx_sys.c`; the user found `sharp` jagged: 480 x 272 grows 2.13 times, so nearest neighbour makes pixels of 2 and 3). A look saved before that stays. To turn it off, choose another look.
+- **A page is wiped before the core's first picture in it:** while a game loads, PPSSPP hands over pictures it never drew, and the panel showed what the memory held (old screens, flickering from page to page).
 
 ### 2.4 Volume bar and messages on their own display layer
 

@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Once-per-boot system checks (docs/system-maintenance.md), run from the shell's
  * frame hook, never from a timer:
- *   - first-boot setup wizard while <prefs dir>/setup-done is missing; an
- *     existing settings.conf means an existing user: the flag is written and the
- *     wizard skipped. The wizard replaces the clock prompt on that boot.
+ *   - first-boot setup wizard while <prefs dir>/setup-done is missing, so
+ *     turned off half way it comes back. The wizard replaces the clock prompt on that boot.
  *   - "updated to vX" / "update failed, kept vY" after an OTA restart.
  *   - the card's data partition could not be read (S06pocket-growroms leaves it
  *     alone and writes card-error): say so, and no setup, its answers would be lost.
@@ -24,25 +23,19 @@
 static int    g_decided, g_setup, g_card, g_toasted, g_spaced;
 static Uint32 g_space_at;
 
-void shell_restart(app_ctx_t *ctx) { shell_power_request(ctx, SHELL_POWER_RESTART); }
+static void restart_now(app_ctx_t *ctx) { shell_power_request(ctx, SHELL_POWER_RESTART); }
+void shell_restart(app_ctx_t *ctx) { if (!shell_ask_backup(ctx, "Stop and restart", restart_now)) restart_now(ctx); }
 
 static int setup_needed(void) {
     if (dev_snapshot_active()) {
         const char *e = getenv("POCKETOS_SETUP");
         return e && e[0] == '1';
     }
-    char d[480], flag[512], conf[512];
+    char d[480], flag[512];
     prefs_dir(d, sizeof(d));
     if (!d[0] || !strcmp(d, "/tmp")) return 0;   /* no card: nowhere to remember the answer */
     snprintf(flag, sizeof(flag), "%s/setup-done", d);
-    snprintf(conf, sizeof(conf), "%s/settings.conf", d);
-    if (access(flag, F_OK) == 0) return 0;
-    if (access(conf, F_OK) == 0) {   /* set up before the wizard existed */
-        FILE *fp = fopen(flag, "w");
-        if (fp) { fputs("1\n", fp); fclose(fp); }
-        return 0;
-    }
-    return 1;
+    return access(flag, F_OK) != 0;   /* until it was finished: turned off half way, it comes back */
 }
 
 static int card_unreadable(void) {

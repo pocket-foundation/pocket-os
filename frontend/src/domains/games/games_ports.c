@@ -86,7 +86,13 @@ int games_port_launch(const char *script_path, const char *title, int tab_con, i
     return 0;
 }
 
+static void open_portmaster(app_ctx_t *ctx, int sel);
+static int g_pm_sel;
+static void open_portmaster_go(app_ctx_t *ctx) { open_portmaster(ctx, g_pm_sel); }
+
 static void open_portmaster(app_ctx_t *ctx, int sel) {
+    g_pm_sel = sel;
+    if (shell_ask_backup(ctx, "Stop and start", open_portmaster_go)) return;   /* a port ends this program, the backup with it */
     char p[600], err[128] = "";
     snprintf(p, sizeof(p), "%s/PortMaster/PortMaster.sh", games_ports_dir());
     if (games_port_launch(p, "PortMaster", games_ports_con(), sel, err, sizeof(err)) != 0) shell_toast(ctx, err, 1);

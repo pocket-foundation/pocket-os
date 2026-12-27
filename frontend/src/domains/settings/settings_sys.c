@@ -115,6 +115,13 @@ int settings_sys_busy(void) {
            j.kind == JOB_RESTORE || j.kind == JOB_RESET;
 }
 
+int settings_backup_running(void) {
+    job_state_t j;
+    job_get(&j);
+    return j.running && j.kind == JOB_BACKUP;
+}
+void settings_backup_stop(void) { if (settings_backup_running()) job_cancel(); }
+
 /* ---------------- shared helpers ---------------- */
 
 const char *sys_version(void) {

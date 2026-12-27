@@ -222,7 +222,19 @@ def bios():
     assert p.wait(90) == 0 and c.files() == [], c.files()
 
 
-CASES = [accident, twelve, newest, once, twice, menu, stateless, full, cut, here, bios]
+def slim():
+    """FBNeo: new states are the complete ones, one from 1.0.0 (without the pictures of CPS3 games) still loads, and the next is complete"""
+    c, fb = Card("slim"), {"FAKE_SLIM": "1"}
+    seed(c, "6", 6000, kb=700 - 64)
+    did = c.play(["fn-x"] + SOME + ["fn-x"] + SOME + ["fn-y"] + SOME, fb)
+    kinds = [k for k, _ in did]
+    assert ("slimload", 6000) in did and "save" in kinds and "slimsave" not in kinds and "mixup" not in kinds, did
+    assert os.path.getsize(c.st + "Counter.state7") == 700 * 1024
+    did = c.play(["fn-x"] + SOME + ["fn-x"] + SOME, fb)
+    assert "load" in [k for k, _ in did] and "slimload" not in [k for k, _ in did], did
+
+
+CASES = [slim, accident, twelve, newest, once, twice, menu, stateless, full, cut, here, bios]
 
 
 def run(f):

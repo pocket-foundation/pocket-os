@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #define OSD_DURATION_MS       1600u
+#define OSD_NOTE_MS           2600u   /* with a line to read */
 #define TOAST_INFO_MS         2400u
 #define TOAST_ERR_MS          3200u
 
@@ -18,17 +19,19 @@ int osd_is_active(const osd_state_t *osd) {
     return osd && osd->kind != OSD_NONE && (Sint32)(osd->until_ms - SDL_GetTicks()) > 0;
 }
 
-void osd_show_volume(osd_state_t *osd, int vol, int max_vol) {
+void osd_show_volume(osd_state_t *osd, int vol, int max_vol, const char *note) {
     osd->kind = OSD_VOLUME;
     osd->value = vol;
     osd->max_val = max_vol > 0 ? max_vol : 100;
-    osd->until_ms = SDL_GetTicks() + OSD_DURATION_MS;
+    osd->note = note;
+    osd->until_ms = SDL_GetTicks() + (note ? OSD_NOTE_MS : OSD_DURATION_MS);
 }
 
 void osd_show_brightness(osd_state_t *osd, int pct) {
     osd->kind = OSD_BRIGHTNESS;
     osd->value = pct;
     osd->max_val = 100;
+    osd->note = NULL;
     osd->until_ms = SDL_GetTicks() + OSD_DURATION_MS;
 }
 
@@ -61,9 +64,11 @@ void osd_render(const osd_state_t *osd, SDL_Renderer *r, font_ctx_t *f, const th
     SDL_Color ink = (is_vol && val > 100) ? th->danger_ink : th->text;
 
     if (ui_console()) {   /* icon, 18 px bar, value at 24 px; under the band (on it while a toast shows) */
-        const int w = 560, h = 64, x = (SCREEN_W - w) / 2, y = toast_up ? 6 : ui_m()->topbar_h + 8, cy = y + h / 2;
+        const char *note = is_vol ? osd->note : NULL;
+        const int w = 560, h = note ? 86 : 64, x = (SCREEN_W - w) / 2, y = toast_up ? (note ? 4 : 6) : ui_m()->topbar_h + 8;
+        const int cy = y + (note ? 28 : h / 2);
         kb_panel_box(r, th, x, y, w, h);
-        sprite_icon(r, is_vol ? (val <= 0 ? ICON_MUTE : ICON_VOL) : ICON_SUN, 32, x + 42, cy, val == 0 && is_vol ? th->muted : ink);
+        sprite_icon(r, is_vol ? (val <= 0 || note ? ICON_MUTE : ICON_VOL) : ICON_SUN, 32, x + 42, cy, val == 0 && is_vol ? th->muted : ink);
         int bx = x + 76, bw = w - 76 - 130;
         kb_bar(r, bx, cy - 9, bw, 18, (double)val / max_val, th->track, is_vol ? (val > 100 ? th->danger : th->text) : th->text);
         if (is_vol && max_val > 100) draw_rrect(r, bx + 100 * bw / max_val - 2, cy - 15, 4, 30, 2, th->control);
@@ -71,6 +76,7 @@ void osd_render(const osd_state_t *osd, SDL_Renderer *r, font_ctx_t *f, const th
         if (is_vol && val == 0) snprintf(vb, sizeof(vb), "Muted");
         else snprintf(vb, sizeof(vb), "%d%%", val);
         font_draw_tnum_right(f, r, vb, x + w - 26, kb_ty(cy, 24), 24, FONT_SEMIBOLD, (is_vol && val == 0) ? th->muted : ink);
+        if (note) font_draw_ellipsis(f, r, note, bx, kb_ty(y + 64, 20), w - 76 - 26, 20, FONT_MEDIUM, th->text);
         return;
     }
     const int x = 292, y = TOPBAR_H + 8, w = 440, h = 60;   /* under the band; the toast sits on it */

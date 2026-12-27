@@ -5,6 +5,7 @@
 #include "domains/games/games_cheats_priv.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/games_ui.h"
+#include "core/ui.h"
 #include "core/icons.h"
 #include "core/osk.h"
 
@@ -68,11 +69,8 @@ int gc_picker_action(app_ctx_t *ctx, input_action_t act) {
         return 0;
     }
     int n = items(), s = g_gc.pk_sel;
+    if (ui_list_nav(act, &g_gc.pk_sel, n, 4)) return 0;
     switch (act) {
-    case ACT_UP:   if (s > 0) g_gc.pk_sel--; break;
-    case ACT_DOWN: if (s < n - 1) g_gc.pk_sel++; break;
-    case ACT_L2:   g_gc.pk_sel = s > 4 ? s - 4 : 0; break;
-    case ACT_R2:   g_gc.pk_sel = s + 4 < n ? s + 4 : n - 1; break;
     case ACT_CTX:  if (has_search()) open_search(); break;
     case ACT_BACK: close_picker(); break;
     case ACT_CONFIRM: {

@@ -79,9 +79,7 @@ const char *notify_hint(void) {
 
 void notify_action(app_ctx_t *ctx, input_action_t act) {
     fake_seed();
-    if (act == ACT_UP && ctx->notif_sel > 0) ctx->notif_sel--;
-    else if (act == ACT_DOWN && ctx->notif_sel < g_count - 1) ctx->notif_sel++;
-    else if (act == ACT_SEC && g_count) { g_count = 0; g_head = 0; ctx->notif_sel = 0; }
+    if (!ui_list_nav(act, &ctx->notif_sel, g_count, 5) && act == ACT_SEC && g_count) { g_count = 0; g_head = 0; ctx->notif_sel = 0; }
 }
 
 static void when(const note_t *n, char *out, size_t cap) {

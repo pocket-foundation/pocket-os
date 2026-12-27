@@ -25,10 +25,13 @@ static void file_path(char *out, size_t cap) {
     snprintf(out, cap, "%s/game-display.tsv", d[0] ? d : "/tmp");
 }
 
-/* The look a system starts with: the game boys get their own screens (user decision 2026-12-23). */
+/* The look a system starts with: the game boys get their own screens (user decision 2026-12-23);
+ * PSP is smoothed (the user, 2026-12-27: jagged): 480 x 272 grows 2.13 times, so square pixels come out uneven, and
+ * soft is the faster way as well (docs/psp-performance.md 2.3). */
 void games_fx_sys_defaults(void) {
     static const struct { const char *folder; ra_shader_t s; } own[] = {
         {"gb", RA_SHADER_GENTLE}, {"gbc", RA_SHADER_GENTLE}, {"gba", RA_SHADER_GENTLE},
+        {"psp", RA_SHADER_SOFT},
     };
     ra_fx_cfg_t *fx = ra_fx_cfg();
     fx->shader = RA_SHADER_SHARP;

@@ -84,9 +84,8 @@ static void main_action(app_ctx_t *ctx, input_action_t act) {
     if (n <= 0) return;
     if (g_cv.cur >= n) g_cv.cur = n - 1;
     const cov_row_t *o = &v[g_cv.cur];
-    if (act == ACT_UP) { if (g_cv.cur > 0) --g_cv.cur; }
-    else if (act == ACT_DOWN) { if (g_cv.cur < n - 1) ++g_cv.cur; }
-    else if (act == ACT_CONFIRM && o->kind == CR_LOOK) { g_cv.tab = CT_FIX; g_cv.fix = 0; }
+    if (ui_list_nav(act, &g_cv.cur, n, 5)) return;
+    if (act == ACT_CONFIRM && o->kind == CR_LOOK) { g_cv.tab = CT_FIX; g_cv.fix = 0; }
     else if (act == ACT_CONFIRM && o->kind == CR_GO) {
         if (art_pref_scope() == ART_SCOPE_REPLACE) cov_sheet_ask(CH_ASK_REPLACE, NULL);
         else cov_start(ctx, NULL, art_auto_scope(NULL));

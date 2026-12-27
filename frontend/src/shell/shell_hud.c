@@ -18,7 +18,7 @@ static Uint32 mix(Uint32 h, Uint32 v) { return (h ^ v) * 16777619u; }
 
 Uint32 shell_hud_stamp(const app_ctx_t *ctx) {
     Uint32 h = 2166136261u, now = SDL_GetTicks();
-    if (osd_is_active(&ctx->osd)) h = mix(mix(mix(h, (Uint32)ctx->osd.kind), (Uint32)ctx->osd.value), (Uint32)ctx->osd.max_val);
+    if (osd_is_active(&ctx->osd)) h = mix(mix(mix(h, (Uint32)ctx->osd.kind), (Uint32)ctx->osd.value), (Uint32)ctx->osd.max_val + (ctx->osd.note ? 1000u : 0u));
     if (toast_is_active(&ctx->toast)) {
         const toast_state_t *t = &ctx->toast;
         h = mix(h, 0x100u + (Uint32)t->is_error);

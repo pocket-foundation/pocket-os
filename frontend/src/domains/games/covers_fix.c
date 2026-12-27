@@ -43,11 +43,7 @@ void cov_fix_action(app_ctx_t *ctx, input_action_t act) {
     (void)ctx;
     if (n <= 0) return;
     if (*s >= n) *s = n - 1;
-    if (act == ACT_UP) { if (*s > 0) --*s; }
-    else if (act == ACT_DOWN) { if (*s < n - 1) ++*s; }
-    else if (act == ACT_L2 || act == ACT_LEFT) *s = *s > 5 ? *s - 5 : 0;
-    else if (act == ACT_R2 || act == ACT_RIGHT) *s = *s + 5 < n ? *s + 5 : n - 1;
-    else if (act == ACT_CONFIRM) {
+    if (!ui_list_nav(act, s, n, 5) && act == ACT_CONFIRM) {
         art_game_t g;
         art_data_game(*s, &g);
         cov_sheet_fix(&g);

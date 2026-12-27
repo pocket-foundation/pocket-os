@@ -46,7 +46,7 @@ PPSSPP also needs data files (system fonts, per-game fixes, tables): `/usr/share
 
 Patches are carried for PPSSPP (above) and FBNeo: `os/package/libretro-fbneo/0001-faster-z80-qsound-and-cps-tiles.patch` (20 % less time per CPS2 frame, same picture and sound; rebuild one core with `build-image.sh --dev=libretro-fbneo`, which writes `output/images/roms-partition/cores/`). Full commit hashes are in each `.mk`; each `.hash` holds the SHA-256 of the archive and of the licence files.
 
-All 16 cores are enabled in `os/configs/common.config`.
+All 17 cores are enabled in `os/configs/common.config`. **After updating a core**, change its line in `frontend/src/domains/games/games_corever.c` too (the version shown in Emulation settings › Systems); `check-architecture.sh` fails until it matches.
 
 ## Licences
 
@@ -156,6 +156,7 @@ Build time (16 threads, cold ccache, in `pocketos-builder-ctr`): each small core
 
 ## Known gaps (UI side, not changed here)
 
+- **FBNeo states:** always answer `GET_AUDIO_VIDEO_ENABLE`. No answer means online play to it: smaller states without the CPS3 pictures. States up to 1.0.0 are of that kind; `retroarch_unserialize()` knows them by their size.
 - **Zipped ROMs:** `games_archive.c` handles them. fbneo, mame2003_plus (and any `fbneo_`/`mame*`/`neogeo*` core) get the `.zip`/`.7z` untouched. For every other core a `.zip` is extracted before `retro_load_game`: the first member whose extension is in the core's `retro_system_info.valid_extensions` (any non-archive member if the core lists none) is written to `/tmp/pocketos/rom-cache/<hash>/` (override: `POCKETOS_ROM_CACHE`), using the member basename only (path traversal ignored). Limits: 256 MiB per member, 4096 central-directory entries scanned, no zip64, no encrypted entries, stored/deflate only, CRC and size verified against real output (lying headers are rejected). Extraction is synchronous (cartridge ROMs only; disc systems do not offer `.zip`). The temp file is deleted right after load for `need_fullpath = false` cores, else on `retroarch_stop` / exit; stale cache dirs from crashes are purged on the next extraction. `.srm`/`.state` files are named after the archive basename. `.7z` is only offered for systems whose core reads it itself (arcade/fbneo/neogeo); it was dropped from `gba`. Multi-file archives (cue+bin) are unsupported, so `segacd` no longer offers `.zip`.
 - `games_systems.c` still has a comment saying no cores ship in the image.
 

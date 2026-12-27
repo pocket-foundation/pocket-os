@@ -168,12 +168,13 @@ void games_bios_sheet_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) 
             draw_rrect(r, rx - tw, cy - (gpx + 12) / 2, tw, gpx + 12, 10, chip);
             font_draw_center(f, r, tag, rx - tw / 2, kb_ty(cy, gpx), gpx, FONT_BOLD, th->text);
         }
-        font_draw_ellipsis(f, r, g_rows[i].text, x + 40, kb_ty(cy, npx), rx - tw - 16 - (x + 40), npx, FONT_BOLD,
-                           th->text);
+        int room = rx - tw - 16 - (x + 40), fpx = npx;   /* a name to copy exactly: smaller before it is cut */
+        while (fpx > 16 && font_measure(f, g_rows[i].text, fpx, FONT_BOLD) > room) --fpx;
+        font_draw_ellipsis(f, r, g_rows[i].text, x + 40, kb_ty(cy, fpx), room, fpx, FONT_BOLD, th->text);
         y += h;
     }
     y += 6 + 14;
-    const char *note = g_samples ? "A few classic games use samples for sound effects"
+    const char *note = g_samples ? "For a few classic games \xC2\xB7 zip stays zipped"
                      : g_zip ? "Names must match exactly \xC2\xB7 zip stays zipped" : "Names must match exactly";
     font_draw_ellipsis(f, r, note, TX, y, TW, gpx, FONT_SEMIBOLD, th->muted);
 }

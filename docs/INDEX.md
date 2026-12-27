@@ -33,7 +33,7 @@
 | `docs/web-companion-v2-mock.html` | **Live** | Clickable preview of the new web companion, phone / tablet / computer |
 | `docs/save-states-mock.html` | **Live** | Preview of the save states app (built 2026-12-26) |
 | `docs/covers-app-mock.html` | **Live** | Preview of the Covers app (built 2026-12-26) |
-| `docs/releases-repo/README.md` | **Live** | The end-user README for the public release repo, with its pictures (written, not published) |
+| `docs/releases-repo/README.md` | **Live** | The front page of the public repo: user guide, pictures and the one-line installer (published with 1.0.0) |
 | `docs/ux/console-ui.md` | **Live** | Two interfaces over the same screens: Console UI (Roomy, default) and Modern UI (Keybed); size table, first-boot choice, settings rows, how a screen supports both (`core/ui.h` metrics, `kb_row` + `kb_row_fg`, `core/motion.h`), testing |
 | `docs/ux/console-icons.md` | **Live** | Games system badges and icons: pixel letter badges ("PS", "NES") from the built-in 5 × 7 face (`GLYPH[]`, `BADGE[]` overrides, whole-pixel scale, pixel bold), the remaining line icons (`SRC[]`), the shared texture cache, where each is drawn and with which box, and how to add a system or a glyph |
 | `docs/pocketos-console-icons-flat-mock.html` | **Historical** | Console icons, all 21 systems, three ways side by side at 96 / 58 / 26 px in one ink: `now` (shipped 2-unit round stroke), `flat` (filled silhouette with knocked-out details) and `mark` (filled, denser: the console's real face and proportions); path strings are already in the renderer's `M L H V A Z` subset, not shipped: replaced by pixel letter badges (2026-12-13) |

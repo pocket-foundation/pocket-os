@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "core/sys_hw.h"
+#include "core/fsx.h"
 #include "core/sys_hw_priv.h"
 #include "core/audio_out.h"
 #include "core/later.h"
@@ -17,7 +18,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 
 static int g_brightness = 80;
 static int g_volume     = 80;
@@ -68,7 +68,7 @@ int sys_hw_run(const char *const argv[]) {
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
     posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    int rc = posix_spawnp(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+    int rc = fsx_spawn(&pid, argv[0], &fa, (char *const *)argv);
     posix_spawn_file_actions_destroy(&fa);
     if (rc != 0) return -1;
     int st = 0;
@@ -160,6 +160,8 @@ static int headphones_in(void) {
     fclose(fp);
     return strncmp(buf, "headphones", 10) == 0;
 }
+
+int sys_hw_speaker_out(void) { return !headphones_in(); }
 
 /* Bluetooth sink: the master level (0..100, 0 = mute) drives bluealsa's software
  * volume for that device (docs/bluetooth-audio.md). */

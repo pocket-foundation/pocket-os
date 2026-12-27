@@ -151,7 +151,8 @@ void cc_open(app_ctx_t *ctx);
 void cc_action(app_ctx_t *ctx, input_action_t act);
 /* Volume step (keys, the Control Center slider): silent (mute) ends first, then
  * the level moves from where it was kept. */
-void cc_volume_step(app_ctx_t *ctx, int delta);
+const char *cc_volume_step(app_ctx_t *ctx, int delta);   /* NULL, or why it still can't be heard */
+int  keys_switch_mutes(void);                         /* the side switch stands on a function that silences the speaker */
 const char *cc_hint(const app_ctx_t *ctx);   /* hint bar while the Control Center is open */
 
 /* Screenshots (screenshot.c): capture this or the next frame, PNG off-thread. */

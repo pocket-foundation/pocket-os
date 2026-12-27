@@ -8,6 +8,7 @@
 #include "domains/ebook/ebook_find.h"
 #include "domains/ebook/ebook_marks.h"
 #include "domains/ebook/ebook_pages.h"
+#include "core/ui.h"
 #include "core/kb.h"
 #include "core/motion.h"
 #include "core/osk.h"
@@ -84,13 +85,6 @@ void em_scroll(int sel, int vis, int *scroll) {
     if (*scroll < 0) *scroll = 0;
 }
 
-static void move(input_action_t act, int n, int *sel) {
-    if (act == ACT_UP && *sel > 0) (*sel)--;
-    else if (act == ACT_DOWN && *sel < n - 1) (*sel)++;
-    else if (act == ACT_L2 || act == ACT_LEFT) { *sel -= 6; if (*sel < 0) *sel = 0; }
-    else if (act == ACT_R2 || act == ACT_RIGHT) { *sel += 6; if (*sel > n - 1) *sel = n - 1; }
-}
-
 /* Nothing to list: one line (and how to get some) in the middle of the list area. */
 static void empty_msg(app_ctx_t *ctx, SDL_Renderer *r, int x, int w, int list_y, int pb, const char *msg, const char *how) {
     font_ctx_t *f = app_font(ctx);
@@ -114,7 +108,7 @@ void eb_marks_action(app_ctx_t *ctx, input_action_t act) {
     int n = bm_count();
     if (act == ACT_BACK) { em_set_view(MV_MAIN); return; }
     if (act == ACT_SEC) { eb_menu_close(); return; }   /* Y: the reader menu key closes it */
-    move(act, n, &g_msel);
+    ui_list_nav(act, &g_msel, n, 6);
     if (n <= 0) return;
     if (act == ACT_CONFIRM) {
         const es_mark_t *m = bm_get(g_msel);
@@ -202,7 +196,7 @@ void eb_hits_action(app_ctx_t *ctx, input_action_t act) {
     int n = sr_count();
     if (act == ACT_BACK) { sr_cancel(); em_set_view(MV_MAIN); return; }
     if (act == ACT_SEC) { sr_cancel(); eb_menu_close(); return; }
-    move(act, n, &g_hsel);
+    ui_list_nav(act, &g_hsel, n, 6);
     if (act == ACT_CONFIRM && n > 0) {
         const sr_hit_t *h = sr_hit(g_hsel);
         sr_cancel();

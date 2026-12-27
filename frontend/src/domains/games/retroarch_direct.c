@@ -190,7 +190,7 @@ static int fits(SDL_Rect d, int fw, int fh) { return d.w > 0 && d.h > 0 && d.x >
 static struct { int w, h, rows, top, last; } g_small;
 static struct { unsigned w, h; float ar; } g_pic;   /* the gpu's last picture */
 
-void retroarch_direct_aim(long off, int stride, int fw, int fh, int over) {
+void retroarch_direct_aim(void *mem, long off, int stride, int fw, int fh, int over, int full) {
     ra_show_target(off);
     g_small.w = 0;
     if (off < 0 || over || g_hud || !g_pic.w || ra_fx_cfg()->shader != RA_SHADER_SOFT) return;
@@ -198,7 +198,10 @@ void retroarch_direct_aim(long off, int stride, int fw, int fh, int over) {
     place(g_pic.w, g_pic.h, g_pic.ar, fw, fh, &d);
     int w = (int)g_pic.w, h = (int)g_pic.h, rows = w * fh / fw, top = (rows - h) / 2;
     if (d.x || d.w != fw || rows * fw != w * fh || rows < h || abs(h * fw / w - d.h) > 2) return;
-    if (ra_show_into(off + (long)top * stride, w, h, stride)) { g_small.w = w; g_small.h = h; g_small.rows = rows; g_small.top = top; }
+    if (!ra_show_into(off + (long)top * stride, w, h, stride)) return;
+    g_small.w = w; g_small.h = h; g_small.rows = rows; g_small.top = top;
+    /* A core hands over pictures it never drew while it still loads (PPSSPP): black then, not what the page held. */
+    for (int y = 0; full && y < rows; ++y) memset((uint8_t *)mem + (size_t)y * (size_t)stride, 0, (size_t)w * 4);
 }
 void retroarch_direct_left(void) {
     unsigned w, h; float ar;

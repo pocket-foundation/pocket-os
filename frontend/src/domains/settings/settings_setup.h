@@ -5,12 +5,12 @@
 #include <SDL.h>
 #include "core/screen.h"
 
-enum { ST_WELCOME = 0, ST_UI, ST_WIFI, ST_TIME, ST_CONTROLS, ST_DONE, ST_COUNT };
+enum { ST_WELCOME = 0, ST_WIFI, ST_TIME, ST_CONTROLS, ST_DONE, ST_COUNT };
 enum { SU_TIME_ROWS = 4 };   /* time zone, date, time, 24-hour clock; row 4 = next */
 
 typedef struct {
     int step;
-    int sel;        /* focus inside the step: interface / theme / layout card, key, or time row */
+    int sel;        /* focus inside the step: layout card, key, or time row */
     int swap;       /* controls: 1 = bottom button confirms (a / b swapped) */
 } setup_state_t;
 

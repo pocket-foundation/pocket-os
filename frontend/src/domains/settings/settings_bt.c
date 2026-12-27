@@ -4,6 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_net.h"
 #include "domains/settings/settings_net_priv.h"
+#include "core/ui.h"
 #include "core/audio_out.h"
 #include "core/kb.h"
 #include "core/icon_data.h"
@@ -75,11 +76,7 @@ void bt_panel_action(app_ctx_t *ctx, input_action_t act) {
         return;
     }
     if (act == ACT_BACK || act == ACT_QUICK) { g_net_panel = NP_CLOSED; return; }
-    int step = (act == ACT_UP) ? -1 : (act == ACT_DOWN) ? 1 : (act == ACT_L2) ? -5 : (act == ACT_R2) ? 5 : 0;
-    if (step) {
-        g_sel += step;
-        if (g_sel < 0) g_sel = 0;
-        if (g_sel >= g_n) g_sel = g_n - 1;
+    if (ui_list_nav(act, &g_sel, g_n, 5)) {
         snprintf(g_focus, sizeof(g_focus), "%s", g_rows[g_sel].d ? g_rows[g_sel].d->mac : "");
         return;
     }

@@ -135,12 +135,17 @@ static void game_started_music(void) {
 
 static void launch_core(app_ctx_t *ctx, const wall_ref_t *ref);
 
+static wall_ref_t g_port;
+static void port_go(app_ctx_t *ctx) { game_overlay_launch(ctx, &g_port, 0); }
+
 void game_overlay_launch(app_ctx_t *ctx, const wall_ref_t *ref, int fresh) {
     g_fresh = fresh; g_at = g_ask_at; g_ask_at = -1;   /* kept while the bios sheet asks */
     const game_console_t *c = games_lib_console(ref->con);
     const game_rom_t *rom = &games_lib_roms(ref->con, NULL)[ref->idx];
     char err[128] = "";
     if (c->launch == GAME_LAUNCH_PORT) {
+        if (ref != &g_port) g_port = *ref;
+        if (shell_ask_backup(ctx, "Stop and start", port_go)) return;
         int con, sel;
         games_browse_cursor(&con, &sel);
         if (games_port_launch(rom->path, rom->title, con, sel, err, sizeof(err)) != 0)
@@ -344,7 +349,7 @@ void game_overlay_direct_wait(void *fence) { ra_show_wait(fence); }
 int game_overlay_direct_frame(app_ctx_t *ctx, void *mem, long off, int stride, int w, int h, int full, int force) {
     if (!game_overlay_direct_ok(ctx)) return 0;
     int turn = games_hk_frame(1);
-    retroarch_direct_aim(off, stride, w, h, force || games_ff_mark_shown());
+    retroarch_direct_aim(mem, off, stride, w, h, force || games_ff_mark_shown(), full);
     retroarch_tick(turn);
     int mark = games_ff_mark_changed(), drawn = off >= 0 ? retroarch_direct_draw_gpu(mem, stride, w, h, full || mark, force) : 0;
     ra_show_target(-1);

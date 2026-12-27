@@ -42,7 +42,7 @@ done_() { trap - EXIT; [ -z "$U" ] || { kill "$U"; wait "$U"; } 2> /dev/null; rm
 trap done_ EXIT; trap 'exit 1' HUP INT TERM
 rm -rf /tmp/pocket-bench; mkdir -p $D/run $D/roms $D/states/ports
 printf 'ports\t%s\t0\t1\t0\n' "$LOOK" > $D/game-display.tsv
-printf 'ui_mode=0\ngame_resume=1\n' > $D/settings.conf   # no first-boot question; go on from STATE
+printf 'ui_mode=0\ngame_resume=1\n' > $D/settings.conf; echo 1 > $D/setup-done   # no first-boot question; go on from STATE
 printf 'domain=games\n' > $D/run/resume                  # the games screen starts POCKET_DIRECT_CORE
 b=${GAME##*/}; [ -z "$STATE" ] || cp "$STATE" "$D/states/ports/${b%.*}.state.auto"
 echo "# $(md5sum "$UI" | cut -c1-8) ui, $(md5sum "$CORES/$CORE" | cut -c1-8) core, look $LOOK, start at $(temp) C"

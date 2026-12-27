@@ -44,6 +44,12 @@ while IFS= read -r hit; do
 done < <(grep -rnE '"[^"]*(/sys/class/(gpio|disp|graphics|thermal)|axp[0-9]+|/dev/(fb0|disp|i2c-|mmcblk)|xradio|HpSpeaker|TrimUI|Brick Pro|brick pro|Anbernic)' \
     "${ROOT}/frontend/src" --include='*.c' --include='*.h' | grep -vE '^[^:]*/frontend/src/platform/|:[0-9]+:[[:space:]]*(/?\*|//)' || true)
 
+# Settings shows each emulator core's version: it must be the core this tree builds.
+for mk in "${ROOT}"/os/package/libretro-*/libretro-*.mk; do
+    pin=$(sed -n 's/^LIBRETRO_[A-Z0-9_]*_VERSION = //p' "$mk" | cut -c1-12)
+    [ -z "$pin" ] || grep -qF "\"$pin\"}" "${ROOT}/frontend/src/domains/games/games_corever.c" || {
+        echo "ERROR: $mk builds $pin, but frontend/src/domains/games/games_corever.c has another version for it"; exit 1; }
+done
 echo "[check 2/4] File size traversal budget (<= 400 lines)..."
 while IFS= read -r file; do
     lines="$(wc -l < "$file")"

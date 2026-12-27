@@ -36,7 +36,7 @@ static struct {
     void *dl;
     int   active, pix_fmt, fx_dirty, last_soft;
     int   own_pace;              /* ra_aud_ahead() */
-    int   running;               /* inside retro_run: only then does cb_env answer GET_AUDIO_VIDEO_ENABLE */
+    int   slim;                  /* loading a state of before 1.0.1: GET_AUDIO_VIDEO_ENABLE gets no answer */
     int   gave_up;               /* the core asked to stop: it could not start this game */
     unsigned hw_w, hw_h;         /* a gpu frame not read back yet */
     int   hidden, got_pic;       /* running a frame nobody sees; the core sent a picture */
@@ -103,8 +103,8 @@ static bool cb_env(unsigned cmd, void *data) {
     { if (games_code_env(cmd, data)) return true; int o = ra_opt_env(cmd, data); if (o < 0) o = ra_hw_env(cmd, data); if (o >= 0) return o != 0; }
     if (cmd == RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) { if (data) *(const char **)data = ra_opt_system_dir(g.sys_dir); return true; }
     if (cmd == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY)   { if (data) *(const char **)data = g.save_dir; return true; }
-    /* Not while states are saved or loaded: FBNeo picks its state layout by whether this is answered. */
-    if (cmd == RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE) { if (!g.running) return false; if (data) *(int *)data = g.hidden && !g.always_draw ? 2 : 3; return true; }
+    /* FBNeo takes no answer for online play, and its states then lack the pictures of CPS3 games (gone backgrounds). */
+    if (cmd == RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE) { if (g.slim) return false; if (data) *(int *)data = g.hidden && !g.always_draw ? 2 : 3; return true; }
     if (cmd == RETRO_ENVIRONMENT_SET_ROTATION && data) {
         unsigned rot = *(const unsigned *)data;
         if (rot <= 3) { g.rot = rot; g.fb_dirty = 1; return true; }
@@ -302,7 +302,7 @@ int  retroarch_gave_up(void) { return g.active && g.gave_up; }
 const uint32_t *retroarch_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return (g.active && g.fb && g.fb_w && g.fb_h) ? g.fb : NULL; }
 void retroarch_mark_fx_dirty(void) { g.fx_dirty = 1; ra_opt_touch(); }   /* a look may ask for a core option */
 
-static void run_one(void) { g.running = 1; g.run(); g.running = 0; ra_aud_frame_end(); }
+static void run_one(void) { g.run(); ra_aud_frame_end(); }
 
 /* The frames before the shown one. A 30 fps game may repeat its picture (no data) in the
  * shown frame when the new one fell on a hidden frame: such a core draws every frame. */
@@ -378,10 +378,10 @@ void *retroarch_serialize_alloc(size_t *n) {
 }
 int retroarch_unserialize(const void *buf, size_t n) {
     if (!g.active || !g.unserialize || !buf || !n) return -1;
-    /* A build of 2026-12-23 saved FBNeo states in the other layout: the size tells (a mix-up crashes the core). */
-    if (!ra_hw_on() && g.serialize_size && g.serialize_size() != n) { g.running = 1; g.running = g.serialize_size() == n; }
+    /* Up to 1.0.0 FBNeo states were saved in the other layout: the size tells (a mix-up crashes the core). */
+    if (!ra_hw_on() && g.serialize_size && g.serialize_size() != n) { g.slim = 1; g.slim = g.serialize_size() == n; }
     int ok = g.unserialize(buf, n) ? 0 : -1;
-    g.running = 0; g.fx_dirty = 1;
+    if (g.slim) { g.slim = 0; g.serialize_size(); } g.fx_dirty = 1;   /* asking again ends its online play */
     return ok;
 }
 int retroarch_gpu_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return g.active && g.on_gpu; }

@@ -6,6 +6,7 @@
 #include "domains/media/media_pl.h"
 #include "domains/media/media_browse.h"
 #include "domains/media/media_session.h"
+#include "core/ui.h"
 #include "core/kb.h"
 #include "core/rescan.h"
 #include "core/osk.h"
@@ -252,11 +253,7 @@ void media_plui_on_action(app_ctx_t *ctx, input_action_t act) {
         media_plui_close();
         return;
     }
-    if (act == ACT_UP) { if (g_sel > 0) g_sel--; }   /* clamps at both ends */
-    else if (act == ACT_DOWN) { if (g_sel < n - 1) g_sel++; }
-    else if (act == ACT_LEFT || act == ACT_L2) { g_sel -= 5; if (g_sel < 0) g_sel = 0; }
-    else if (act == ACT_RIGHT || act == ACT_R2) { g_sel += 5; if (g_sel >= n) g_sel = n - 1; }
-    else if (act == ACT_CONFIRM) {
+    if (!ui_list_nav(act, &g_sel, n, 5) && act == ACT_CONFIRM) {
         if (g_st == PLS_PICK) pick(ctx);
         else if (g_st == PLS_SONG) song_action(ctx, g_acts[g_sel]);
         else opts_action(ctx, g_acts[g_sel]);

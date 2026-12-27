@@ -80,5 +80,14 @@ void ui_scroll_follow(int *first, int sel, int visible, int count) {
     if (*first < 0) *first = 0;
 }
 
+int ui_list_nav(input_action_t act, int *sel, int count, int page) {
+    int d = act == ACT_UP ? -1 : act == ACT_DOWN ? 1 : act == ACT_LEFT || act == ACT_L2 ? -page : act == ACT_RIGHT || act == ACT_R2 ? page : 0;
+    if (!d) return 0;
+    *sel += d;
+    if (*sel >= count) *sel = count - 1;
+    if (*sel < 0) *sel = 0;
+    return 1;
+}
+
 int ui_topbar_h(void)  { return ui_m()->topbar_h; }
 int ui_hintbar_h(void) { return ui_m()->hintbar_h; }

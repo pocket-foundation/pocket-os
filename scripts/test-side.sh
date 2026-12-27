@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# The side switch and the sound over a restart of the UI (it starts anew after every port): an unmute by hand stays, a flip
+# The side switch and the sound over a restart of the UI (it starts anew after every port): volume keys never undo the
+# switch, an unmute by hand (Control Center) stays, a flip
 # or a new start of the handheld ends it. The real UI, headless, with its own run folder.
 #   POCKETOS_UI_BIN=<abs path>  uses that build instead of making one.
 set -euo pipefail
@@ -22,11 +23,13 @@ run() {   # <run folder> <switch 0|1> <keys>: prints "muted" or "on", and "by ha
 is() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "WRONG $1: '$2', wanted '$3'"; bad=1; fi; }
 is "switch off: sound"                          "$(run a 0 wait)"  "on"
 is "switch on: muted"                           "$(run b 1 wait)"  "muted"
-is "still muted after a restart"                "$(run b 1 volup)" "muted"
-is "a volume key unmuted: still on afterwards"  "$(run b 1 wait)"  "on (set by hand)"
+is "still muted after a restart"                "$(run b 1 volup,volup,voldown)" "muted"
+is "volume keys did not unmute it"              "$(run b 1 menu,right,left,b)" "muted"
+is "nor did the Control Center's volume"        "$(run b 1 menu,a,b)" "muted"
+is "A in the Control Center unmuted: stays on"  "$(run b 1 wait)"  "on (set by hand)"
 is "and after one more restart"                 "$(run b 1 switch,wait,switch)"  "on (set by hand)"
 is "the switch was moved: nothing kept"         "$(run b 1 wait)"  "muted"
-is "unmuted again"                              "$(run b 1 volup)" "muted"
+is "unmuted again"                              "$(run b 1 menu,a,b)" "muted"
 is "the switch moved while the UI was away"     "$(run b 0 wait)"  "on"
 is "a new start of the handheld: muted"         "$(run c 1 wait)"  "muted"
 [ "$bad" = 0 ] && echo "ALL PASSED"

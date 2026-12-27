@@ -57,9 +57,7 @@ void games_bios_all_open(int con) {
 
 int games_bios_all_on_action(input_action_t act) {
     if (act == ACT_CONFIRM) return games_bios_all_con();
-    int i = g_sel + (act == ACT_DOWN) - (act == ACT_UP) + (act == ACT_RIGHT ? g_vis : 0) - (act == ACT_LEFT ? g_vis : 0);
-    g_sel = i >= g_n ? g_n - 1 : i;
-    if (g_sel < 0) g_sel = 0;
+    ui_list_nav(act, &g_sel, g_n, g_vis);
     return -1;
 }
 

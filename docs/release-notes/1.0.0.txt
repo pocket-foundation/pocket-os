@@ -3,5 +3,4 @@ Games: more than 25 systems, save states, rewind, fast forward, cheats, covers a
 Music, videos, photos, books and comics, with the same buttons everywhere
 Web companion: copy files and enjoy your library from a phone or computer on the same Wi-Fi
 Emulation settings: your save states and BIOS files in one place
-Two looks to choose from: Console and Modern
 Safe updates: if a new version doesn't start, the one before comes back

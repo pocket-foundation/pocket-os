@@ -121,7 +121,10 @@ void lock_render(app_ctx_t *ctx, SDL_Renderer *r) {
         static const char *const k[1] = {"B"}, *const l[1] = {"Unlock"};
         if (!pmenu_open()) lock_center_hints(ctx, r, th, hint_y, k, l, 1);
     }
-    if (pmenu_open()) shell_draw_hints(ctx, r, 32, HINTS_Y, SCREEN_W - 32, lock_hint());
+    if (pmenu_open()) {   /* the bar every screen has under a dialog: its veil stops there, the picture would stay bright */
+        draw_rect(r, 0, KB_CONTENT_H, SCREEN_W, SCREEN_H - KB_CONTENT_H, card->bg);
+        shell_draw_hints(ctx, r, 32, HINTS_Y, SCREEN_W - 32, lock_hint());
+    }
     ctx->theme_idx = saved;
 }
 

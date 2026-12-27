@@ -16,7 +16,6 @@ const char *const g_cat_names[SET_CAT_COUNT] = {
 /* Choices. The order is the order shown; settings_prefs.c maps it to the saved
  * numbers where they differ. */
 #define OPTS(name) static const set_opt_t name[]
-OPTS(O_IFACE)   = {{"Console", "Big text and big rows, easy at arm's length"}, {"Modern", "Smaller text, more on each screen"}};
 OPTS(O_TEXT)    = {{"Standard", "The most rows on a screen"}, {"Large", "A little bigger"}, {"Extra large", "The biggest, fewer rows on a screen"}};
 OPTS(O_MOTION)  = {{"On", "Lists slide, sheets rise"}, {"Short", "Only quick fades"}, {"Off", "Nothing moves"}};
 OPTS(O_BRIGHT)  = {{"Low", "Suits most rooms, uses the least battery"}, {"Medium", "Easier to see by day"}, {"High", "Uses the most battery"}};
@@ -57,7 +56,6 @@ static setting_item_t g_rows[] = {
     {SID_WALLPAPER, CAT_LOOK, "Screen", "Wallpaper", "The picture behind home and the lock screen: one of ours, or a photo of yours.",
      "background picture photo image theme lock", PAGE, FAC_PAGE, 0},
     {SID_BRIGHTNESS, CAT_LOOK, NULL, "Brightness", "Lower makes the battery last longer.", "display backlight light dark dim", LEVEL, FAC_NONE, 0},
-    {SID_INTERFACE, CAT_LOOK, NULL, "Interface", "Two looks with the same menus. Changes at once.", "console modern ui theme style design", PICK(O_IFACE), 0, 0},
     {SID_TEXT_SIZE, CAT_LOOK, NULL, "Text size", "How big text and rows are. Larger sizes show fewer rows.", "font letters bigger smaller zoom eyes", PICK(O_TEXT), 0, 0},
     {SID_MOTION, CAT_LOOK, NULL, "Animations", "How lists, sheets and screens move.", "motion transitions reduced effects", PICK(O_MOTION), 0, 0},
     {SID_LIGHTS, CAT_LOOK, "Lights", "Light colours", "The lights around the left stick, on F1 and F2 and on the back.", "led leds rgb lights color colors template", PAGE, 0, 0},

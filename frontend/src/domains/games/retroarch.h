@@ -46,9 +46,9 @@ const uint32_t    *retroarch_frame(unsigned *w, unsigned *h, float *ar, int *dir
 int                retroarch_direct_draw(void *mem, int stride, int fw, int fh, int full, int force);
 /* A gpu core's frame can go onto the screen without the cpu (retroarch_show.h), with the look
  * chosen now. aim, before the core runs: the page's offset (-1 = none), over = something is laid
- * over the picture. draw: into that page, at mem. view: the page's size if that is not fw x fh, else 0. */
+ * over the picture, full = the page holds something else yet. draw: into that page, at mem. view: the page's size if that is not fw x fh, else 0. */
 int                retroarch_direct_gpu(int fw, int fh);
-void               retroarch_direct_aim(long off, int stride, int fw, int fh, int over);
+void               retroarch_direct_aim(void *mem, long off, int stride, int fw, int fh, int over, int full);
 void               retroarch_direct_view(int *w, int *h);
 void               retroarch_direct_left(void);   /* the ui draws the pages again: the core's picture may be in one */
 int                retroarch_direct_draw_gpu(void *mem, int stride, int fw, int fh, int full, int force);

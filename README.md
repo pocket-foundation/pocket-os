@@ -20,10 +20,7 @@
 
 | | |
 | :---: | :---: |
-| ![Home in the Console look](images/home-console.png) | ![Play Time in the Console look](images/play-time-console.png) |
-| ![Home in the Modern look](images/home-modern.png) | ![Play Time in the Modern look](images/play-time-modern.png) |
-
-*Two looks, the same features: **Console** (top, big and playful) and **Modern** (bottom, compact). You pick one at the first start and can switch at any time.*
+| ![Home](images/home-console.png) | ![Play Time](images/play-time-console.png) |
 
 ## What you get
 

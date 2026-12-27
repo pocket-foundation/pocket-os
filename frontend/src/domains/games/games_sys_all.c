@@ -2,6 +2,7 @@
 /* Systems: the list of what PocketOS plays, with the emulator and the folder
  * for the games of each (user decision 2026-12-26). Straight from the system
  * table (games_systems.c), so it can never say something else than what runs.
+ * Under each emulator its version (user request 2026-12-27, games_corever.c).
  * The line at the bottom names the kinds of files the focused system opens. */
 #include "domains/games/games_sys_all.h"
 #include "domains/games/games_icons.h"
@@ -22,8 +23,7 @@ void games_sys_all_open(void) {
 }
 
 void games_sys_all_on_action(input_action_t act) {
-    int i = g_sel + (act == ACT_DOWN) - (act == ACT_UP) + (act == ACT_RIGHT ? g_vis : 0) - (act == ACT_LEFT ? g_vis : 0);
-    g_sel = i < 0 ? 0 : i >= GAMES_CON_COUNT ? GAMES_CON_COUNT - 1 : i;
+    ui_list_nav(act, &g_sel, GAMES_CON_COUNT, g_vis);
 }
 
 int games_sys_all_at(int *n) { *n = GAMES_CON_COUNT; return g_sel; }
@@ -55,7 +55,10 @@ void games_sys_all_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
         kb_row(r, th, x, y, w, rh, foc);
         games_icon_draw_box(r, games_icon_for_con(i), 72, 32, x + 16, cy - 16, fg);
         font_draw_ellipsis(f, r, c->full_name, x + 104, kb_ty(cy, m->primary_px), mid - x - 120, m->primary_px, FONT_SEMIBOLD, fg);
-        font_draw_ellipsis(f, r, g_have[i] ? c->core_name : "Not installed", mid, kb_ty(cy, sp), dir_x - mid - 16, sp, FONT_MEDIUM, mu);
+        const char *ver = g_have[i] ? games_core_version(c->core_so) : "";
+        int up = ver[0] ? (m->meta_px + 6) / 2 : 0;   /* two lines: the emulator, its version */
+        font_draw_ellipsis(f, r, g_have[i] ? c->core_name : "Not installed", mid, kb_ty(cy - up, sp), dir_x - mid - 16, sp, FONT_MEDIUM, mu);
+        if (up) font_draw_ellipsis(f, r, ver, mid, kb_ty(cy + (sp + 6) / 2, m->meta_px), dir_x - mid - 16, m->meta_px, FONT_REGULAR, mu);
         font_draw_ellipsis(f, r, dir, dir_x, kb_ty(cy, sp), x + w - 20 - dir_x, sp, FONT_SEMIBOLD, fg);
     }
     char k[128], t[200];

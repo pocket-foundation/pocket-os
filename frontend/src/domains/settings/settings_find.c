@@ -86,9 +86,8 @@ int settings_list_on_action(app_ctx_t *ctx, input_action_t act, int changed) {
     if (act == ACT_BACK) { forget(); return 0; }
     if (act == ACT_CTX && !changed) { settings_find_open(); return 1; }
     if (g_n == 0) { if (act == ACT_CONFIRM && !changed) settings_find_open(); return 1; }
-    if (act == ACT_UP && g_sel > 0) --g_sel;
-    else if (act == ACT_DOWN && g_sel < g_n - 1) ++g_sel;
-    else if (act == ACT_CONFIRM) { settings_goto(g_lines[g_sel].it->id); forget(); return 2; }
+    if (ui_list_nav(act, &g_sel, g_n, 5)) return 1;
+    if (act == ACT_CONFIRM) { settings_goto(g_lines[g_sel].it->id); forget(); return 2; }
     else if (act == ACT_CTX && changed && set_can_reset(g_lines[g_sel].it)) {
         set_to_factory(ctx, set_row(g_lines[g_sel].it->id));
         load_changed();

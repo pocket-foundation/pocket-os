@@ -177,10 +177,10 @@ static void dispatch_inner(app_ctx_t *ctx, input_action_t act) {
     if (keys_filter(ctx, act)) return;   /* side switch "lock buttons": only power passes */
 
     /* Hardware Master Volume & Brightness work everywhere */
-    if (act == ACT_VOL_UP || act == ACT_VOL_DOWN) {   /* muted (silent): unmute, step from the kept level */
-        cc_volume_step(ctx, act == ACT_VOL_UP ? +5 : -5);
+    if (act == ACT_VOL_UP || act == ACT_VOL_DOWN) {
+        const char *why = cc_volume_step(ctx, act == ACT_VOL_UP ? +5 : -5);
         const audio_mixer_t *mx = media_mixer_get();
-        if (!ctx->quick_open) osd_show_volume(&ctx->osd, mx->master_vol, mx->max_vol);
+        if (!ctx->quick_open || why) osd_show_volume(&ctx->osd, mx->master_vol, mx->max_vol, why);
         return;
     }
     if (act == ACT_BRIGHT_UP || act == ACT_BRIGHT_DOWN) {
@@ -260,7 +260,7 @@ static void render_overlays(app_ctx_t *ctx, SDL_Renderer *r) {
     pmenu_render(ctx, r);
     shot_frame(ctx, r);   /* screenshot: this frame, before the OSD and toasts */
 
-    int show_osd = !ctx->quick_open && osd_is_active(&ctx->osd);
+    int show_osd = (!ctx->quick_open || ctx->osd.note) && osd_is_active(&ctx->osd);   /* the Control Center has its own bar */
     if (show_osd) osd_render(&ctx->osd, r, ctx->font, th, toast_is_active(&ctx->toast));
     toast_render(&ctx->toast, r, ctx->font, th, show_osd);
 }

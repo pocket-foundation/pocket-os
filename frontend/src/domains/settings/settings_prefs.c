@@ -31,7 +31,6 @@ typedef struct { set_id_t id; size_t off; void (*apply)(int v); const int *vals;
 #define B(id, field, apply)     {id, offsetof(sys_prefs_t, field), apply, NULL, 0}
 #define BV(id, field, apply, v) {id, offsetof(sys_prefs_t, field), apply, v, (int)(sizeof(v) / sizeof((v)[0]))}
 static const pref_bind_t BINDS[] = {
-    B(SID_INTERFACE, ui_mode, NULL),                 /* read every frame (core/ui.h) */
     B(SID_TEXT_SIZE, ui_text, NULL),
     B(SID_MOTION, ui_motion, NULL),                  /* core/motion.h */
     B(SID_LIGHTS, led_template, set_lights_apply),   /* the picker saves; here for the factory value */

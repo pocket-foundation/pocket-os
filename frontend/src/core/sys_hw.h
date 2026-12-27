@@ -78,6 +78,7 @@ void sys_hw_display_engine(int on);
 void sys_hw_battery_slow(int on);
 /* On while a game plays: a worker thread takes the samples, not the caller. */
 void sys_hw_battery_worker(int on);
+int  sys_hw_speaker_out(void);   /* 1 = sound goes to the speaker: no headphones, no bluetooth sink */
 /* Side switch "silent": speaker amp held off (headphones and bluetooth keep
  * playing). Also writes / removes /run/pocketos/speaker-mute, which
  * pocket-audio-route and pocket-port-volume honour. Handheld only. */
@@ -122,4 +123,5 @@ int  sys_hw_poweroff(void);
 
 void sys_hw_prefs_load(sys_prefs_t *out);
 int  sys_hw_prefs_save(const sys_prefs_t *in);   /* 0 = on the card */
+void prefs_let_go(int remove);                   /* the file was reset (1: delete it) or restored (0): nothing here saves over it before the restart */
 int  sys_hw_prefs_save_levels(const sys_prefs_t *in);   /* volume or brightness keys: the file follows a moment later (core/later.h) */

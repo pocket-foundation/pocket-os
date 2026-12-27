@@ -3,13 +3,16 @@
 #define _POSIX_C_SOURCE 200809L
 #include "core/clock.h"
 #include "core/dev_mode.h"
+#include "core/fsx.h"
 #include "core/prefs.h"
 #include "core/sys_hw.h"
 
 #include <SDL.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define HELPER "/usr/libexec/pocketos/pocket-time"
@@ -84,7 +87,11 @@ static char g_cmd[160];
 
 static int job_thread(void *arg) {
     (void)arg;
-    int rc = system(g_cmd);
+    char *const argv[] = {"sh", "-c", g_cmd, NULL};
+    pid_t pid;
+    int rc = -1;   /* not system(): "timeout" could not end ntpd then (core/fsx.h), and the job never did without internet */
+    if (fsx_spawn(&pid, "/bin/sh", NULL, argv) == 0)
+        while (waitpid(pid, &rc, 0) < 0) if (errno != EINTR) { rc = -1; break; }
     g_job = (rc == 0) ? CLOCK_JOB_OK : CLOCK_JOB_FAILED;
     return 0;
 }

@@ -3,6 +3,7 @@
  * skip. Every change is a pocket-scraper command; the UI writes nothing. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/art_fix_priv.h"
+#include "core/ui.h"
 #include "core/sys_hw.h"
 #include "domains/games/games_cover.h"
 #include "core/launcher.h"
@@ -218,8 +219,8 @@ int art_fix_action(app_ctx_t *ctx, input_action_t act) {
         if (act == ACT_BACK) { g_fx.mode = FX_SHEET; art_cmd_cancel(ART_CMD_SEARCH); if (g_fx.direct) art_fix_close(); return 0; }
         if (act == ACT_CTX) { open_search_osk(g_fx.query); return 0; }   /* X: search again */
         if (g_fx.rstate != RS_LIST) return 0;
-        if (act == ACT_UP && g_fx.rsel > 0) { --g_fx.rsel; g_fx.moved = SDL_GetTicks(); }
-        else if (act == ACT_DOWN && g_fx.rsel < g_fx.ncand - 1) { ++g_fx.rsel; g_fx.moved = SDL_GetTicks(); }
+        int was = g_fx.rsel;
+        if (ui_list_nav(act, &g_fx.rsel, g_fx.ncand, 5)) { if (g_fx.rsel != was) g_fx.moved = SDL_GetTicks(); }
         else if (act == ACT_CONFIRM) {
             static char kinds[48];
             unsigned k = art_pref_kinds();

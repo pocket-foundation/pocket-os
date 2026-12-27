@@ -22,9 +22,8 @@ int settings_choice_is_open(void) { return g_it != NULL; }
 
 void settings_choice_on_action(app_ctx_t *ctx, input_action_t act) {
     setting_item_t *it = g_it;
-    if (act == ACT_UP && g_sel > 0) --g_sel;
-    else if (act == ACT_DOWN && g_sel < it->nopt - 1) ++g_sel;
-    else if (act == ACT_BACK || act == ACT_QUICK) g_it = NULL;
+    if (ui_list_nav(act, &g_sel, it->nopt, 5)) return;
+    if (act == ACT_BACK || act == ACT_QUICK) g_it = NULL;
     else if (act == ACT_CONFIRM) {
         g_it = NULL;
         if (g_sel != it->value) set_pick(ctx, it, g_sel);

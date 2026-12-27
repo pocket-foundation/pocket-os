@@ -6,6 +6,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_sys.h"
 #include "domains/settings/settings_ctrl.h"
+#include "core/sys_hw.h"
+#include "core/ui.h"
 #include "core/kb.h"
 
 #include <dirent.h>
@@ -110,7 +112,7 @@ void bak_tick(app_ctx_t *ctx) {
     job_get(&j);
     if (!j.finished || (j.kind != JOB_BACKUP && j.kind != JOB_RESTORE)) return;
     job_clear();
-    if (j.kind == JOB_RESTORE && j.exit_code == 0) { shell_restart(ctx); return; }
+    if (j.kind == JOB_RESTORE && j.exit_code == 0) { prefs_let_go(0); shell_restart(ctx); return; }
     if (j.kind == JOB_BACKUP && j.exit_code == 0) {
         shell_toast(ctx, "Backup saved", 0);
         sys_low_space_check(ctx);
@@ -147,9 +149,7 @@ int bak_on_action(app_ctx_t *ctx, input_action_t act) {
         return 1;
     }
     if (act == ACT_BACK) return 0;
-    if (act == ACT_UP && g_sel > 0) --g_sel;
-    else if (act == ACT_DOWN && g_sel < g_n) ++g_sel;
-    else if (act == ACT_CONFIRM) {
+    if (!ui_list_nav(act, &g_sel, g_n + 1, VIS) && act == ACT_CONFIRM) {
         if (g_sel == 0) start(JOB_BACKUP, NULL);
         else { g_confirm = 1; g_csel = 0; }
     }

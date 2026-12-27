@@ -12,6 +12,7 @@
 #include "domains/settings/settings_ctrl.h"
 #include "core/hold.h"
 #include "core/kb.h"
+#include "core/sys_hw.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -143,7 +144,11 @@ void rst_tick(app_ctx_t *ctx) {
     job_get(&j);
     if (!j.finished || (j.kind != JOB_RESET && j.kind != JOB_SWITCH)) return;
     job_clear();
-    if (j.exit_code == 0) { shell_restart(ctx); return; }
+    if (j.exit_code == 0) {
+        if (j.kind == JOB_RESET) prefs_let_go(1);
+        shell_restart(ctx);
+        return;
+    }
     snprintf(g_msg, sizeof(g_msg), "%s", j.error[0] ? j.error : "That did not work: nothing was changed");
     shell_toast(ctx, j.kind == JOB_RESET ? "Reset failed" : "Switching failed", 1);
 }
@@ -224,12 +229,12 @@ void rst_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (g_view == V_RESET) {
         ctrl_panel(ctx, r, "Reset settings", NULL);
         static const char *const gone[] = {"Settings, theme and sounds", "Button mapping, stick calibration and shortcuts",
-                                           "Time zone, Wi-Fi networks and paired browsers", "The welcome guide runs again"};
+                                           "Time zone, Wi-Fi networks, paired browsers, SSH and USB debugging", "The welcome guide runs again"};
         static const char *const kept[] = {"Games, saves and save states", "Music, playlists, videos and photos",
                                            "Books and reading progress, screenshots and backups"};
         lines(ctx, r, x, &y, "These go back to how they were out of the box", gone, 4);
         lines(ctx, r, x, &y, "These stay as they are", kept, 3);
-        font_draw(f, r, "A copy of your current settings goes into backups first.", x, kb_ty(y, bp), bp, FONT_MEDIUM, th->muted);
+        font_draw(f, r, "A copy of your settings goes into backups first, without Wi-Fi and passwords.", x, kb_ty(y, bp), bp, FONT_MEDIUM, th->muted);
         static const char *const lbl[2] = {"Cancel", "Hold A to reset"};
         sys_keys(ctx, r, x, ky, lbl, st, 2, g_ksel);
         if (g_holding) {

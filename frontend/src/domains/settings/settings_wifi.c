@@ -4,6 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_net.h"
 #include "domains/settings/settings_net_priv.h"
+#include "core/ui.h"
 #include "core/kb.h"
 
 #include <stdio.h>
@@ -273,13 +274,9 @@ void wifi_panel_action(app_ctx_t *ctx, input_action_t act) {
     }
     if (!r) return;
     if (r->st == WS_CONNECTING && net_busy(J_CONNECT)) {   /* only B (cancel) works on the joining row... */
-        if (act != ACT_UP && act != ACT_DOWN && act != ACT_L2 && act != ACT_R2) return;
+        if (act != ACT_UP && act != ACT_DOWN && act != ACT_LEFT && act != ACT_RIGHT && act != ACT_L2 && act != ACT_R2) return;
     }
-    int step = (act == ACT_UP) ? -1 : (act == ACT_DOWN) ? 1 : (act == ACT_L2) ? -5 : (act == ACT_R2) ? 5 : 0;
-    if (step) {
-        g_sel += step;
-        if (g_sel < 0) g_sel = 0;
-        if (g_sel >= g_nrows) g_sel = g_nrows - 1;
+    if (ui_list_nav(act, &g_sel, g_nrows, 5)) {
         remember_focus();
         return;
     }

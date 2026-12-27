@@ -7,6 +7,7 @@
 #include "domains/ebook/ebook_menu_priv.h"
 #include "domains/ebook/ebook_doc.h"
 #include "domains/ebook/ebook_pages.h"
+#include "core/ui.h"
 #include "core/kb.h"
 
 #include <stdio.h>
@@ -57,11 +58,7 @@ void eb_toc_action(app_ctx_t *ctx, input_action_t act) {
     if (act == ACT_BACK) { em_set_view(MV_MAIN); return; }
     if (act == ACT_SEC) { eb_menu_close(); return; }
     if (n <= 0) return;
-    if (act == ACT_UP && g_sel > 0) g_sel--;
-    else if (act == ACT_DOWN && g_sel < n - 1) g_sel++;
-    else if (act == ACT_L2 || act == ACT_LEFT) { g_sel -= 6; if (g_sel < 0) g_sel = 0; }
-    else if (act == ACT_R2 || act == ACT_RIGHT) { g_sel += 6; if (g_sel > n - 1) g_sel = n - 1; }
-    else if (act == ACT_CONFIRM) {
+    if (!ui_list_nav(act, &g_sel, n, 6) && act == ACT_CONFIRM) {
         const char *l; int t, d;
         toc_get(g_sel, &l, &t, &d);
         if (pd_is_open()) pd_goto(t); else ed_goto(t);

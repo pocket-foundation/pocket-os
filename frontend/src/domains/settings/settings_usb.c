@@ -4,6 +4,7 @@
  * emits global state toasts (the top-bar indicator lives in settings_usb_view.c). */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_usb.h"
+#include "core/fsx.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -215,13 +216,12 @@ static int job_thread(void *p) {
     size_t len = 0;
     out[0] = '\0';
     int fds[2];
-    if (pipe(fds) != 0) {
+    if (fsx_pipe(fds) != 0) {
         jb->rc = -1;
     } else {
-        for (int i = 0; i < 2; ++i) fcntl(fds[i], F_SETFD, FD_CLOEXEC);   /* not for other helpers */
         pid_t pid = fork();
         if (pid == 0) {
-            close(fds[0]);
+            fsx_child_signals(); close(fds[0]);
             dup2(fds[1], 1);
             close(fds[1]);
             int dn = open("/dev/null", O_WRONLY);

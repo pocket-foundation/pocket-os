@@ -5,6 +5,7 @@
  * and the last state always wins. */
 #define _POSIX_C_SOURCE 200809L
 #include "core/leds.h"
+#include "core/fsx.h"
 #include "core/dev_mode.h"
 #include "core/prefs.h"
 #include "core/sys_hw.h"
@@ -18,7 +19,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 
 #define LED_BIN "/usr/libexec/pocketos/pocket-led"
 
@@ -108,7 +108,7 @@ static pid_t spawn(const char *const argv[]) {
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
     posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+    int rc = fsx_spawn(&pid, argv[0], &fa, (char *const *)argv);
     posix_spawn_file_actions_destroy(&fa);
     return rc == 0 ? pid : 0;
 }

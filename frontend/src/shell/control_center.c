@@ -93,11 +93,18 @@ static void toggle_mute(app_ctx_t *ctx) {
     sys_hw_set_speaker_mute(!sys_hw_speaker_muted());
 }
 
-void cc_volume_step(app_ctx_t *ctx, int delta) {
-    if (sys_hw_speaker_muted()) sys_hw_set_speaker_mute(0);
+const char *cc_volume_step(app_ctx_t *ctx, int delta) {
+    const char *why = NULL;
+    if (sys_hw_speaker_muted()) {
+        /* The switch wins (user decision 2026-12-27): the level moves, the speaker stays silent, and
+         * the user is told why. Headphones and bluetooth are heard anyway: nothing to say. */
+        if (!keys_switch_mutes()) sys_hw_set_speaker_mute(0);   /* muted with A: a step unmutes */
+        else if (sys_hw_speaker_out()) why = "Muted by the side switch \xC2\xB7 slide it for sound";
+    }
     media_mixer_adjust(0, delta);
     sys_hw_set_volume(media_mixer_get()->master_vol);
     shell_save_levels(ctx);
+    return why;
 }
 
 static void toggle_radio(app_ctx_t *ctx, int is_wifi) {
@@ -182,7 +189,8 @@ void cc_action(app_ctx_t *ctx, input_action_t act) {
     if (act == ACT_LEFT || act == ACT_RIGHT) {
         int dir = act == ACT_RIGHT ? 1 : -1;
         if (sel == CC_VOL) {
-            cc_volume_step(ctx, dir * 5);
+            const char *why = cc_volume_step(ctx, dir * 5);
+            if (why) osd_show_volume(&ctx->osd, media_mixer_get()->master_vol, media_mixer_get()->max_vol, why);
         } else if (sel == CC_BRIGHT) {
             int b = sys_hw_get_brightness() + dir * 10;
             ctx->brightness = b < 10 ? 10 : (b > 100 ? 100 : b);

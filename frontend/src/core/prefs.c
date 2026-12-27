@@ -84,7 +84,7 @@ static const pref_key_t KEYS[] = {
     K("side_invert", side_invert, 0, 0, 1),
     K("rewind_strip", game_rewind, 1, 0, 1),   /* new name on 2026-12-26: on for everyone; "game_rewind" was off by default */
     K("game_ff_speed", game_ff_speed, 3, 2, 4),
-    K("ui_mode", ui_mode, 0, 0, 1),
+    K("ui_mode", ui_mode, 0, 0, 0),   /* Console UI only (user decision 2026-12-27): a saved 1 (Modern) loads as 0 */
     K("ui_text", ui_text, 0, 0, 2),
     K("ui_motion", ui_motion, 0, 0, 2),
     K("lock_wall", lock_wall, 0, 0, 101),
@@ -168,7 +168,10 @@ void sys_hw_prefs_load(sys_prefs_t *out) {
     sfx_boot_mirror(out->ui_sounds, out->master_vol);
 }
 
+static int g_gone;   /* prefs_let_go(): the file is not ours any more */
+
 static int write_conf(const char *path, int durable) {
+    if (g_gone) return 0;
     fsx_out_t o;
     FILE *fp = fsx_begin(&o, path);
     if (!fp) return -1;
@@ -190,6 +193,19 @@ static int same_choices(const sys_prefs_t *a, const sys_prefs_t *b) {   /* all b
     for (int i = 0; same && i < NKEYS; ++i)
         if (i < 1 || i > 4) same = *field((sys_prefs_t *)a, i) == *field((sys_prefs_t *)b, i);
     return same;
+}
+
+/* The restart saves the settings like any other: after a reset or a restored backup that used to
+ * bring the old ones back, and with them no welcome guide (2026-12-27). */
+void prefs_let_go(int remove) {
+    if (!g_mx) g_mx = SDL_CreateMutex();
+    SDL_LockMutex(g_mx);
+    g_gone = 1;
+    char path[544], bak[560]; prefs_path(path, sizeof(path));
+    bak_path(path, bak, sizeof(bak));
+    if (remove) unlink(path);
+    unlink(bak);
+    SDL_UnlockMutex(g_mx);
 }
 
 int sys_hw_prefs_save_levels(const sys_prefs_t *in) {

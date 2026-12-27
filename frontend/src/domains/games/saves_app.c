@@ -149,11 +149,8 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
     if (!g) return;
     int s = V.game, n = saves_set()->n;
     if (act == ACT_CTX) { V.by_time = !V.by_time; V.game = 0; saves_sort(V.by_time); return; }
-    if (act == ACT_UP) --s;
-    else if (act == ACT_DOWN) ++s;
-    else if (act == ACT_LEFT) s -= saves_page();
-    else if (act == ACT_RIGHT) s += saves_page();
-    V.game = s < 0 ? 0 : s >= n ? n - 1 : s;
+    ui_list_nav(act, &s, n, saves_page());
+    V.game = s;
     if (act == ACT_CONFIRM) { V.inside = 1; V.save = V.armed = 0; }
     else if (act == ACT_SEC && !saves_sheet_open(g, 0)) shell_toast(ctx, "No quick saves to clean up", 0);
 }

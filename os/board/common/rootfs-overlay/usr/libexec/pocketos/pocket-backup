@@ -10,8 +10,9 @@
 # positions, recent activity) without caches and secrets, plus saves/ and states/.
 # Never in a backup: games, BIOS, music, videos, books, photos, screenshots;
 # caches (thumbs, music-art, music_tags.cache, bios-md5.cache, storage.cache,
-# reader covers / titles, logs); secrets and device-bound state (wi-fi passwords,
-# paired browsers in webd.state, the saved clock).
+# reader covers / titles, logs); the trash (its list and its files belong together);
+# secrets and what opens the handheld to others (SECRET below, wi-fi passwords);
+# the saved clock. Backups made up to 1.0.0 may hold some of these: restore skips them.
 #
 # Archives are plain tar piped through gzip (the image's busybox tar has no
 # built-in compression). Each holds .pocketos/backup-info (version, date), which
@@ -29,7 +30,13 @@ VERSION="${POCKET_VERSION:-$(cat /etc/pocketos/version 2>/dev/null || echo 0.1.0
 BK="$DATA/backups"
 INPUTD_PID="${POCKET_INPUTD_PID:-/var/run/pocket-inputd.pid}"
 # Settings files "reset settings" removes (relative to .pocketos). User data stays.
-RESET_FILES="settings.conf buttons.conf sticks.conf hotkeys.conf TZ setup-done ssh-enabled authorized_keys wpa_supplicant.conf webd.state wifi"
+RESET_FILES="settings.conf settings.conf.bak leds.conf buttons.conf sticks.conf hotkeys.conf TZ setup-done"
+# Who gets in and how: never in a backup, never restored, gone after a reset (all but the SSH
+# password: it is this handheld's own, pocket-login-pass). webd.sessions = the paired browsers.
+SECRET="login-password authorized_keys ssh-enabled usb-debug-enabled allow-unsigned-updates webd.state webd.sessions"
+RESET_SECRET="${SECRET#login-password } wpa_supplicant.conf wifi"
+SSH_KEYS="${POCKET_SSH_KEYS:-/root/.ssh/authorized_keys}"   # the copy S50dropbear made from the card
+WEBD="${POCKET_WEBD_INIT:-/etc/init.d/S30pocket-webd}"
 
 TMP_FILES=""
 cleanup() { [ -z "$TMP_FILES" ] || rm -f $TMP_FILES; }
@@ -43,10 +50,13 @@ stamp() { date +%Y%m%d-%H%M%S; }
 
 # Files to back up, relative to $DATA, one per line.
 list_files() {
+    not=""
+    for f in $SECRET; do not="$not ! -path .pocketos/$f"; done
     if [ -d .pocketos ]; then
+        # shellcheck disable=SC2086
         find .pocketos \( -path .pocketos/thumbs -o -path .pocketos/music-art -o -path .pocketos/logs \
-                          -o -path .pocketos/wifi \) -prune -o \
-             -type f ! -name '*.cache' ! -name '*.partial' ! -name '*.tmp' ! -name webd.state \
+                          -o -path .pocketos/wifi -o -path .pocketos/trash \) -prune -o \
+             -type f ! -name '*.cache' ! -name '*.partial' ! -name '*.tmp' $not \
              ! -name wpa_supplicant.conf ! -name clock ! -path '.pocketos/reader/*.meta' \
              ! -path '.pocketos/reader/*.cov' -print
     fi
@@ -98,7 +108,8 @@ cmd_restore() {
     [ -f "$file" ] || fail "backup not found"
     cd "$DATA" || fail "the card is not available"
     names="$BK/.names.$$"
-    TMP_FILES="$names"
+    skip="$BK/.skip.$$"
+    TMP_FILES="$names $skip"
     emit "stage checking"
     gzip -t "$file" 2>/dev/null || fail "this backup is damaged"
     gzip -dc "$file" | tar -tf - > "$names" 2>/dev/null || fail "this backup is damaged"
@@ -107,10 +118,19 @@ cmd_restore() {
        grep -qE '(^|/)\.\.(/|$)' "$names"; then
         fail "this backup has files outside settings and saves"
     fi
-    total=$(grep -vc '/$' "$names" || true)
+    # The card ignores capitals, and "a//b" is "a/b": one spelling only for what is skipped below.
+    if grep -qE '//|/\./' "$names" || grep -iE '^(\./)?\.pocketos(/|$)' "$names" | grep -qvE '^(\./)?\.pocketos(/|$)'; then
+        fail "this backup is damaged"
+    fi
+    : > "$skip"
+    for f in $SECRET trash; do
+        if grep -iE "^(\./)?\.pocketos/$f(/|\$)" "$names" | grep -qvE "^(\./)?\.pocketos/$f(/|\$)"; then fail "this backup is damaged"; fi
+        printf '%s\n' ".pocketos/$f" "./.pocketos/$f" >> "$skip"
+    done
+    total=$(grep -v '/$' "$names" | grep -vcE "^(\./)?\.pocketos/($(echo "$SECRET trash" | tr ' ' '|'))(/|\$)" || true)
     emit "stage restoring"
     emit "progress 0 $total"
-    if ! { gzip -dc "$file" | tar -xvof - -C "$DATA"; } 2>&1 | grep -v '/$' | count_progress "$total"; then
+    if ! { gzip -dc "$file" | tar -xvof - -C "$DATA" -X "$skip"; } 2>&1 | grep -v '/$' | count_progress "$total"; then
         fail "restoring stopped part way: try again"
     fi
     sync
@@ -121,12 +141,15 @@ cmd_restore() {
 
 cmd_reset() {
     cd "$DATA" || fail "the card is not available"
-    found=""
+    found="" gone=""
     for f in $RESET_FILES; do
         [ -e ".pocketos/$f" ] && found="$found .pocketos/$f"
     done
-    if [ -z "$found" ]; then emit "ok nothing to reset"; return 0; fi
-    # Undo path: the removed files go into a normal, restorable backup first.
+    for f in $RESET_SECRET; do
+        [ -e ".pocketos/$f" ] && gone="$gone .pocketos/$f"
+    done
+    if [ -z "$found$gone" ]; then emit "ok nothing to reset"; return 0; fi
+    # Undo path: the removed settings go into a normal, restorable backup first (secrets do not).
     mkdir -p "$BK" || fail "can't create the backups folder"
     out="$BK/pocketos-before-reset-$(stamp).tar.gz"
     tmp="$BK/.before-reset.partial"
@@ -137,8 +160,10 @@ cmd_reset() {
     { tar -cf - .pocketos/backup-info $found | gzip -c > "$tmp"; } 2>/dev/null || fail "can't save a copy first: nothing was reset"
     mv -f "$tmp" "$out"
     emit "stage resetting"
+    # The companion writes its paired browsers once more when it ends: it ends first (a restart follows).
+    [ ! -x "$WEBD" ] || "$WEBD" stop > /dev/null 2>&1 || true
     # shellcheck disable=SC2086
-    rm -rf $found
+    rm -rf $found $gone .pocketos/webd.sessions "$SSH_KEYS"
     sync
     emit "ok $out"
 }

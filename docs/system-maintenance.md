@@ -208,20 +208,27 @@ result toast) and after a finished download or backup.
 
 ## Backup & restore
 
+A running backup goes on when its page is left. Power off, restart and a
+PortMaster game (it ends the UI) would stop it, so they ask first:
+`shell_ask_backup()` in `shell/power_menu.c`, `scripts/test-backup-ask.sh`.
+The critical battery power-off never asks.
+
 `pocket-backup create` writes `<card>/backups/pocketos-backup-YYYYMMDD-HHMMSS.tar.gz`
 (tar piped through gzip: the image's busybox tar has no compression) holding:
 
 - `.pocketos/` (settings, controls, playlists, reading positions, video
   positions, recent activity, `backup-info`), without caches (`thumbs/`,
   `music-art/`, `logs/`, `*.cache` = `music_tags.cache`, `bios-md5.cache`,
-  `storage.cache`, reader `*.meta` / `*.cov`) and without secrets or device
-  state (`wpa_supplicant.conf`, `wifi/`, `webd.state`, `clock`);
+  `storage.cache`, reader `*.meta` / `*.cov`), without the trash and without
+  secrets or device state (`wpa_supplicant.conf`, `wifi/`, `clock`, and what
+  `SECRET` in the script lists: SSH password, keys and switches, paired browsers);
 - `saves/` and `states/`.
 
 Games, BIOS, music, videos, books, photos and screenshots are never included.
 Progress counts files. `restore <file>` checks gzip integrity, requires
 `.pocketos/backup-info`, refuses any path outside `.pocketos/`, `saves/`,
-`states/` or with `..`, extracts with `-o` (exFAT has no owners), sends
+`states/` or with `..`, skips `SECRET` and the trash (backups up to 1.0.0 hold
+them; the trash list of then would hide what was deleted since), extracts with `-o` (exFAT has no owners), sends
 `SIGHUP` to pocket-inputd and the UI restarts the handheld. The restore
 confirmation's default focus is cancel.
 
@@ -232,24 +239,24 @@ stick calibration, hotkeys, time zone, wi-fi networks, paired browsers, setup
 flag) and what stays (games, saves, states, music, playlists, videos, photos,
 books and reading progress, screenshots, backups). The red key needs A held
 for 2 s (`core/hold.h`: any button release ends the hold). `pocket-backup reset`
-first saves the files it removes into `backups/pocketos-before-reset-<stamp>.tar.gz`
-(restorable from the list), then deletes `settings.conf buttons.conf sticks.conf
-hotkeys.conf TZ setup-done ssh-enabled authorized_keys wpa_supplicant.conf
-webd.state wifi/` under `.pocketos`, and the handheld restarts into the setup
-wizard. Erasing the card is not offered; the panel explains how to delete the
+first saves the settings it removes into `backups/pocketos-before-reset-<stamp>.tar.gz`
+(restorable from the list, without Wi-Fi and secrets), stops the companion (it would write
+its paired browsers again), then deletes `RESET_FILES` and `RESET_SECRET` of the script
+under `.pocketos`, and the handheld restarts into the setup
+wizard. After a reset or a restored backup `prefs_let_go()` stops the UI from
+saving its old settings over the result before the restart. Erasing the card is not offered; the panel explains how to delete the
 folders from a computer.
 
 ## First-boot setup wizard (REQ §28.1)
 
 Shown once, from `shell/first_boot.c`, when `<prefs dir>/setup-done` is
-missing and the card is writable. An existing `settings.conf` means an
-existing user: the flag is written and nothing is shown. Steps: welcome →
-interface (console ui or modern ui, applied as the focus moves) → wi-fi (opens the normal wi-fi
+missing and the card is writable; turned off half way, it comes back. Steps:
+welcome → wi-fi (opens the normal wi-fi
 panel) → date & time (zone list, date and time editors, 24-hour) → buttons
 (standard or a / b swapped, written to `buttons.conf`) → done ("start using
 PocketOS" writes the flag and goes Home). Y skips the whole setup on welcome
 and skips the wi-fi and date & time steps; the other steps already have a choice
-made, so they only offer A / B. B goes back. One progress cue: `step 3 of 6`
+made, so they only offer A / B. B goes back. One progress cue: `step 3 of 5`
 (no dots). English only for now. On that boot the wizard replaces
 the clock prompt (`clock_prompt_skip()`); later boots with an unset clock still
 get the prompt. Snapshot mode never writes the flag; `POCKETOS_SETUP=1` forces

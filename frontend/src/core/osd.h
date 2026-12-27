@@ -16,6 +16,7 @@ typedef struct {
     int        value;    /* vol: 0..max_vol, bright: 10..100 */
     int        max_val;  /* vol: mx->max_vol (100..150), bright: 100 */
     Uint32     until_ms; /* SDL_GetTicks() + 1600u */
+    const char *note;    /* vol: why it can't be heard, a line under the bar (a literal), or NULL */
 } osd_state_t;
 
 typedef struct {
@@ -26,7 +27,7 @@ typedef struct {
 } toast_state_t;
 
 int       osd_is_active(const osd_state_t *osd);
-void      osd_show_volume(osd_state_t *osd, int vol, int max_vol);
+void      osd_show_volume(osd_state_t *osd, int vol, int max_vol, const char *note);
 void      osd_show_brightness(osd_state_t *osd, int pct);
 /* Just under the top band, so the title, crumb and brand stay readable;
  * console ui goes back onto the band while a toast holds that spot

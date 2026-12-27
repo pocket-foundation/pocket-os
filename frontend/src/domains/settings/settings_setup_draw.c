@@ -68,50 +68,6 @@ static void card(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int h,
     else draw_rrect(r, x, y, w, h, KB_R_CELL, th->surface);
 }
 
-/* Interface cards: a miniature of each look (big rows vs. dense rows). */
-static void ui_card(SDL_Renderer *r, const theme_t *t, int x, int y, int w, int h, int console) {
-    draw_rrect(r, x, y, w, h, KB_R_ROW, t->bg);
-    int band = console ? 34 : 26;
-    draw_rrect(r, x, y, w, band, KB_R_ROW, t->band);
-    draw_rect(r, x, y + band - 12, w, 12, t->band);
-    draw_rrect(r, x + 14, y + band / 2 - 6, console ? 110 : 80, 12, 6, t->text);
-    int gap = console ? 8 : 6, n = console ? 3 : 5, ry = y + band + 12;
-    int rh = (h - band - 24 - (n - 1) * gap) / n;   /* the rows fill the miniature */
-    for (int i = 0; i < n; ++i, ry += rh + gap) {
-        int foc = (i == 0);
-        draw_rrect(r, x + 14, ry, w - 28, rh, console ? 14 : 8, foc ? t->inv_fill : t->surface);
-        int tile = console ? rh - 12 : 0;
-        if (tile) draw_rrect(r, x + 26, ry + (rh - tile) / 2, tile, tile, 9, foc ? t->inv_fg : t->surface_2);
-        SDL_Color ink = foc ? t->inv_fg : t->text;
-        draw_rrect(r, x + 26 + (tile ? tile + 12 : 0), ry + rh / 2 - (console ? 7 : 5), (w - 28) / (console ? 2 : 3), console ? 14 : 10, 5, ink);
-    }
-}
-
-/* Name line inside a card of height h with `below` px of text under it. */
-static int y_name(int h, int below) { return h - below; }
-
-static void ui_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
-    const theme_t *th = app_theme(ctx);
-    font_ctx_t *f = app_font(ctx);
-    head(ctx, r, ST_UI, "Choose your interface", "Both have every menu. You can switch later in Settings \xE2\x80\xBA Look.");
-    int cw = (W0 - 32) / 2;
-    static const char *const name[2] = {"Console UI", "Modern UI"};
-    static const char *const what[2] = {"Big text and big buttons. Easy from arm's length. Recommended.",
-                                        "Smaller text, more on each screen."};
-    int h = card_h(312), np = CON ? ui_m()->primary_px : 24, dp = CON ? pn_sub_px() : 18, bp = CON ? pn_sub_px() : 18;
-    int ny = y_name(h, CON ? 2 * pn_line(bp) + 34 : 76);
-    for (int i = 0; i < 2; ++i) {
-        int x = X0 + i * (cw + 32), y = BODY_Y;
-        int foc = i == s->sel;
-        card(r, th, x, y, cw, h, foc);
-        ui_card(r, th, x + 16, y + 16, cw - 32, ny - 46, i == 0);
-        font_draw(f, r, name[i], x + 24, kb_ty(y + ny, np), np, FONT_SEMIBOLD, kb_row_fg(th, foc));
-        if (i == 0) font_draw_right(f, r, "Default", x + cw - 24, kb_ty(y + ny, dp), dp, FONT_MEDIUM, foc ? kb_row_muted(th, 1) : th->accent_ink);
-        font_draw_wrapped(f, r, what[i], x + 24, y + ny + (CON ? 22 : 20), cw - 48, bp, CON ? pn_line(bp) : 24, FONT_MEDIUM, kb_row_muted(th, foc));
-    }
-    keys(ctx, r, "Next", KEY_PRI, NULL, 0, -1);
-}
-
 static void wifi_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -195,14 +151,13 @@ static void controls_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *
 
 static void done_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     head(ctx, r, ST_DONE, "You're all set", "Change any of this later in Settings.");
-    ctrl_row_t rows[4] = {
-        {"Interface", NULL, prefs_get()->ui_mode ? "Modern UI" : "Console UI", 0, 0, 0},
+    ctrl_row_t rows[3] = {
         {"Wi-Fi", NULL, setup_wifi_ok() ? settings_net_wifi_summary() : "Not available", 0, 0, 0},
         {"Time zone", NULL, clock_tz_name(prefs_get()->time_zone), 0, 0, 0},
         {"Buttons", NULL, s->swap ? "B confirms (swapped)" : "A confirms (standard)", 0, 0, 0},
     };
     int rh = CON ? 64 : PNL_ROW_H, pitch = CON ? 68 : PNL_PITCH;
-    for (int i = 0; i < 4; ++i) ctrl_row_h(ctx, r, BODY_Y - 12 + i * pitch, rh, &rows[i], 0);
+    for (int i = 0; i < 3; ++i) ctrl_row_h(ctx, r, BODY_Y - 12 + i * pitch, rh, &rows[i], 0);
     keys(ctx, r, "Start using PocketOS", KEY_PRI, NULL, 0, 0);
 }
 
@@ -210,7 +165,6 @@ void setup_draw_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     draw_rect(r, 0, TOPBAR_H, SCREEN_W, KB_CONTENT_H - TOPBAR_H, app_theme(ctx)->bg);
     switch (s->step) {
     case ST_WELCOME:  welcome(ctx, r); break;
-    case ST_UI:       ui_step(ctx, r, s); break;
     case ST_WIFI:     wifi_step(ctx, r, s); break;
     case ST_TIME:     time_step(ctx, r, s); break;
     case ST_CONTROLS: controls_step(ctx, r, s); break;

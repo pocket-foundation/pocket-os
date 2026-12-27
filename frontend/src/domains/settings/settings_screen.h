@@ -27,6 +27,8 @@ void settings_sys_frame(app_ctx_t *ctx);
 /* Once after boot: "updated to vX" / "update failed, kept vY". 1 = toast shown. */
 int  settings_sys_boot_result(app_ctx_t *ctx);
 void settings_sys_low_space(app_ctx_t *ctx);   /* one toast per boot below 500 MB free */
+int  settings_backup_running(void);
+void settings_backup_stop(void);                /* its unfinished file goes too */
 int  settings_sys_busy(void);                   /* download / install / backup running: keep the screen on */
 /* Automatic updates (settings_update_auto.c). main_idle.c, every frame: loads the
  * cached result once, then at most once a minute decides whether a check or a
