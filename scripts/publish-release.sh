@@ -99,6 +99,6 @@ if [ "${ART_INDEX}" = "1" ]; then
 fi
 cat <<EOF
 [PocketOS] Then publish the build per device: scripts/publish-update.sh [--device=...] (docs/release-process.md),
-and add the SD image and the Buildroot legal-info bundle (third-party sources and licences) to that release.
+add the SD image to that release, and the sources of others to pocket-os-sources (step 8).
 ${ART_NOTE}
 EOF

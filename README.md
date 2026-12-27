@@ -200,5 +200,9 @@ PocketOS is free. If it makes your handheld better, you can buy me a coffee. Tha
 
 - PocketOS is a hobby project. It comes without a warranty, and you install it at your own risk.
 - It is not connected with TrimUI, Nintendo, Sega, Sony or any other company named here. The names belong to their owners.
-- PocketOS is free software under the [AGPL-3.0](LICENSE). The source is in this repository ([BUILDING.md](BUILDING.md)), and the source and licences of the parts made by others are with each release.
-- It uses the work of others under their own licences, among them libretro, the emulator authors, PortMaster and Buildroot.
+- PocketOS is free software under the [AGPL-3.0](LICENSE). The source is in this repository ([BUILDING.md](BUILDING.md)).
+- It uses the work of many others under their own licences: [the full list, with links to every original project](SOURCES.md).
+
+### Want to change something?
+
+Start with [BUILDING.md](BUILDING.md). The projects we changed are ready to work on: [PPSSPP](https://github.com/pocket-foundation/ppsspp) (PSP), [Flycast](https://github.com/pocket-foundation/flycast) (Dreamcast), [FBNeo](https://github.com/pocket-foundation/FBNeo) (arcade), [FFmpeg](https://github.com/pocket-foundation/FFmpeg) (video) and [SDL](https://github.com/pocket-foundation/SDL) (screen, buttons and sound).

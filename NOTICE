@@ -18,9 +18,11 @@ Components under other licences
   by section 13 of both licences.
 - Third-party software built into PocketOS images by Buildroot (Linux kernel,
   U-Boot, BusyBox, SDL2, FreeType, mpv/libmpv, RetroArch and libretro cores,
-  etc.) keeps its own licence. `make legal-info` in the Buildroot output tree
-  lists them and collects their sources. Redistributors of images must meet
-  each component's source obligations.
+  etc.) keeps its own licence. SOURCES.md lists each part's version, licence and
+  original project. The source for each release, with patches and licence texts,
+  is at https://github.com/pocket-foundation/pocket-os-sources and stays there
+  for as long as we offer that release. Exceptions: the vendor files named
+  below. Redistributors of images must meet each component's source obligations.
 - TrimUI vendor boot binaries (os/board/tui-brick-pro/boot0.img and, from the
   MustardOS internal repo, boot_package.fex with U-Boot, kernel.bin
   "Linux 4.9.191 TRIMUIDEV #535", sunxi.dtb, ramdisk.img and tui_emmc.ko):
