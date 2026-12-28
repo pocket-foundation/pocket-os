@@ -19,3 +19,5 @@ void shell_tick(app_ctx_t *ctx);        /* every loop, screen on or off: sleep t
 void shell_screen_went_off(app_ctx_t *ctx);   /* backlight just went off: lock if enabled */
 int  shell_buttons_locked(void);        /* side switch "lock buttons": presses neither wake nor act */
 int  lock_active(void);                 /* lock screen up (main.c: 1 fps tick, even with music) */
+struct SDL_Surface;
+void shell_port_give(app_ctx_t *ctx, SDL_Renderer *r, struct SDL_Surface *surf);   /* a port comes next: what pocket-inputd needs to stand in (core/port_levels.h) */

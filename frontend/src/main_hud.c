@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define HUD_X0 56    /* widest toast: x 172..852 (modern), 62..962 (console); OSD 232..792 */
+#define HUD_X0 28    /* the achievement card; widest toast: x 172..852 (modern), 62..962 (console); OSD 232..792 */
 #define HUD_X1 968
 
 static int band(SDL_Surface *surf, int fw, int fh, int *h, int *x1) {
@@ -47,8 +47,8 @@ static int on_layer(app_ctx_t *shell, SDL_Renderer *r, SDL_Surface *surf, int h,
     Uint32 now = (hud ? shell_hud_stamp(shell) : 0) * 31u + (Uint32)mark;
     if (shown && now == last) return 1;
     clear(r, surf->w, h);
-    if (hud) shell_render_hud(shell, r);
     if (mark) game_overlay_mark(shell, r);
+    if (hud) shell_render_hud(shell, r);
     SDL_RenderFlush(r);
     SDL_Rect rc = used(surf, h);
     if (rc.w <= 0) { fbhud_hide(); shown = 0; return 1; }   /* faded out */
@@ -66,9 +66,11 @@ int main_hud_prepare(app_ctx_t *shell, SDL_Renderer *r, SDL_Surface *surf, int f
         return 0;
     }
     game_overlay_mark_layer(0);
-    if (!hud) return 0;
+    int card = ok && game_overlay_card(shell, NULL);
+    if (!hud && !card) return 0;
     clear(r, surf->w, h);
-    shell_render_hud(shell, r);
+    if (card) game_overlay_card(shell, r);
+    if (hud) shell_render_hud(shell, r);
     SDL_RenderFlush(r);
     /* Panels are opaque inside; only their anti-aliased rim is partly
      * transparent, and the game pixels under it may be stale, so the rim is

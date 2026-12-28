@@ -211,12 +211,13 @@ static void take_port_result(app_ctx_t *ctx, const char *played) {
     snprintf(p, sizeof(p), "%s/port-result", dir);
     FILE *f = fopen(p, "r");
     if (!f) return;
-    int code = 0;
+    int code = 0, nomem = 0;
     long long secs = 0;
     char reason[128] = "";
     while (fgets(line, sizeof(line), f)) {
         if (!strncmp(line, "exit=", 5)) code = atoi(line + 5);
         else if (!strncmp(line, "secs=", 5)) secs = atoll(line + 5);
+        else if (!strncmp(line, "memory=", 7)) nomem = atoi(line + 7);
         else if (!strncmp(line, "reason=", 7)) {
             snprintf(reason, sizeof(reason), "%s", line + 7);
             char *nl = strpbrk(reason, "\r\n");
@@ -226,6 +227,7 @@ static void take_port_result(app_ctx_t *ctx, const char *played) {
     fclose(f);
     unlink(p);
     if (played[0]) games_time_add(played, secs);
+    if (nomem) { shell_toast(ctx, "This port needs more memory than the handheld has", 1); return; }
     /* 130/137/143 = quit via hotkey (SIGINT/SIGKILL/SIGTERM): not an error. */
     if (code != 0 && code != 130 && code != 137 && code != 143) {
         char msg[160];

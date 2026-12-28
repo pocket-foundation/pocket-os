@@ -7,6 +7,8 @@
 #include "core/motion.h"
 #include "core/recents.h"
 #include "core/ui.h"
+#include "domains/games/achv_list.h"
+#include "domains/games/achv_pic.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_cover.h"
 #include "domains/games/games_days.h"
@@ -174,6 +176,13 @@ static void rows(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const dash_t
     rgeo_t g = geo();
     if (d->n <= 0) {
         int done = d->list == STATS_DONE;
+        if (d->list == DASH_ACHV) {
+            const char *a, *b;
+            games_dash_achv_empty(&a, &b);
+            two_lines(r, f, th, g.x + g.w / 2, (g.top + g.bot) / 2, a, b, g.w);
+            last_list = -1;
+            return;
+        }
         two_lines(r, f, th, g.x + g.w / 2, (g.top + g.bot) / 2, done ? "Nothing finished yet" : "No play time yet",
                   done ? "Press Y on a game, then mark as finished." : "Play any game. Its time is counted here automatically.", g.w);
         last_list = -1;
@@ -198,7 +207,9 @@ static void rows(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const dash_t
             int y = g.top + i * g.pitch - sc;
             if (y >= g.bot) break;
             if (y + g.h <= g.top - 8) continue;
-            if (pass) row(r, f, th, &g, y, &d->v[i], d->list, i == d->sel && !kb_focus_suppressed());
+            int foc = i == d->sel && !kb_focus_suppressed();
+            if (pass && d->list == DASH_ACHV) games_dash_achv_row(r, f, th, (SDL_Rect){g.x, y, g.w, g.h}, g.cover, g.in, i, foc);
+            else if (pass) row(r, f, th, &g, y, &d->v[i], d->list, foc);
             else kb_row(r, th, g.x, y, g.w, g.h, 0);
         }
         if (!pass) kb_focus_slide(r, th, &slide, g.x, g.top + d->sel * g.pitch - sc, g.w, g.h);
@@ -228,28 +239,30 @@ static void incognito(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int rx,
 static void tabs(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const dash_t *d) {
     char done[24] = "Finished";
     if (d->sums.finished) snprintf(done, sizeof(done), "Finished %d", d->sums.finished);
-    const char *const lb[3] = {"Most played", "Last played", done};
+    const char *const lb[DASH_LISTS] = {"Most played", "Last played", done, "Achievements"};
     if (!ui_console()) {
-        int x = kb_tabs(r, f, th, GM_X, 80, GM_W, lb, 3, d->list, NULL);
+        int x = kb_tabs(r, f, th, GM_X, 80, GM_W, lb, DASH_LISTS, d->list, NULL);
         if (recents_paused()) incognito(r, f, th, GM_X + GM_W, 102, GM_X + GM_W - x - 12);
         return;
     }
-    int px = ui_px(20), x = 32 + keycap(r, f, th, 32, "L1") + 10;
-    for (int i = 0; i < 3; ++i) {
-        int cur = i == d->list, w = font_measure(f, lb[i], px, FONT_BOLD) + 40;
+    int px = ui_px(20), pad = px > 22 ? 24 : 40, x = 32 + keycap(r, f, th, 32, "L1") + 10;   /* large text: closer together */
+    for (int i = 0; i < DASH_LISTS; ++i) {
+        int cur = i == d->list, w = font_measure(f, lb[i], px, FONT_BOLD) + pad;
         if (cur) draw_rrect(r, x, GW_CHIPS - 24, w, 48, 24, th->surface_2);
         font_draw_center(f, r, lb[i], x + w / 2, kb_ty(GW_CHIPS, px), px, FONT_BOLD, cur ? th->text : th->muted);
         x += w + 4;
     }
     x += 6 + keycap(r, f, th, x + 6, "R1");
-    if (recents_paused()) incognito(r, f, th, 992, GW_CHIPS, 992 - x - 12);
+    if (recents_paused() && 992 - x - 12 > 130) incognito(r, f, th, 992, GW_CHIPS, 992 - x - 12);
 }
 
 void games_dash_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     const dash_t *d = games_dash_state();
+    if (games_dash_achv_shown()) { achv_list_render(ctx, r, 0); return; }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    achv_pic_begin();
     games_cover_begin_frame();
     if (!games_dash_any()) {
         int con = ui_console();

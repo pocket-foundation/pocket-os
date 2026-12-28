@@ -63,8 +63,7 @@ void sys_hw_set_volume(int pct);
 void sys_hw_set_brightness(int pct);
 int  sys_hw_get_brightness(void);
 /* Screen timeout (docs/ux/screen-timeout.md). None of these change the saved
- * brightness. level: percent of the user's brightness, written raw (may go below
- * the 10 % user floor, so a dimmed minimum is still visibly dimmer). */
+ * brightness. level: percent of the light the user chose (core/light.h). */
 void sys_hw_backlight_level(int pct);
 void sys_hw_backlight_off(void);
 void sys_hw_backlight_on(void);    /* restores the user's brightness */
@@ -83,7 +82,7 @@ void sys_hw_battery_worker(int on);
 int  sys_hw_speaker_out(void);   /* 1 = sound goes to the speaker: no headphones, no bluetooth sink */
 /* Side switch "silent": speaker amp held off (headphones and bluetooth keep
  * playing). Also writes / removes /run/pocketos/speaker-mute, which
- * pocket-audio-route and pocket-port-volume honour. Handheld only. */
+ * pocket-audio-route and pocket-inputd (port_levels.c) honour. Handheld only. */
 void sys_hw_set_speaker_mute(int on);
 int  sys_hw_speaker_muted(void);
 /* cpufreq governor for every policy (handheld only). */

@@ -187,6 +187,7 @@ struct SDL_Renderer;
 struct SDL_Texture;
 struct SDL_Texture *media_art_lib(struct SDL_Renderer *r, int lib_idx, int size);   /* a library row */
 struct SDL_Texture *media_art_now(struct SDL_Renderer *r, int size);                /* the playing track */
+int                 media_art_loading(void);   /* the playing track's cover is on its way: draw a plain surface, not the placeholder */
 void                media_art_shutdown(void);   /* frees textures, stops the worker (before the renderer goes) */
 
 /* Display Mode & Viz Style */

@@ -19,5 +19,5 @@ rm -f "$D"/src/*.o "$D"/src/pocket-inputd
 make -s -C frontend OBJDIR="$D/obj" "$D/obj/device/device.h" 2>/dev/null
 cd "$D/src"
 cc -std=c11 -Wall -Wextra -Wno-unused-function -I. -I"$D/obj/device" -o "$D/t" "$OLDPWD/scripts/testdata/reload-test.c" \
-    i2c_stick.c port_watchdog.c jack.c gpio_irq.c input_conf.c hotkey.c debounce.c run_watch.c side_switch.c port_bright.c boards/tui-brick-pro.c -lm
+    i2c_stick.c port_watchdog.c jack.c gpio_irq.c input_conf.c hotkey.c debounce.c run_watch.c side_switch.c port_levels.c port_osd.c port_rest.c port_side.c port_sys.c rumble.c boards/tui-brick-pro.c -lm
 POCKETOS_CONF_DIR="$D/conf" "$D/t" "$D/conf/buttons.conf"

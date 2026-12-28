@@ -53,6 +53,11 @@ Components under other licences
   GPL-2.0) speed work. Each is under the licence of the project it changes.
 - Bundled fonts in frontend/assets/fonts keep their own licences (Inter,
   Literata: SIL OFL 1.1; Phosphor icons: MIT).
+- frontend/vendor/rcheevos: the RetroAchievements library, MIT, (c) 2018
+  RetroAchievements.org, unchanged; with libretro.h, MIT, (c) the RetroArch team.
+- frontend/vendor/libchdr: BSD-3-Clause, (c) Romain Tisserand, unchanged; with
+  dr_flac (public domain or MIT-0, David Reid), the LZMA SDK (public domain,
+  Igor Pavlov) and the zstd decoder (BSD-3-Clause, (c) Meta Platforms).
 - frontend/assets/bezels (installed as /usr/share/pocketos/bezels): Game Boy,
   Game Boy Color and Game Boy Advance bezels by mugwomp93, from
   https://github.com/chrizzo-hb/knulli-bezels, CC BY-SA 4.0, unmodified

@@ -42,6 +42,9 @@ void leds_set_dark(int on);
 int  leds_dark(void);
 /* Live preview of template idx in the picker (not saved); leds_refresh() restores. */
 void leds_preview(int idx);
+/* For a port, where pocket-inputd runs pocket-led: the same settings as two files in dir, leds-lit.conf and
+ * leds-dark.conf (the side switch, daemons/pocket-inputd/port_side.c). */
+void leds_port_give(const char *dir);
 /* Once per frame from main_idle.c: acts only on edges (screen on/off, battery
  * low / critical / ok from the cached 5-second sample, theme change for
  * "standard") and reaps the helper. */

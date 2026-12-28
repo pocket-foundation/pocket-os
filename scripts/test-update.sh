@@ -83,6 +83,20 @@ feed 1.1.0 "$T/k1" 50 'd["sha256"]="0"*64'; upd check; upd download; ok "wrong c
 feed 1.1.0 "$T/k1" 60; upd check; head -c 100000 "$S-1.1.0.update.tar" > "$U/.partial"; echo 1.1.0 > "$U/.partial.ver"
 upd download;                              ok "after a partial file" '[ $RC = 0 ]'
 
+# --- the same package compressed: taken when offered, unpacked by what is inside, not by its name
+xz -6 -c "$S-1.1.0.update.tar" > "$S-1.1.0.update.tar.xz"; P="$U/pocketos-tui-brick-pro-1.1.0.update.tar"
+XZ="import os; p=f+'.xz'; b=open(p,'rb').read(); d['small']=dict(url=url+'.xz', size=len(b), sha256=hashlib.sha256(b).hexdigest())"
+rm -f "$P"; feed 1.1.0 "$T/k1" 61 "$XZ"; upd check; ok "small: offered" 'has "unpacked=$(wc -c < "$S-1.1.0.update.tar" | tr -d " ")" && has "update.tar.xz" && has "size=$(wc -c < "$S-1.1.0.update.tar.xz" | tr -d " ")"'
+head -c 5000 "$S-1.1.0.update.tar" > "$U/.partial"; echo 1.1.0 > "$U/.partial.ver"; echo other > "$U/.partial.sha"
+upd download; ok "small: downloaded, not onto a piece of the whole one" '[ $RC = 0 ] && cmp -s "$P" "$S-1.1.0.update.tar.xz" && [ ! -e "$U/.partial.sha" ]'
+rm -f "$P"; head -c 800 "$S-1.1.0.update.tar.xz" > "$U/.partial"; echo 1.1.0 > "$U/.partial.ver"; sed -n 's/^sha=//p' "$U/.check" > "$U/.partial.sha"
+upd download; ok "small: goes on where it stopped" '[ $RC = 0 ] && has "progress 800 " && cmp -s "$P" "$S-1.1.0.update.tar.xz"'
+rm -f "$P"
+for bad in 'd["small"]="x"' 'd["small"]=dict(url="file:///x", size=5, sha256="0"*64)' 'd["small"]=dict(url=url, size=10**12, sha256="0"*64)' 'd["small"]=dict(url=url, size="5", sha256="0"*64)'; do
+    feed 1.1.0 "$T/k1" 62 "$bad"; upd check; ok "small: a broken entry is left out ($bad)" '[ $RC = 0 ] && has state=available && ! has unpacked= && has "size=$(wc -c < "$S-1.1.0.update.tar" | tr -d " ")"'
+done
+upd download;                              ok "the whole one again" '[ $RC = 0 ] && cmp -s "$P" "$S-1.1.0.update.tar"'
+
 # --- apply: refusals leave everything alone
 try() { cp "$1" "$U/t.tar"; upd apply "$U/t.tar"; }
 untouched() { [ ! -s "$T/b" ] && [ ! -f "$T/boot/pocket-slot" ] && [ "$(cat "$T/card/cores/big_libretro.so")" = "core 1.0.0" ]; }
@@ -92,6 +106,12 @@ pkg "$T/x" 1.1.0 tui-brick-pro 1 "$T/k3"; try "$T/x";  ok "stranger's package" '
 pkg "$T/x" 1.1.0 tui-brick-pro 2 "$T/k1"; try "$T/x";  ok "package needs full image" 'refused "full image" && untouched'
 try "$S-0.9.0.update.tar";                             ok "older package" 'refused "older than" && untouched'
 head -c 900000 "$S-1.1.0.update.tar" > "$T/x"; try "$T/x"; ok "cut off package" '[ $RC = 1 ] && untouched'
+xz -c "$S-0.9.0.update.tar" > "$T/x"; try "$T/x";      ok "small: older package" 'refused "older than" && untouched'
+pkg "$T/y" 1.1.0 tui-brick-pro 1 "$T/k3"; xz -c "$T/y" > "$T/x"; try "$T/x"; ok "small: stranger's package" 'refused "signed by PocketOS" && untouched'
+head -c 900 "$S-1.1.0.update.tar.xz" > "$T/x"; try "$T/x"; ok "small: cut off" 'refused "damaged" && untouched'
+python3 -c 'import sys; b=bytearray(open(sys.argv[1],"rb").read()); b[len(b)//2]^=255; open(sys.argv[2],"wb").write(b)' "$S-1.1.0.update.tar.xz" "$T/x"; try "$T/x"; ok "small: a wrong byte inside" 'refused "damaged" && untouched'
+printf '#!/bin/sh\necho "x 1 1 700 0%% /"; echo "x 1 1 2000 0%% /"\n' > "$T/bin/df"; chmod +x "$T/bin/df"; try "$S-1.1.0.update.tar.xz"; rm "$T/bin/df"; hash -r
+ok "small: room is counted for what it becomes" 'refused "free space" && untouched'
 rm -f "$U/t.tar"; rm -rf "$U/.unpack"
 
 # --- apply, trial, confirm, go back
@@ -126,8 +146,9 @@ echo "/dev/other / ext4 rw 0 0" > "$T/mounts"
 printf '#!/bin/sh\ncase "$*" in *updates/.unpack) [ ! -f "$2/stuck" ] || exit 1 ;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$T/bin/rm"; chmod +x "$T/bin/rm"; hash -r
 mkdir -p "$U/.unpack"; : > "$U/.unpack/stuck"; echo junk > "$T/x"; upd apply "$T/x"; command rm "$T/bin/rm"; hash -r
 ok "a stuck unpack folder is put aside" 'refused "damaged" && ls -d "$U"/.unpack.bad-* >/dev/null && [ ! -f "$U/.unpack/stuck" ]'
+xz -c "$P11" > "$T/x"; mv "$T/x" "$P11"   # as downloaded compressed
 upd apply "$P11"
-ok "installs" '[ $RC = 0 ] && [ "$(cat "$T/boot/pocket-slot")" = b ] && [ -f "$T/boot/pocket-boot-try" ] && [ -s "$T/b" ]'
+ok "installs (compressed)" '[ $RC = 0 ] && [ "$(tr -d 1 < "$T/b" | wc -c | tr -d " ")" = 0 ] && [ "$(wc -c < "$T/b" | tr -d " ")" = 3000000 ] && [ "$(cat "$T/boot/pocket-slot")" = b ] && [ -f "$T/boot/pocket-boot-try" ] && [ -s "$T/b" ]'
 ok "old cores stay until it proved itself" '[ "$(core)" = "core 1.0.0" ] && [ ! -f "$T/card/cores/.slot-b/same_libretro.so" ]'
 upd apply "$S-1.2.0.update.tar";           ok "no second install during a trial" 'refused "still being checked"'
 export POCKET_SLOT=b POCKET_VERSION=1.1.0
@@ -189,7 +210,8 @@ feed 1.3.0 "$T/k1" $((NOW + 5000)); RC=0; R="$(publish k1 f.json)" || RC=$?; ok 
 if R="$(POCKETOS_UPDATE_PUB="$T/key.pub" POCKETOS_LIVE_FEED="http://127.0.0.1:$PORT/none.json" OUT_DIR_TEST="$T/out" POCKETOS_UPDATE_KEY="$T/k1/update-signing.key" "$ROOT_DIR/scripts/publish-update.sh" --package="$S-1.3.0.update.tar" --notes="$T/notes" 2>&1)"; then
     cp "$T/out/images/tui-brick-pro.json" "$T/srv/f.json"; upd check
 fi
-ok "publish-update.sh output" 'has latest=1.3.0 && has "note=a note"'
+ok "publish-update.sh output" 'has latest=1.3.0 && has "note=a note" && has unpacked= && has "1.3.0.update.tar.xz"'
+ok "publish: the compressed one is the same package" 'xz -dc "$T/out/images/pocketos-tui-brick-pro-1.3.0.update.tar.xz" | cmp -s - "$S-1.3.0.update.tar"'
 
 
 # --- build-update.sh: the package and the system in it carry one version

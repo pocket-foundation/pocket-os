@@ -101,11 +101,12 @@ void games_browse_rescan(void) {   /* the tab and the game stay under the cursor
     for (int i = 0; path[0] && i < g_n; ++i) if (!strcmp(games_wall_rom(&g_refs[i])->path, path)) { *cur() = i; break; }
 }
 
-void games_browse_enter(int from_outside) {
+void games_browse_enter(int from_outside, int from_home) {
     static int opened;
     if (from_outside && games_browse_alone()) g_tab = g_before;
     games_browse_rescan();
     if (from_outside) { games_sysgrid_show(1); games_dash_reset(); g_rail = 0; }
+    if (from_home && ui_console()) { opened = 1; go_tab(0); refresh(); return; }   /* every time (the owner, 2026-12-28) */
     if (opened) return;
     opened = 1;   /* the first time: the first system */
     g_tab = 0;

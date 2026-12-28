@@ -112,7 +112,7 @@ void cc_draw_all(app_ctx_t *ctx, SDL_Renderer *r) {
     int mute = sys_hw_speaker_muted(), net = settings_net_available(), dnd = prefs_get()->dnd, kept = notify_count();
     slider(ctx, r, CC_VOL, mute || mx->master_vol == 0 ? ICON_MUTE : ICON_VOL, mx->master_vol,
            (double)mx->master_vol / (mx->max_vol > 0 ? mx->max_vol : 100));
-    slider(ctx, r, CC_BRIGHT, ICON_SUN, ctx->brightness, ctx->brightness / 100.0);
+    slider(ctx, r, CC_BRIGHT, ctx->brightness < 50 ? ICON_MOON : ICON_SUN, ctx->brightness, ctx->brightness / 100.0);
     tile(ctx, r, CC_WIFI, ICON_WIFI, "Wi-Fi", settings_net_wifi_tile(), net && settings_net_radio_on(1), net);
     tile(ctx, r, CC_BT, ICON_BT, "Bluetooth", settings_net_bt_tile(), net && settings_net_radio_on(0), net);
     char st[24];

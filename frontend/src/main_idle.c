@@ -18,8 +18,10 @@
 #include "shell/shell.h"
 #include "domains/ebook/ebook_screen.h"
 #include "domains/files/files_screen.h"
+#include "domains/games/achv_off.h"
 #include "domains/games/game_overlay_screen.h"
 #include "domains/games/games_pm_install.h"
+#include "domains/games/retroarch.h"
 #include "core/art_job.h"
 #include "domains/media/media_session.h"
 #include "domains/photos/photos_screen.h"
@@ -146,7 +148,10 @@ int main_idle_frame(app_ctx_t *shell, int handheld) {
     /* wi-fi power save + companion device state (core/net_power.h); network jobs keep the radio awake */
     settings_update_auto(shell, st == IDLE_OFF, game_overlay_playing());   /* automatic updates: due at most once a day */
     net_power_frame(st == IDLE_OFF, settings_sys_busy() || settings_update_background() || art_job_running() ||
-                                    pm_install_running() || files_transfer_busy());
+                                    pm_install_running() || files_transfer_busy() || achv_off_running());
+    int bad;
+    const char *say = achv_off_tick(retroarch_active(), &bad);   /* achievements for offline: the end of the job */
+    if (say) shell_toast(shell, say, bad);
     run_flag(&g_flag_game, game_overlay_playing(), "game-active");
     sys_hw_battery_worker(game_overlay_playing());
     leds_frame(st == IDLE_OFF);   /* lights when screen off, low battery lights (edges only) */

@@ -1,0 +1,1002 @@
+Faster CV1000 games (Cave: Espgaluda II, Mushihime-Sama, DeathSmiles, ...), same output
+
+- sh4 timers: the prescaler was divided by subtracting in a loop, 13 % of the main thread.
+- sh4fast.inc: the common SH-3 instructions with the program counter and the cycle
+  counters in registers and a jump from each instruction to the next. Everything else,
+  memory handlers and waiting interrupts go through the plain code. 150,000 random
+  programs give the same registers, memory and cycle counts as the plain loop.
+- cv1k: the idle loop is caught by its one address, not by a handler for 64 KB of busy RAM.
+- epic12_fast.inc (AArch64): the blitter draws 16 pixels at a time, in bands of 16 rows
+  shared by the blitter thread and two helpers. Operations that depend on each other
+  across bands are kept in order.
+
+Espgaluda II on the A133P at 2 GHz, 1200 frames from a save state: 20.4 -> 8.5 ms a frame,
+frames over 16.7 ms: 880 -> 6. Video and audio checksums are identical for every frame.
+
+--- a/src/burn/devices/epic12.cpp
++++ b/src/burn/devices/epic12.cpp
+@@ -297,6 +297,13 @@
+ }
+ 
+ static void gfx_exec(); // forward
++#if defined(__aarch64__) && defined(LSB_FIRST) && (THREADY == THREADY_PTHREAD)
++static void fast_init();
++static void fast_exit();
++#else
++static void fast_init() { }
++static void fast_exit() { }
++#endif
+ 
+ static void run_blitter_cb()
+ {
+@@ -307,6 +314,7 @@
+ void epic12_exit()
+ {
+ 	thready.exit();
++	fast_exit();
+ 
+ 	BurnFree(m_bitmaps);
+ 	BurnFree(m_ram16_copy);
+@@ -352,6 +360,7 @@
+ 	epic12_set_blitter_clipping_margin(1);
+ 	epic12_set_blitter_sleep_on_busy(1);
+ 
++	fast_init();
+ 	thready.init(run_blitter_cb);
+ 
+ 	sh4_set_cave_blitter_delay_func(blitter_delay_callback);
+@@ -933,6 +942,13 @@
+ 		}
+ 	}
+ }
++
++#if defined(__aarch64__) && defined(LSB_FIRST) && (THREADY == THREADY_PTHREAD)
++#define EPIC12_FAST 1
++#include "epic12_fast.inc"
++#else
++#define EPIC12_FAST 0
++#endif
+ 
+ static void gfx_create_shadow_copy()
+ {
+@@ -995,6 +1011,9 @@
+ 		{
+ 			case 0x0000:
+ 			case 0xf000:
++#if EPIC12_FAST
++				finish_segment();
++#endif
+ 				return;
+ 
+ 			case 0xc000:
+@@ -1007,16 +1026,27 @@
+ 
+ 			case 0x2000:
+ 				addr -= 2;
++#if EPIC12_FAST
++				fast_upload(&addr);
++#else
+ 				gfx_upload(&addr);
++#endif
+ 				break;
+ 
+ 			case 0x1000:
+ 				addr -= 2;
++#if EPIC12_FAST
++				fast_draw(&addr);
++#else
+ 				gfx_draw(&addr);
++#endif
+ 				break;
+ 
+ 			default:
+ 				//popmessage("GFX op = %04X", data);
++#if EPIC12_FAST
++				finish_segment();
++#endif
+ 				return;
+ 		}
+ 	}
+--- a/src/burn/devices/epic12_fast.inc
++++ b/src/burn/devices/epic12_fast.inc
+@@ -0,0 +1,455 @@
++// The blitter for 64-bit ARM: 16 pixels at a time, the picture cut into bands of 16 rows that several threads draw.
++// Included by epic12.cpp in place of gfx_exec(). Same result as the plain code, pixel for pixel.
++//
++// The list is read into operations first. A band is drawn from its first operation to its last, so the order within
++// a band is kept; what crosses bands (drawing from where something was drawn or uploaded before, or over what is
++// still to be read) ends the segment: everything before is finished first.
++
++#include <arm_neon.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define BAND_BITS 4
++#define BANDS     (0x1000 >> BAND_BITS)
++#define HELPERS   2
++#define CELL_BITS 5
++#define CELLS_X   (0x2000 >> CELL_BITS)
++#define CELLS_Y   (0x1000 >> CELL_BITS)
++
++struct fast_op;
++typedef void (*fast_row)(const fast_op *, UINT32 *, const UINT32 *, int);
++
++struct fast_op
++{
++	fast_row row;              // NULL: an upload
++	UINT32 list;               // where it is in the list; upload: where its pixels are
++	INT32 x, y, w, h;          // destination, clipped
++	INT32 src_x, src_y, step;  // the source of its first pixel; step: +1 or -1 rows
++	UINT8 s_alpha, d_alpha;
++	clr_t tint;
++};
++
++struct fast_entry { INT32 op, next; };
++
++static fast_op    *fast_ops;
++static fast_entry *fast_entries;
++static INT32 fast_op_count, fast_op_room, fast_entry_count, fast_entry_room;
++static INT32 band_first[BANDS], band_last[BANDS], band_list[BANDS], band_count;
++static INT32 fast_pixels;
++static UINT32 cell_read[CELLS_Y][CELLS_X], cell_written[CELLS_Y][CELLS_X], cell_segment;
++
++// ---- pixels: 5 bits a colour, products over 31 rounded down, sums that stop at 31 ----
++
++static inline uint8x16_t over31(uint8x16_t a, uint8x16_t b)
++{
++	const int16x8_t lo = vqdmulhq_n_s16(vreinterpretq_s16_u16(vmull_u8(vget_low_u8(a), vget_low_u8(b))), 1058);
++	const int16x8_t hi = vqdmulhq_n_s16(vreinterpretq_s16_u16(vmull_high_u8(a, b)), 1058);
++	return vuzp1q_u8(vreinterpretq_u8_s16(lo), vreinterpretq_u8_s16(hi));
++}
++
++static inline uint8x16_t inv31(uint8x16_t a) { return veorq_u8(a, vdupq_n_u8(0x1f)); }
++static inline uint8x16_t add31(uint8x16_t a, uint8x16_t b) { return vminq_u8(vaddq_u8(a, b), vdupq_n_u8(0x1f)); }
++
++static inline uint8x16x2_t table32(const UINT8 *t)
++{
++	uint8x16x2_t r;
++	r.val[0] = vld1q_u8(t);
++	r.val[1] = vld1q_u8(t + 16);
++	return r;
++}
++
++static inline uint8x16_t reversed(uint8x16_t v)
++{
++	v = vrev64q_u8(v);
++	return vextq_u8(v, v, 8);
++}
++
++struct fast_tables { uint8x16x2_t s, d, r, g, b; };
++
++template <int SMODE> static inline uint8x16_t s_part(uint8x16_t s, uint8x16_t d, const fast_tables &t)
++{
++	switch (SMODE) {
++		case 0: case 4: return vqtbl2q_u8(t.s, s);
++		case 1: return over31(s, s);
++		case 2: return over31(d, s);
++		case 5: return over31(inv31(s), s);
++		case 6: return over31(inv31(d), s);
++	}
++	return s;
++}
++
++template <int DMODE> static inline uint8x16_t d_part(uint8x16_t s, uint8x16_t d, const fast_tables &t)
++{
++	switch (DMODE) {
++		case 0: case 4: return vqtbl2q_u8(t.d, d);
++		case 1: return over31(s, d);
++		case 2: return over31(d, d);
++		case 5: return over31(inv31(s), d);
++		case 6: return over31(inv31(d), d);
++	}
++	return d;
++}
++
++template <int SMODE, int DMODE, int FLIPX, int TINT, int TRANS, int PART>
++static inline void block16(UINT32 *dst, const UINT32 *src, const fast_tables &t, uint8x16_t part)
++{
++	uint8x16x4_t p = vld4q_u8((const UINT8 *)(FLIPX ? src - 15 : src));
++	uint8x16_t flag = vandq_u8(FLIPX ? reversed(p.val[3]) : p.val[3], vdupq_n_u8(0x20));
++	uint8x16_t mask = vcgtq_u8(flag, vdupq_n_u8(0));
++	if (PART) mask = TRANS ? vandq_u8(mask, part) : part;
++	if (TRANS && vmaxvq_u8(mask) == 0) return;
++
++	uint8x16_t sb = vshrq_n_u8(FLIPX ? reversed(p.val[0]) : p.val[0], 3);
++	uint8x16_t sg = vshrq_n_u8(FLIPX ? reversed(p.val[1]) : p.val[1], 3);
++	uint8x16_t sr = vshrq_n_u8(FLIPX ? reversed(p.val[2]) : p.val[2], 3);
++	if (TINT) {
++		sb = vqtbl2q_u8(t.b, sb);
++		sg = vqtbl2q_u8(t.g, sg);
++		sr = vqtbl2q_u8(t.r, sr);
++	}
++
++	uint8x16x4_t q, o;
++	if (SMODE < 8 || TRANS || PART) q = vld4q_u8((const UINT8 *)dst);
++	if (SMODE < 8) {   // blended
++		const uint8x16_t db = vshrq_n_u8(q.val[0], 3), dg = vshrq_n_u8(q.val[1], 3), dr = vshrq_n_u8(q.val[2], 3);
++		const uint8x16_t fr = s_part<SMODE>(sr, dr, t);
++		// d mode 2 adds the red of the source to all three colours, as the plain code does
++		const uint8x16_t fg = (DMODE == 2) ? fr : s_part<SMODE>(sg, dg, t);
++		const uint8x16_t fb = (DMODE == 2) ? fr : s_part<SMODE>(sb, db, t);
++		sr = add31(fr, d_part<DMODE>(sr, dr, t));
++		sg = add31(fg, d_part<DMODE>(sg, dg, t));
++		sb = add31(fb, d_part<DMODE>(sb, db, t));
++	}
++	o.val[0] = vshlq_n_u8(sb, 3);
++	o.val[1] = vshlq_n_u8(sg, 3);
++	o.val[2] = vshlq_n_u8(sr, 3);
++	o.val[3] = flag;
++	if (TRANS || PART) {
++		o.val[0] = vbslq_u8(mask, o.val[0], q.val[0]);
++		o.val[1] = vbslq_u8(mask, o.val[1], q.val[1]);
++		o.val[2] = vbslq_u8(mask, o.val[2], q.val[2]);
++		o.val[3] = vbslq_u8(mask, o.val[3], q.val[3]);
++	}
++	vst4q_u8((UINT8 *)dst, o);
++}
++
++static const UINT8 part_mask[32] = {
++	0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 };
++
++template <int SMODE, int DMODE, int FLIPX, int TINT, int TRANS>
++static void row_fast(const fast_op *op, UINT32 *dst, const UINT32 *src, int w)
++{
++	fast_tables t;
++	if (SMODE == 0) t.s = table32(epic12_device_colrtable[op->s_alpha]);
++	if (SMODE == 4) t.s = table32(epic12_device_colrtable_rev[op->s_alpha]);
++	if (DMODE == 0) t.d = table32(epic12_device_colrtable[op->d_alpha]);
++	if (DMODE == 4) t.d = table32(epic12_device_colrtable_rev[op->d_alpha]);
++	if (TINT) {
++		UINT8 c[3][32];
++		for (int i = 0; i < 32; i++) {
++			c[0][i] = epic12_device_colrtable[i][op->tint.r];
++			c[1][i] = epic12_device_colrtable[i][op->tint.g];
++			c[2][i] = epic12_device_colrtable[i][op->tint.b];
++		}
++		t.r = table32(c[0]);
++		t.g = table32(c[1]);
++		t.b = table32(c[2]);
++	}
++	const uint8x16_t all = vdupq_n_u8(0xff);
++	for (; w >= 16; w -= 16, dst += 16, src += FLIPX ? -16 : 16) {
++		block16<SMODE, DMODE, FLIPX, TINT, TRANS, 0>(dst, src, t, all);
++	}
++	if (w <= 0) return;
++	const uint8x16_t part = vld1q_u8(part_mask + 16 - w);
++	UINT32 a[16], b[16];   // not over the ends of the VRAM rows: the next one may be somebody else's
++	const INT32 dx = (dst - m_bitmaps) & 0x1fff, sx = (src - m_bitmaps) & 0x1fff;
++	if (FLIPX ? sx < 15 : sx > 0x2000 - 16) {
++		memset(a, 0, sizeof(a));
++		if (FLIPX) memcpy(a + 16 - w, src - (w - 1), w * 4);
++		else memcpy(a, src, w * 4);
++		src = FLIPX ? a + 15 : a;
++	}
++	if (dx > 0x2000 - 16) {
++		memcpy(b, dst, w * 4);
++		block16<SMODE, DMODE, FLIPX, TINT, TRANS, 1>(b, src, t, part);
++		memcpy(dst, b, w * 4);
++	} else {
++		block16<SMODE, DMODE, FLIPX, TINT, TRANS, 1>(dst, src, t, part);
++	}
++}
++
++static void row_copy(const fast_op *, UINT32 *dst, const UINT32 *src, int w) { memcpy(dst, src, w * 4); }
++
++#define DMODES(s, f, ti, tr) { row_fast<s,0,f,ti,tr>, row_fast<s,1,f,ti,tr>, row_fast<s,2,f,ti,tr>, row_fast<s,3,f,ti,tr>, \
++                               row_fast<s,4,f,ti,tr>, row_fast<s,5,f,ti,tr>, row_fast<s,6,f,ti,tr>, row_fast<s,3,f,ti,tr> }
++#define SMODES(f, ti, tr) { DMODES(0,f,ti,tr), DMODES(1,f,ti,tr), DMODES(2,f,ti,tr), DMODES(3,f,ti,tr), \
++                            DMODES(4,f,ti,tr), DMODES(5,f,ti,tr), DMODES(6,f,ti,tr), DMODES(3,f,ti,tr) }
++static const fast_row blend_rows[2][2][2][8][8] = {   // [flipx][tinted][transparent][s mode][d mode]
++	{ { SMODES(0,0,0), SMODES(0,0,1) }, { SMODES(0,1,0), SMODES(0,1,1) } },
++	{ { SMODES(1,0,0), SMODES(1,0,1) }, { SMODES(1,1,0), SMODES(1,1,1) } } };
++static const fast_row plain_rows[2][2][2] = {
++	{ { row_copy, row_fast<8,3,0,0,1> }, { row_fast<8,3,0,1,0>, row_fast<8,3,0,1,1> } },
++	{ { row_fast<8,3,1,0,0>, row_fast<8,3,1,0,1> }, { row_fast<8,3,1,1,0>, row_fast<8,3,1,1,1> } } };
++
++static void row_upload(UINT32 *dst, const UINT16 *src, int w)
++{
++	for (; w >= 8; w -= 8, dst += 8, src += 8) {
++		const uint16x8_t p = vld1q_u16(src);
++		uint8x8x4_t o;
++		o.val[0] = vmovn_u16(vshlq_n_u16(p, 3));
++		o.val[1] = vand_u8(vshrn_n_u16(p, 2), vdup_n_u8(0xf8));
++		o.val[2] = vand_u8(vshrn_n_u16(p, 7), vdup_n_u8(0xf8));
++		o.val[3] = vand_u8(vshrn_n_u16(p, 8), vdup_n_u8(0x80));
++		o.val[3] = vshr_n_u8(o.val[3], 2);
++		vst4_u8((UINT8 *)dst, o);
++	}
++	for (; w > 0; w--) {
++		const UINT16 p = *src++;
++		*dst++ = ((p&0x8000)<<14) | ((p&0x7c00)<<9) | ((p&0x03e0)<<6) | ((p&0x001f)<<3);
++	}
++}
++
++// ---- a band ----
++
++static void draw_band(INT32 band)
++{
++	const INT32 top = band << BAND_BITS, bottom = top + (1 << BAND_BITS);
++	for (INT32 e = band_first[band]; e >= 0; e = fast_entries[e].next) {
++		const fast_op *op = &fast_ops[fast_entries[e].op];
++		const INT32 y0 = (op->y > top) ? op->y : top;
++		const INT32 y1 = (op->y + op->h < bottom) ? op->y + op->h : bottom;
++		for (INT32 y = y0; y < y1; y++) {
++			UINT32 *dst = m_bitmaps + y * 0x2000 + op->x;
++			if (op->row == NULL) {
++				row_upload(dst, m_ram16_copy + op->list + (y - op->y) * op->src_x, op->w);
++				continue;
++			}
++			const UINT32 *src = m_bitmaps + ((op->src_y + (y - op->y) * op->step) & 0x0fff) * 0x2000 + op->src_x;
++			if (y + 2 < y1) {   // rows are 32 KB apart: the processor does not see the next one coming
++				const UINT32 *next = m_bitmaps + ((op->src_y + (y + 2 - op->y) * op->step) & 0x0fff) * 0x2000 + op->src_x;
++				for (INT32 i = 0; i < op->w; i += 16) __builtin_prefetch(next + ((op->tint.t) ? -i : i));
++			}
++			op->row(op, dst, src, op->w);
++		}
++	}
++}
++
++// ---- the threads: they share out the bands of a segment ----
++
++static pthread_t helper_thread[HELPERS];
++static sem_t helper_go[HELPERS], helper_done;
++static INT32 helper_count;
++static volatile INT32 helper_quit, band_next;
++
++static void draw_bands()
++{
++	INT32 i;
++	while ((i = thready_fetch_add(&band_next, 1)) < band_count) draw_band(band_list[i]);
++}
++
++static void *helper_main(void *p)
++{
++	sem_t *go = (sem_t *)p;
++	for (;;) {
++		thready_sem_wait(go);
++		if (helper_quit) return NULL;
++		draw_bands();
++		sem_post(&helper_done);
++	}
++}
++
++static void fast_init()
++{
++	helper_quit = 0;
++	helper_count = 0;
++	sem_init(&helper_done, 0, 0);
++	INT32 want = thready_cpu_count() - 2;   // one core runs the SH-3, one is the blitter thread itself
++	if (want > HELPERS) want = HELPERS;
++	while (helper_count < want) {
++		sem_init(&helper_go[helper_count], 0, 0);
++		if (pthread_create(&helper_thread[helper_count], NULL, helper_main, &helper_go[helper_count]) != 0) {
++			sem_destroy(&helper_go[helper_count]);
++			break;
++		}
++		helper_count++;
++	}
++	memset(cell_read, 0, sizeof(cell_read));
++	memset(cell_written, 0, sizeof(cell_written));
++	cell_segment = 1;
++	fast_op_count = fast_entry_count = band_count = fast_pixels = 0;
++	for (INT32 i = 0; i < BANDS; i++) band_first[i] = -1;
++}
++
++static void fast_exit()
++{
++	helper_quit = 1;
++	for (INT32 i = 0; i < helper_count; i++) {
++		sem_post(&helper_go[i]);
++		pthread_join(helper_thread[i], NULL);
++		sem_destroy(&helper_go[i]);
++	}
++	helper_count = 0;
++	sem_destroy(&helper_done);
++	free(fast_ops);
++	free(fast_entries);
++	fast_ops = NULL;
++	fast_entries = NULL;
++	fast_op_room = fast_entry_room = 0;
++}
++
++static void finish_segment()
++{
++	if (band_count) {
++		band_next = 0;
++		const INT32 wake = (fast_pixels < 6000 || !thready.ok_to_thread) ? 0 : (helper_count < band_count - 1) ? helper_count : band_count - 1;
++		for (INT32 i = 0; i < wake; i++) sem_post(&helper_go[i]);
++		draw_bands();
++		for (INT32 i = 0; i < wake; i++) thready_sem_wait(&helper_done);
++	}
++	for (INT32 i = 0; i < band_count; i++) band_first[band_list[i]] = -1;
++	band_count = fast_op_count = fast_entry_count = fast_pixels = 0;
++	if (++cell_segment == 0) {
++		memset(cell_read, 0, sizeof(cell_read));
++		memset(cell_written, 0, sizeof(cell_written));
++		cell_segment = 1;
++	}
++}
++
++// ---- the list ----
++
++static bool cells_hit(UINT32 (*cell)[CELLS_X], INT32 x, INT32 y, INT32 w, INT32 h)
++{
++	for (INT32 cy = y >> CELL_BITS; cy <= (y + h - 1) >> CELL_BITS; cy++)
++		for (INT32 cx = x >> CELL_BITS; cx <= (x + w - 1) >> CELL_BITS; cx++)
++			if (cell[cy & (CELLS_Y - 1)][cx] == cell_segment) return true;
++	return false;
++}
++
++static void cells_mark(UINT32 (*cell)[CELLS_X], INT32 x, INT32 y, INT32 w, INT32 h)
++{
++	for (INT32 cy = y >> CELL_BITS; cy <= (y + h - 1) >> CELL_BITS; cy++)
++		for (INT32 cx = x >> CELL_BITS; cx <= (x + w - 1) >> CELL_BITS; cx++)
++			cell[cy & (CELLS_Y - 1)][cx] = cell_segment;
++}
++
++static bool fast_room()
++{
++	if (fast_op_count == fast_op_room) {
++		void *p = realloc(fast_ops, (fast_op_room + 1024) * sizeof(fast_op));
++		if (p == NULL) return false;
++		fast_ops = (fast_op *)p;
++		fast_op_room += 1024;
++	}
++	if (fast_entry_count + BANDS > fast_entry_room) {
++		void *p = realloc(fast_entries, (fast_entry_room + 8192) * sizeof(fast_entry));
++		if (p == NULL) return false;
++		fast_entries = (fast_entry *)p;
++		fast_entry_room += 8192;
++	}
++	return true;
++}
++
++static void fast_push(const fast_op &op)
++{
++	fast_ops[fast_op_count] = op;
++	for (INT32 b = op.y >> BAND_BITS; b <= (op.y + op.h - 1) >> BAND_BITS; b++) {
++		const INT32 e = fast_entry_count++;
++		fast_entries[e].op = fast_op_count;
++		fast_entries[e].next = -1;
++		if (band_first[b] < 0) {
++			band_first[b] = e;
++			band_list[band_count++] = b;
++		} else {
++			fast_entries[band_last[b]].next = e;
++		}
++		band_last[b] = e;
++	}
++	fast_op_count++;
++	fast_pixels += op.w * op.h;
++}
++
++static void fast_upload(UINT32 *addr)
++{
++	const UINT32 start = *addr;
++	UINT32 a = start + 8;
++	fast_op op;
++	memset(&op, 0, sizeof(op));
++	op.x = READ_NEXT_WORD(&a) & 0x1fff;
++	op.y = READ_NEXT_WORD(&a) & 0x0fff;
++	op.w = op.src_x = (READ_NEXT_WORD(&a) & 0x1fff) + 1;
++	op.h = (READ_NEXT_WORD(&a) & 0x0fff) + 1;
++	op.list = (a & m_main_rammask) >> 1;
++	if (op.x + op.w > 0x2000 || op.y + op.h > 0x1000 || op.list + op.w * op.h > (UINT32)m_main_ramsize >> 1 || !fast_room()) {
++		finish_segment();
++		gfx_upload(addr);
++		return;
++	}
++	*addr = a + op.w * op.h * 2;
++	if (cells_hit(cell_read, op.x, op.y, op.w, op.h)) finish_segment();
++	cells_mark(cell_written, op.x, op.y, op.w, op.h);
++	fast_push(op);
++}
++
++static void fast_draw(UINT32 *addr)
++{
++	const UINT32 start = *addr;
++	const UINT16 attr    = READ_NEXT_WORD(addr);
++	const UINT16 alpha   = READ_NEXT_WORD(addr);
++	INT32 src_x          = READ_NEXT_WORD(addr) & 0x1fff;
++	INT32 src_y          = READ_NEXT_WORD(addr) & 0x0fff;
++	const INT32 x        = (INT16)READ_NEXT_WORD(addr);
++	const INT32 y        = (INT16)READ_NEXT_WORD(addr);
++	const INT32 dimx     = (READ_NEXT_WORD(addr) & 0x1fff) + 1;
++	const INT32 dimy     = (READ_NEXT_WORD(addr) & 0x0fff) + 1;
++	const UINT16 tint_r  = READ_NEXT_WORD(addr);
++	const UINT16 tint_gb = READ_NEXT_WORD(addr);
++
++	const INT32 d_mode = attr & 7, s_mode = (attr >> 4) & 7;
++	const INT32 trans = (attr >> 8) & 1, flipy = (attr >> 10) & 1, flipx = (attr >> 11) & 1;
++	INT32 blend = attr & 0x0200;
++
++	fast_op op;
++	op.list = start;
++	op.d_alpha = (alpha & 0x00ff) >> 3;
++	op.s_alpha = (alpha >> 8) >> 3;
++	tint_to_clr(tint_r & 0xff, tint_gb >> 8, tint_gb & 0xff, &op.tint);
++	op.tint.t = flipx;
++	const INT32 tinted = op.tint.r != 0x20 || op.tint.g != 0x20 || op.tint.b != 0x20;
++	if (s_mode == 0 && op.s_alpha == 0x1f && d_mode == 4 && op.d_alpha == 0x1f) blend = 0;
++
++	if (src_x + dimx > 0x2000) return;   // the plain code does not draw these
++
++	INT32 x0 = (x > m_clip.min_x) ? x : m_clip.min_x, x1 = (x + dimx - 1 < m_clip.max_x) ? x + dimx - 1 : m_clip.max_x;
++	INT32 y0 = (y > m_clip.min_y) ? y : m_clip.min_y, y1 = (y + dimy - 1 < m_clip.max_y) ? y + dimy - 1 : m_clip.max_y;
++	if (x0 > x1 || y0 > y1) return;
++	epic12_device_blit_delay += (x1 - x0 + 1) * (y1 - y0 + 1);
++	if (x0 < 0) x0 = 0;
++	if (y0 < 0) y0 = 0;
++	if (x1 > 0x1fff) x1 = 0x1fff;
++	if (y1 > 0x0fff) y1 = 0x0fff;
++	if (x0 > x1 || y0 > y1) return;
++
++	op.x = x0; op.w = x1 - x0 + 1;
++	op.y = y0; op.h = y1 - y0 + 1;
++	op.step = flipy ? -1 : 1;
++	op.src_x = flipx ? src_x + (dimx - 1) - (x0 - x) : src_x + (x0 - x);
++	op.src_y = flipy ? src_y + (dimy - 1) - (y0 - y) : src_y + (y0 - y);
++	op.row = blend ? blend_rows[flipx][tinted][trans][s_mode][d_mode] : plain_rows[flipx][tinted][trans];
++
++	const INT32 left = flipx ? op.src_x - (op.w - 1) : op.src_x;
++	const INT32 top = (flipy ? op.src_y - (op.h - 1) : op.src_y) & 0x0fff;
++	const bool self = left < op.x + op.w && op.x < left + op.w &&
++		((top < op.y + op.h && op.y < top + op.h) || top + op.h - 0x1000 > op.y);
++	if (self || !fast_room()) {   // it draws from itself: row by row, pixel by pixel
++		const UINT64 delay = epic12_device_blit_delay;
++		UINT32 a = start;
++		finish_segment();
++		gfx_draw(&a);
++		epic12_device_blit_delay = delay;
++		return;
++	}
++	if (cells_hit(cell_written, left, top, op.w, op.h) || cells_hit(cell_read, op.x, op.y, op.w, op.h)) finish_segment();
++	cells_mark(cell_read, left, top, op.w, op.h);
++	cells_mark(cell_written, op.x, op.y, op.w, op.h);
++	fast_push(op);
++}
+--- a/src/cpu/sh4/sh4.cpp
++++ b/src/cpu/sh4/sh4.cpp
+@@ -284,31 +284,26 @@
+ 
+ 	void run_prescale(INT32 cyc) {
+ 		prescale_counter += cyc * m_ratio;
+-		while (prescale_counter >= timer_prescaler) {
+-			prescale_counter -= timer_prescaler;
+-
+-			// note: we can't optimize this, f.ex:
+-			//run(prescale_counter / timer_prescaler); prescale_counter %= timer_prescaler;
+-			// why? when the timer hits, the prescaler can & will change.
+-
+-			// note2:
+-			//run(1);  this is just the contents of run(1) from below
+-			if (running) {
+-				time_current += 1;
+-
+-				if (time_current >= time_trig) { // should be while (retrig needs this, not used by sh4)
+-					//if (counter) bprintf(0, _T("timer %d hits @ %d\n"), timer_param, time_current);
++		while (prescale_counter >= (UINT32)timer_prescaler) {
++			// as many steps as fit, but not past the one where the timer hits: there the callback can
++			// (and will) change the prescaler
++			UINT32 steps = prescale_counter / (UINT32)timer_prescaler;
++			if (running) {
++				const UINT32 left = (time_trig > time_current) ? time_trig - time_current : 1;
++				if (steps > left) steps = left;
++			}
++			prescale_counter -= steps * (UINT32)timer_prescaler;
+ 
++			if (running) {
++				time_current += steps;
++
++				if (time_current >= time_trig) {
+ 					if (retrig == 0) {
+ 						running = 0;
+-						//time_trig = -1;
+-						//stop();
+-						//break;
+ 					}
+ 					if (timer_exec) {
+ 						timer_exec(timer_param); // NOTE: this cb _might_ re-start/init the timer!
+ 					}
+-					//time_current -= time_trig;
+ 				}
+ 			}
+ 		}
+@@ -954,6 +949,16 @@
+ 		return *((UINT16 *)(pr + (A & SH3_PAGEM)));
+ 	}
+ 	return ReadWord[(uintptr_t)pr](A);
++}
++
++// A long read of this address goes to a handler, the page around it is plain memory (the idle loop of a game).
++static UINT32 sh3_idle_ram = ~0;
++static INT32 sh3_idle_handler;
++
++void Sh3SetIdleRead(INT32 nHandler, UINT32 nAddress)
++{
++	sh3_idle_ram = nAddress;
++	sh3_idle_handler = nHandler;
+ }
+ 
+ static inline UINT32 RL(UINT32 A)
+@@ -962,6 +967,7 @@
+ 		A &= AM;
+ 		WaitState(A, 0);
+ 	}
++	if (A == sh3_idle_ram) return ReadLong[sh3_idle_handler](A);
+ 
+ 	UINT8 *pr = MemMapR[ A >> SH3_SHIFT ];
+ 	if ( (uintptr_t)pr >= SH3_MAXHANDLER ) {
+@@ -4644,6 +4650,13 @@
+ 		}
+ 	}
+ 
++
++#if defined(__GNUC__) && defined(LSB_FIRST)
++#define SH3_FAST 1
++#include "sh4fast.inc"
++#else
++#define SH3_FAST 0
++#endif
+ 
+ static int Sh3Run_timerhack(int cycles)
+ {
+@@ -4657,6 +4670,9 @@
+ 		return cycles;
+ 	}
+ 
++#if SH3_FAST
++	sh3_run_fast();
++#else
+ 	do
+ 	{
+ 		if (m_delay)
+@@ -4684,6 +4700,7 @@
+ 
+ 		EAT(1);
+ 	} while( m_sh4_icount > 0);// && !sh3_end_run );
++#endif
+ 
+ 	cycles = cycles - m_sh4_icount;
+ 
+--- a/src/cpu/sh4/sh4fast.inc
++++ b/src/cpu/sh4/sh4fast.inc
+@@ -0,0 +1,277 @@
++// A faster way through the SH-3 code of the CV1000 games (included by sh4.cpp). Same result as Sh3Run_timerhack's
++// plain loop, instruction by instruction and cycle by cycle:
++// - the program counter is a pointer, it and the counters stay in registers, every instruction jumps to the next
++// - an instruction that is not here, or that meets a memory handler, goes to execute_one() before it changed anything
++// - while an interrupt is waiting (m_test_irq) the plain loop runs
++// Needs "labels as values", so GCC and clang.
++
++#define F_T(c)     sr = (sr & ~T) | ((c) ? T : 0)
++#define F_N        r[(op >> 8) & 15]
++#define F_M        r[(op >> 4) & 15]
++#define F_PC       ((UINT32)((uintptr_t)ip - off))
++#define F_NEXT     { tot++; if (--ic <= 0) goto slice_end; op = *ip++; goto *(void *)main_ops[((op >> 8) & 0xf0) | (op & 15)]; }
++#define F_CYCLES(n) { ic -= n; tot += n; }
++// The instruction after a branch runs with the program counter already at the target.
++#define F_DELAYED  { tot++; if (--ic <= 0) { m_delay = slot_pc; goto slice_end; } op = *slot; goto *(void *)main_ops[((op >> 8) & 0xf0) | (op & 15)]; }
++#define F_SLOT     { slot = ip; slot_pc = F_PC; }
++#define F_GOTO(a)  { const UINT32 to = (a); const UINT8 *page = MemMapF[(to & AM) >> SH3_SHIFT]; \
++                     if ((uintptr_t)page < SH3_MAXHANDLER) goto jump_out; \
++                     ip = (const UINT16 *)(page + (to & SH3_PAGEM)); off = (uintptr_t)ip - to; }
++#define F_ADDR(a, map) UINT32 A = (a); if (A < 0xe0000000) A &= AM; UINT8 *p = map[A >> SH3_SHIFT]; \
++                     if ((uintptr_t)p < SH3_MAXHANDLER) goto slow; p += A & SH3_PAGEM;
++#define F_RL(a)    F_ADDR(a, MemMapR) if (A == sh3_idle_ram) goto slow; UINT32 V = *(UINT32 *)p; V = (V << 16) | (V >> 16);
++#define F_RW(a)    F_ADDR(a, MemMapR) const UINT32 V = (UINT32)(INT32)*(INT16 *)p;
++#define F_RB(a)    F_ADDR(a, MemMapR) const UINT32 V = (UINT32)(INT32)*(INT8 *)((uintptr_t)p ^ 1);
++#define F_WL(a, v) F_ADDR(a, MemMapW) const UINT32 V = (v); *(UINT32 *)p = (V << 16) | (V >> 16);
++#define F_WW(a, v) F_ADDR(a, MemMapW) *(UINT16 *)p = (UINT16)(v);
++#define F_WB(a, v) F_ADDR(a, MemMapW) *(UINT8 *)((uintptr_t)p ^ 1) = (UINT8)(v);
++
++#define X16(a) a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a
++
++static void sh3_plain_step()
++{
++	if (m_delay) {
++		const UINT16 opcode = sh3_cpu_readop16((UINT32)(m_delay & AM));
++		m_delay = 0;
++		m_ppc = m_pc;
++		execute_one(opcode);
++	} else {
++		const UINT16 opcode = sh3_cpu_readop16((UINT32)(m_pc & AM));
++		m_pc += 2;
++		m_ppc = m_pc;
++		execute_one(opcode);
++	}
++	if (m_test_irq && !m_delay) sh4_check_pending_irq();
++	EAT(1);
++}
++
++static void sh3_run_fast()   // until m_sh4_icount is used up; at least one instruction
++{
++	static const void *const main_ops[256] = {
++		&&slow, &&slow, &&slow, &&op_0x3, &&mov_b_s0, &&mov_w_s0, &&mov_l_s0, &&mul_l, &&slow, &&op_0x9, &&op_0xa, &&op_0xb, &&mov_b_l0, &&mov_w_l0, &&mov_l_l0, &&slow,
++		X16(&&mov_l_s4),
++		&&mov_b_s, &&mov_w_s, &&mov_l_s, &&slow, &&mov_b_m, &&mov_w_m, &&mov_l_m, &&div0s, &&tst, &&and_, &&xor_, &&or_, &&cmp_str, &&xtrct, &&mulu, &&muls,
++		&&cmp_eq, &&slow, &&cmp_hs, &&cmp_ge, &&div1, &&dmulu, &&cmp_hi, &&cmp_gt, &&sub, &&slow, &&subc, &&slow, &&add, &&dmuls, &&addc, &&slow,
++		&&op_4, &&op_4, &&op_4, &&slow, &&op_4, &&op_4, &&op_4, &&slow, &&op_4, &&op_4, &&op_4, &&op_4, &&shad, &&shld, &&slow, &&slow,
++		X16(&&mov_l_l4),
++		&&mov_b_l, &&mov_w_l, &&mov_l_l, &&mov, &&mov_b_p, &&mov_w_p, &&mov_l_p, &&not_, &&swap_b, &&swap_w, &&negc, &&neg, &&extu_b, &&extu_w, &&exts_b, &&exts_w,
++		X16(&&addi), X16(&&op_8), X16(&&mov_w_i), X16(&&bra), X16(&&bsr), X16(&&op_c), X16(&&mov_l_i), X16(&&movi), X16(&&slow) };
++	static const void *const ops_8[16] = {
++		&&mov_b_s4, &&mov_w_s4, &&slow, &&slow, &&mov_b_l4, &&mov_w_l4, &&slow, &&slow, &&cmp_im, &&bt, &&slow, &&bf, &&slow, &&bts, &&slow, &&bfs };
++	static const void *const ops_c[16] = {
++		&&mov_b_sg, &&mov_w_sg, &&mov_l_sg, &&slow, &&mov_b_lg, &&mov_w_lg, &&mov_l_lg, &&mova, &&tsti, &&andi, &&xori, &&slow, &&slow, &&slow, &&slow, &&slow };
++	static const void *const ops_4[48] = {   // [bits 4 and 5][low 4 bits below 12]
++		&&shll, &&shlr, &&slow, &&slow, &&rotl, &&rotr, &&slow, &&slow, &&shll2, &&shlr2, &&slow, &&jsr,
++		&&dt, &&cmp_pz, &&slow, &&slow, &&slow, &&cmp_pl, &&slow, &&slow, &&shll8, &&shlr8, &&lds_macl, &&slow,
++		&&shal, &&shar, &&sts_m_pr, &&slow, &&rotcl, &&rotcr, &&lds_m_pr, &&slow, &&shll16, &&shlr16, &&slow, &&jmp };
++
++	UINT32 *const r = m_r;
++	const UINT16 *ip, *slot;
++	uintptr_t off;
++	UINT32 op, sr, slot_pc = 0;
++	INT32 ic, tot;
++
++plain:   // the state is in the globals
++	do {
++		sh3_plain_step();
++		if (m_sh4_icount <= 0) return;
++	} while (m_test_irq || m_delay);
++load:
++	{
++		const UINT8 *page = MemMapF[(m_pc & AM) >> SH3_SHIFT];
++		if ((uintptr_t)page < SH3_MAXHANDLER) goto plain;
++		ip = (const UINT16 *)(page + (m_pc & SH3_PAGEM));
++		off = (uintptr_t)ip - m_pc;
++		ic = m_sh4_icount;
++		tot = sh3_total_cycles;
++		sr = m_sr;
++		op = *ip++;
++		goto *(void *)main_ops[((op >> 8) & 0xf0) | (op & 15)];
++	}
++
++slow:
++	m_pc = m_ppc = F_PC;
++	m_sr = sr;
++	m_sh4_icount = ic;
++	sh3_total_cycles = tot;
++	execute_one(op);
++	if (m_test_irq && !m_delay) sh4_check_pending_irq();
++	EAT(1);
++	if (m_sh4_icount <= 0) return;
++	if (m_test_irq || m_delay) goto plain;
++	goto load;
++
++jump_out:   // to where there is no memory: let the plain code do the branch
++	goto slow;
++
++slice_end:
++	m_pc = m_ppc = F_PC;
++	m_sr = sr;
++	m_sh4_icount = ic;
++	sh3_total_cycles = tot;
++	return;
++
++	// ---- moves
++mov_b_s:  { F_WB(F_N, F_M) F_NEXT }
++mov_w_s:  { F_WW(F_N, F_M) F_NEXT }
++mov_l_s:  { F_WL(F_N, F_M) F_NEXT }
++mov_b_m:  { F_WB(F_N - 1, F_M) F_N -= 1; F_NEXT }
++mov_w_m:  { F_WW(F_N - 2, F_M) F_N -= 2; F_NEXT }
++mov_l_m:  { F_WL(F_N - 4, F_M) F_N -= 4; F_NEXT }
++mov_b_l:  { F_RB(F_M) F_N = V; F_NEXT }
++mov_w_l:  { F_RW(F_M) F_N = V; F_NEXT }
++mov_l_l:  { F_RL(F_M) F_N = V; F_NEXT }
++mov_b_p:  { F_RB(F_M) F_M += 1; F_N = V; F_NEXT }
++mov_w_p:  { F_RW(F_M) F_M += 2; F_N = V; F_NEXT }
++mov_l_p:  { F_RL(F_M) F_M += 4; F_N = V; F_NEXT }
++mov_b_s0: { F_WB(F_N + r[0], F_M) F_NEXT }
++mov_w_s0: { F_WW(F_N + r[0], F_M) F_NEXT }
++mov_l_s0: { F_WL(F_N + r[0], F_M) F_NEXT }
++mov_b_l0: { F_RB(F_M + r[0]) F_N = V; F_NEXT }
++mov_w_l0: { F_RW(F_M + r[0]) F_N = V; F_NEXT }
++mov_l_l0: { F_RL(F_M + r[0]) F_N = V; F_NEXT }
++mov_l_s4: { F_WL(F_N + (op & 15) * 4, F_M) F_NEXT }
++mov_l_l4: { F_RL(F_M + (op & 15) * 4) F_N = V; F_NEXT }
++mov_b_s4: { F_WB(F_M + (op & 15), r[0]) F_NEXT }
++mov_w_s4: { F_WW(F_M + (op & 15) * 2, r[0]) F_NEXT }
++mov_b_l4: { F_RB(F_M + (op & 15)) r[0] = V; F_NEXT }
++mov_w_l4: { F_RW(F_M + (op & 15) * 2) r[0] = V; F_NEXT }
++mov_b_sg: { F_WB(m_gbr + (op & 0xff), r[0]) F_NEXT }
++mov_w_sg: { F_WW(m_gbr + (op & 0xff) * 2, r[0]) F_NEXT }
++mov_l_sg: { F_WL(m_gbr + (op & 0xff) * 4, r[0]) F_NEXT }
++mov_b_lg: { F_RB(m_gbr + (op & 0xff)) r[0] = V; F_NEXT }
++mov_w_lg: { F_RW(m_gbr + (op & 0xff) * 2) r[0] = V; F_NEXT }
++mov_l_lg: { F_RL(m_gbr + (op & 0xff) * 4) r[0] = V; F_NEXT }
++mov_w_i:  { F_RW(F_PC + (op & 0xff) * 2 + 2) F_N = V; F_NEXT }
++mov_l_i:  { F_RL(((F_PC + 2) & ~3) + (op & 0xff) * 4) F_N = V; F_NEXT }
++mova:     r[0] = ((F_PC + 2) & ~3) + (op & 0xff) * 4; F_NEXT
++mov:      F_N = F_M; F_NEXT
++movi:     F_N = (UINT32)(INT32)(INT8)op; F_NEXT
++sts_m_pr: { F_WL(F_N - 4, m_pr) F_N -= 4; F_NEXT }
++lds_m_pr: { F_RL(F_N) m_pr = V; F_N += 4; F_NEXT }
++lds_macl: if ((op & 0xff) != 0x1a) goto slow; m_macl = F_N; F_NEXT
++
++	// ---- sums
++add:      F_N += F_M; F_NEXT
++addi:     F_N += (UINT32)(INT32)(INT8)op; F_NEXT
++sub:      F_N -= F_M; F_NEXT
++addc:     { const UINT32 a = F_N, b = a + F_M, c = b + (sr & T); F_N = c; F_T(a > b || b > c); F_NEXT }
++subc:     { const UINT32 a = F_N, b = a - F_M, c = b - (sr & T); F_N = c; F_T(a < b || b < c); F_NEXT }
++neg:      F_N = 0 - F_M; F_NEXT
++negc:     { const UINT32 a = F_M; F_N = 0 - a - (sr & T); F_T(a || (sr & T)); F_NEXT }
++mul_l:    m_macl = F_N * F_M; F_CYCLES(1) F_NEXT
++muls:     m_macl = (INT16)F_N * (INT16)F_M; F_NEXT
++mulu:     m_macl = (UINT32)(UINT16)F_N * (UINT16)F_M; F_NEXT
++dmulu:    { const UINT64 v = (UINT64)F_N * F_M; m_mach = (UINT32)(v >> 32); m_macl = (UINT32)v; F_CYCLES(1) F_NEXT }
++dmuls:    { const INT64 v = (INT64)(INT32)F_N * (INT32)F_M; m_mach = (UINT32)(v >> 32); m_macl = (UINT32)v; F_CYCLES(1) F_NEXT }
++div0s:    { const UINT32 n = F_N >> 31, m = F_M >> 31; sr = (sr & ~(M | Q | T)) | (n * Q) | (m * M) | (n ^ m); F_NEXT }
++div1:     {
++	const UINT32 a = F_N, q = (sr >> 8) & 1, m = (sr >> 9) & 1;
++	const UINT32 v = (a << 1) | (sr & T);
++	F_N = v;
++	const UINT32 b = F_M;   // after the shift: it may be the same register
++	UINT32 w, c;
++	if (q == m) { w = v - b; c = w > v; } else { w = v + b; c = w < v; }
++	F_N = w;
++	const UINT32 n = (a >> 31) ^ c ^ m;
++	sr = (sr & ~(Q | T)) | (n * Q) | (n == m ? T : 0);
++	F_NEXT
++}
++
++	// ---- bits
++and_:     F_N &= F_M; F_NEXT
++or_:      F_N |= F_M; F_NEXT
++xor_:     F_N ^= F_M; F_NEXT
++not_:     F_N = ~F_M; F_NEXT
++tst:      F_T((F_N & F_M) == 0); F_NEXT
++tsti:     F_T((r[0] & op & 0xff) == 0); F_NEXT
++andi:     r[0] &= op & 0xff; F_NEXT
++xori:     r[0] ^= op & 0xff; F_NEXT
++extu_b:   F_N = F_M & 0xff; F_NEXT
++extu_w:   F_N = F_M & 0xffff; F_NEXT
++exts_b:   F_N = (UINT32)(INT32)(INT8)F_M; F_NEXT
++exts_w:   F_N = (UINT32)(INT32)(INT16)F_M; F_NEXT
++swap_b:   { const UINT32 a = F_M; F_N = (a & 0xffff0000) | ((a & 0xff) << 8) | ((a >> 8) & 0xff); F_NEXT }
++swap_w:   { const UINT32 a = F_M; F_N = (a << 16) | (a >> 16); F_NEXT }
++xtrct:    { const UINT32 a = F_M; F_N = (F_N >> 16) | (a << 16); F_NEXT }
++shll: shal: { const UINT32 a = F_N; F_T(a >> 31); F_N = a << 1; F_NEXT }
++shlr:     { const UINT32 a = F_N; F_T(a & 1); F_N = a >> 1; F_NEXT }
++shar:     { const UINT32 a = F_N; F_T(a & 1); F_N = (UINT32)((INT32)a >> 1); F_NEXT }
++rotl:     { const UINT32 a = F_N; F_T(a >> 31); F_N = (a << 1) | (a >> 31); F_NEXT }
++rotr:     { const UINT32 a = F_N; F_T(a & 1); F_N = (a >> 1) | (a << 31); F_NEXT }
++rotcl:    { const UINT32 a = F_N; F_N = (a << 1) | (sr & T); F_T(a >> 31); F_NEXT }
++rotcr:    { const UINT32 a = F_N; F_N = (a >> 1) | ((sr & T) << 31); F_T(a & 1); F_NEXT }
++shll2:    F_N <<= 2; F_NEXT
++shll8:    F_N <<= 8; F_NEXT
++shll16:   F_N <<= 16; F_NEXT
++shlr2:    F_N >>= 2; F_NEXT
++shlr8:    F_N >>= 8; F_NEXT
++shlr16:   F_N >>= 16; F_NEXT
++shad:     {
++	const UINT32 a = F_N, s = F_M;
++	if (!(s & 0x80000000)) F_N = a << (s & 31);
++	else if (!(s & 31)) F_N = (UINT32)((INT32)a >> 31);
++	else F_N = (UINT32)((INT32)a >> ((~s & 31) + 1));
++	F_NEXT
++}
++shld:     {
++	const UINT32 a = F_N, s = F_M;
++	if (!(s & 0x80000000)) F_N = a << (s & 31);
++	else if (!(s & 31)) F_N = 0;
++	else F_N = a >> ((~s & 31) + 1);
++	F_NEXT
++}
++
++	// ---- questions
++cmp_eq:   F_T(F_N == F_M); F_NEXT
++cmp_hs:   F_T(F_N >= F_M); F_NEXT
++cmp_hi:   F_T(F_N > F_M); F_NEXT
++cmp_ge:   F_T((INT32)F_N >= (INT32)F_M); F_NEXT
++cmp_gt:   F_T((INT32)F_N > (INT32)F_M); F_NEXT
++cmp_pz:   F_T((INT32)F_N >= 0); F_NEXT
++cmp_pl:   F_T((INT32)F_N > 0); F_NEXT
++cmp_im:   F_T(r[0] == (UINT32)(INT32)(INT8)op); F_NEXT
++cmp_str:  { const UINT32 a = F_N ^ F_M; F_T(!(a >> 24) || !(a & 0xff0000) || !(a & 0xff00) || !(a & 0xff)); F_NEXT }
++dt:       {
++	UINT32 a = --F_N;
++	F_T(a == 0);
++	if (*ip == 0x8bfd && (sr & T) == 0) {   // DT, BF back to it: the plain code's busy loop
++		while (a > 1 && ic > 4) { a--; F_CYCLES(4) }
++		F_N = a;
++	}
++	F_NEXT
++}
++
++	// ---- branches
++bt:       if (sr & T) { ip += (INT8)op + 1; F_CYCLES(2) } F_NEXT
++bf:       if (!(sr & T)) { ip += (INT8)op + 1; F_CYCLES(2) } F_NEXT
++bts:      if (sr & T) { F_SLOT ip += (INT8)op + 1; F_CYCLES(1) F_DELAYED } F_NEXT
++bfs:      if (!(sr & T)) { F_SLOT ip += (INT8)op + 1; F_CYCLES(1) F_DELAYED } F_NEXT
++bra:      {
++	const INT32 disp = (INT32)(op << 20) >> 20;
++	if (disp == -2 && *ip == 0x0009) ic %= 3;
++	F_SLOT
++	ip += disp + 1;
++	F_CYCLES(1)
++	F_DELAYED
++}
++bsr:      { F_SLOT m_pr = slot_pc + 2; ip += ((INT32)(op << 20) >> 20) + 1; F_CYCLES(1) F_DELAYED }
++jmp:      { F_SLOT F_GOTO(F_N) F_DELAYED }
++jsr:      { F_SLOT F_GOTO(F_N) m_pr = slot_pc + 2; F_CYCLES(1) F_DELAYED }
++
++	// ---- the groups with more bits to look at
++op_8:     goto *(void *)ops_8[(op >> 8) & 15];
++op_c:     goto *(void *)ops_c[(op >> 8) & 15];
++op_4:     if ((op & 0x30) == 0x30 || (op & 0xc0)) goto slow; goto *(void *)ops_4[((op >> 4) & 3) * 12 + (op & 15)];
++op_0x3:   if ((op & 0xff) != 0x23) goto slow; { F_SLOT F_GOTO(slot_pc + F_N + 2) F_CYCLES(1) F_DELAYED }
++op_0x9:
++	if ((op & 0xff) == 0x29) { F_N = sr & T; F_NEXT }
++	if ((op & 0xff) == 0x19) { sr &= ~(M | Q | T); F_NEXT }
++	if ((op & 0xff) == 0x09) F_NEXT
++	goto slow;
++op_0xa:
++	if ((op & 0xff) == 0x1a) { F_N = m_macl; F_NEXT }
++	if ((op & 0xff) == 0x0a) { F_N = m_mach; F_NEXT }
++	goto slow;
++op_0xb:   if ((op & 0xff) != 0x0b) goto slow; { F_SLOT F_GOTO(m_pr) F_CYCLES(1) F_DELAYED }
++}
+--- a/src/cpu/sh4/sh4_intf.h
++++ b/src/cpu/sh4/sh4_intf.h
+@@ -36,6 +36,7 @@
+ 
+ INT32 Sh3MapMemory(UINT8* pMemory, UINT32 nStart, UINT32 nEnd, INT32 nType);
+ INT32 Sh3MapHandler(uintptr_t nHandler, UINT32 nStart, UINT32 nEnd, INT32 nType);
++void Sh3SetIdleRead(INT32 nHandler, UINT32 nAddress);
+ 
+ INT32 Sh3SetReadPortHandler(pSh3ReadLongHandler pHandler);
+ INT32 Sh3SetWritePortHandler(pSh3WriteLongHandler pHandler);
+--- a/src/burn/drv/cave/d_cv1k.cpp
++++ b/src/burn/drv/cave/d_cv1k.cpp
+@@ -322,35 +322,6 @@
+ 	V = (V << 16) | (V >> 16);
+ #endif
+ 	return V;
+-}
+-
+-static UINT16 __fastcall speedhack_read_word(UINT32 offset)
+-{
+-#if 0
+-	// speedhack for all games uses long handler, just passthru for word/byte
+-	// reads since this is a high-traffic area. (0xc000000 - 0xc00ffff)
+-	UINT32 pc = Sh3GetPC(-1);
+-	if ( offset == hacky_idle_ram && (pc == hacky_idle_pc || pc == hacky_idle_pc+2)) {
+-		//bprintf(0, _T("w"));
+-		Sh3BurnCycles(speedhack_burn);
+-	}
+-#endif
+-	return *((UINT16 *)(DrvMainRAM + (offset & 0xfffffe)));
+-}
+-
+-static UINT8 __fastcall speedhack_read_byte(UINT32 offset)
+-{
+-#if 0
+-	UINT32 pc = Sh3GetPC(-1);
+-	if ( offset == hacky_idle_ram && (pc == hacky_idle_pc || pc == hacky_idle_pc+2)) {
+-		//bprintf(0, _T("b"));
+-		Sh3BurnCycles(speedhack_burn);
+-	}
+-#endif
+-#ifdef LSB_FIRST
+-	offset ^= 1;
+-#endif
+-	return DrvMainRAM[offset & 0xffffff];
+ }
+ 
+ static void speedhack_set(UINT32 ram, UINT32 pc)
+@@ -358,10 +329,9 @@
+ 	hacky_idle_ram = ram;
+ 	hacky_idle_pc = pc;
+ 
+-	Sh3MapHandler(1, 0xc000000, 0xc00ffff, MAP_READ);
+-	Sh3SetReadByteHandler (1, speedhack_read_byte);
+-	Sh3SetReadWordHandler (1, speedhack_read_word);
++	// only the long read of that one address: the rest of the page is a high-traffic area
+ 	Sh3SetReadLongHandler (1, speedhack_read_long);
++	Sh3SetIdleRead(1, (ram) ? ram : ~0);
+ }
+ 
+ static INT32 DrvDoReset()

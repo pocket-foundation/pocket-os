@@ -201,13 +201,25 @@ pub async fn control(app: &App, cmd: &str, arg: &str) -> Option<String> {
     }
 }
 
+/// Something of a browser goes on: a request or stream is open, it plays, an upload runs, or it asked for something lately.
+fn busy(app: &App) -> bool {
+    st().active.load(Ordering::Relaxed) > 0
+        || app.player.browser_plays()
+        || !app.uploads.active().is_empty()
+        || last_op_age_ms().is_some_and(|a| a < OP_WINDOW_MS)
+}
+
+/// Screen off and no browser is in use: a page that is only open must not keep the CPU and the radio awake.
+pub fn quiet(app: &App) -> bool {
+    st().tx.borrow().device == "screen_off" && !busy(app)
+}
+
 /// Fields merged into the STATUS line for the handheld UI.
 pub fn status_fields(app: &App, v: &mut Value) {
     let active = st().active.load(Ordering::Relaxed);
     let age = last_op_age_ms();
-    let busy = active > 0 || app.player.browser_plays() || !app.uploads.active().is_empty() || age.is_some_and(|a| a < OP_WINDOW_MS);
     let p = st().tx.borrow().clone();
-    v["busy"] = json!(busy);
+    v["busy"] = json!(busy(app));
     v["active_requests"] = json!(active);
     v["last_request_age_ms"] = json!(age.map_or(-1, |a| a as i64));
     v["device"] = json!(p.device);

@@ -1,4 +1,4 @@
-# The open-source projects in PocketOS 1.0.0 to 1.0.2
+# The open-source projects in PocketOS 1.0.0 to 1.0.3
 
 PocketOS stands on the work of these projects. Thank you.
 
@@ -6,7 +6,7 @@ You don't need any of this to install PocketOS. A copy of these sources, exactly
 
 ## Projects we changed
 
-Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per commit. Flycast has one more for 1.0.1, the cheats, in `pocketos-1.0.1`.
+Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per commit. Flycast has one more for 1.0.1, the cheats, in `pocketos-1.0.1`, and FBNeo one more for 1.0.3, faster CV1000 games, in `pocketos-1.0.3`.
 
 | Project | Version | Licence | With our changes | Original |
 | :--- | :--- | :--- | :--- | :--- |
@@ -15,6 +15,10 @@ Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per
 | fbneo | 20b552525a | FBNeo non-commercial licence | [pocket-foundation/FBNeo](https://github.com/pocket-foundation/FBNeo) | https://github.com/libretro/FBNeo |
 | flycast | v2.7 | GPL-2.0 | [pocket-foundation/flycast](https://github.com/pocket-foundation/flycast) | https://github.com/flyinghead/flycast |
 | ppsspp | 2.0.2 | GPL-2.0+ | [pocket-foundation/ppsspp](https://github.com/pocket-foundation/ppsspp) | https://github.com/hrydgard/ppsspp |
+
+## Inside PocketOS's own code
+
+New in 1.0.3, unchanged, in `frontend/vendor` of this repository: [rcheevos](https://github.com/RetroAchievements/rcheevos) (MIT), the RetroAchievements library, and [libchdr](https://github.com/rtissera/libchdr) (BSD-3-Clause), which reads packed discs.
 
 ## Everything else
 

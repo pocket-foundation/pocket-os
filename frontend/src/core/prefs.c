@@ -6,6 +6,7 @@
 #include "core/clock.h"
 #include "core/fsx.h"
 #include "core/later.h"
+#include "core/light.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -128,6 +129,7 @@ void sys_hw_prefs_load(sys_prefs_t *out) {
     FILE *fp = open_saved(path);
     if (fp) {
         char line[128];
+        int light = -1;
         while (fgets(line, sizeof(line), fp)) {
             char *eq = strchr(line, '=');
             if (!eq) continue;
@@ -138,6 +140,7 @@ void sys_hw_prefs_load(sys_prefs_t *out) {
                 snprintf(out->passcode, sizeof(out->passcode), "%s", v);
                 continue;
             }
+            if (strcmp(line, "light") == 0) { light = atoi(eq + 1); continue; }
             for (int i = 0; i < NKEYS; ++i) {
                 if (strcmp(line, KEYS[i].key) != 0) continue;
                 char *end;
@@ -147,10 +150,12 @@ void sys_hw_prefs_load(sys_prefs_t *out) {
             }
         }
         fclose(fp);
-    }
+        if (light > 0) out->brightness = light;
+        else out->brightness = light_from_old(out->brightness);   /* saved by 1.0.2 or older */
+    } else out->brightness = light_from_old(out->brightness);
     out->incognito = 0;   /* incognito is per session: always off at boot (user decision) */
     /* clamp (levels) or reset (choices) out-of-range values */
-    if (out->brightness < 10) out->brightness = 10;
+    if (out->brightness < LIGHT_MIN) out->brightness = LIGHT_MIN;
     if (out->brightness > 100) out->brightness = 100;
     if (out->master_vol < 0) out->master_vol = 0;
     if (out->master_vol > 150) out->master_vol = 150;
@@ -177,7 +182,8 @@ static int write_conf(const char *path, int durable) {
     fsx_out_t o;
     FILE *fp = fsx_begin(&o, path);
     if (!fp) return -1;
-    for (int i = 0; i < NKEYS; ++i) fprintf(fp, "%s=%d\n", KEYS[i].key, *field(&g_cache, i));
+    for (int i = 0; i < NKEYS; ++i) fprintf(fp, "%s=%d\n", KEYS[i].key, i == 1 ? light_to_old(g_cache.brightness) : *field(&g_cache, i));
+    fprintf(fp, "light=%d\n", g_cache.brightness);   /* the slider; "brightness" stays what an older system understands */
     if (g_cache.passcode[0]) fprintf(fp, "passcode=%s\n", g_cache.passcode);
     return fsx_commit(&o, durable);
 }

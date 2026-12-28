@@ -35,6 +35,8 @@ Times use `games_time_text()` (`3 h 20 min`, `20 min`); zero is `0 min`. Dates u
 
 Three lists of the same games, switched with `L1` / `R1` (wraps): `most played` (by time), `last played` (newest first, games without a date last), `finished <n>` (by finished date, newest first; the count is omitted at 0). A game is listed once it has one minute. The summary never changes with the list. The focus is always in the list: nothing else can take it.
 
+**Fourth list, `Achievements` (user, 2026-12-28; `games_dash_achv.c`):** everything unlocked, of all games together, newest first (no day known: last). Row: the achievement's picture, its name, the game under it, the day at the right. `A` opens the list of that game with the cursor on it, `B` comes back; no `Y`. It comes from what the card keeps of each game started with the account (`achv_data.h`), so it works without Wi-Fi; an unlock earned elsewhere shows once its game was started here. Without an account it says where to sign in. No points total, no percent.
+
 Row content, all lists: cover, title, one muted line, one value at the right.
 
 | List | Muted line | Value |

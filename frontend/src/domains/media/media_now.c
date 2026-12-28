@@ -48,6 +48,7 @@ static void modern(app_ctx_t *ctx, SDL_Renderer *r, const now_t *n) {
     kb_display(r, th, 32, sy, 960, sh);
     SDL_Texture *art = media_art_now(r, MEDIA_ART_BIG);
     if (art) media_cover_tex(r, art, cx, cy, cs, th->display_bg);
+    else if (media_art_loading()) draw_rrect(r, cx, cy, cs, cs, 10, th->track);
     else media_cover(r, cx, cy, cs, media_seed(ms->title), th->display_bg);
 
     const int tx = cx + cs + 32, rx = 964, tw = rx - tx;
@@ -91,7 +92,7 @@ static void console(app_ctx_t *ctx, SDL_Renderer *r, const now_t *n) {
     draw_rrect(r, cx, cy, cs, cs, 22, (SDL_Color){46, 50, 66, 220});
     SDL_Texture *art = media_art_now(r, MEDIA_ART_BIG);
     if (art) { SDL_Rect dst = {cx, cy, cs, cs}; SDL_RenderCopy(r, art, NULL, &dst); }
-    else media_cover(r, cx, cy, cs, media_seed(media_session_status()->title), (SDL_Color){46, 50, 66, 220});
+    else if (!media_art_loading()) media_cover(r, cx, cy, cs, media_seed(media_session_status()->title), (SDL_Color){46, 50, 66, 220});
 
     const int tx = cx + cs + 36, rx = bx + bw - 34, tw = rx - tx;
     const char *st = n->playing ? "Playing" : "Paused";

@@ -24,7 +24,7 @@ SDL_LIBS   := $(shell $(PKG_CONFIG) --libs sdl2 freetype2 zlib) $(MPV_LIBS)
 CFLAGS  ?= -O2 -Wall -Wextra -std=c11
 # gcc only warns about an undeclared function, then cuts a returned pointer to 32 bits.
 override CFLAGS  += -Werror=implicit-function-declaration -Werror=int-conversion
-override CFLAGS  += $(SDL_CFLAGS) -Isrc -I$(DEVICE_H_DIR) -I$(MUSICD_DIR) -isystem vendor
+override CFLAGS  += $(SDL_CFLAGS) -Isrc -I$(DEVICE_H_DIR) -I$(MUSICD_DIR) -isystem vendor -isystem vendor/rcheevos/include -isystem vendor/rcheevos/src -isystem vendor/libchdr/include
 override LDFLAGS += $(SDL_LIBS) -lm -ldl
 
 # macOS desktop preview: expose BSD APIs hidden by _POSIX_C_SOURCE, and map
@@ -125,8 +125,10 @@ SRCS = \
 	src/core/companion.c \
 	src/core/remote_pics.c \
 	src/core/launcher.c \
+	src/core/port_levels.c \
 	src/core/open_request.c \
 	src/core/later.c \
+	src/core/light.c \
 	src/core/tabbar.c src/core/ui.c src/core/motion.c src/core/stick.c src/core/vscroll.c src/core/fsx.c src/core/job1.c src/core/pic_file.c src/core/stb_image_impl.c src/core/rescan.c src/core/kb_slide.c src/core/kb_form.c \
 	src/core/sys_hw.c \
 	src/core/sys_power.c src/core/sys_amp.c src/core/sleep_log.c \
@@ -137,6 +139,8 @@ SRCS = \
 	src/core/prefs.c \
 	src/core/clock.c \
 	src/core/clock_tz.c \
+	src/core/achv_net.c \
+	src/core/achv_account.c \
 	src/core/idle.c \
 	src/core/hold.c \
 	src/shell/shell.c \
@@ -261,7 +265,7 @@ SRCS = \
 	src/domains/games/games_m3u.c \
 	src/domains/games/games_archive.c \
 	src/domains/games/games_browse.c src/domains/games/games_letters.c src/domains/games/games_fav.c src/domains/games/games_time.c \
-	src/domains/games/games_days.c src/domains/games/games_marks.c src/domains/games/games_stats.c src/domains/games/games_dash.c src/domains/games/games_dash_draw.c src/domains/games/games_dash_sheet.c src/domains/games/games_thumbs.c src/domains/games/saves_scan.c src/domains/games/saves_app.c src/domains/games/saves_draw.c src/domains/games/saves_sheet.c src/domains/games/games_index.c \
+	src/domains/games/games_days.c src/domains/games/games_marks.c src/domains/games/games_stats.c src/domains/games/games_dash.c src/domains/games/games_dash_draw.c src/domains/games/games_dash_achv.c src/domains/games/games_dash_sheet.c src/domains/games/games_thumbs.c src/domains/games/saves_scan.c src/domains/games/saves_app.c src/domains/games/saves_draw.c src/domains/games/saves_sheet.c src/domains/games/games_index.c \
 	src/domains/games/games_view.c src/domains/games/games_saves.c src/domains/games/games_spot.c \
 	src/domains/games/games_facts.c src/domains/games/games_cell.c src/domains/games/games_rows.c \
 	src/domains/games/games_rail.c src/domains/games/games_wall_mod.c src/domains/games/games_about.c \
@@ -296,6 +300,21 @@ SRCS = \
 	src/domains/games/cheat_psp_id.c \
 	src/domains/games/games_hotkeys.c src/domains/games/games_rewind.c \
 	src/domains/games/games_ff.c \
+	src/domains/games/achv.c \
+	src/domains/games/achv_req.c \
+	src/domains/games/achv_keep.c \
+	src/domains/games/achv_off.c \
+	src/domains/games/achv_off_ask.c \
+	src/domains/games/achv_off_list.c \
+	src/domains/games/achv_off_tab.c \
+	src/domains/games/achv_chd.c \
+	src/domains/games/achv_hash.c \
+	src/domains/games/achv_mem.c \
+	src/domains/games/achv_data.c \
+	src/domains/games/achv_card.c \
+	src/domains/games/achv_pic.c \
+	src/domains/games/achv_list.c \
+	src/domains/games/retroarch_chime.c \
 	src/domains/games/games_fx_sys.c \
 	src/domains/games/game_overlay_screen.c \
 	src/domains/games/game_overlay_direct.c \
@@ -385,7 +404,7 @@ SRCS = \
 	src/domains/settings/settings_backup.c \
 	src/domains/settings/settings_reset.c \
 	src/domains/settings/settings_history.c \
-	src/domains/settings/settings_about.c src/domains/settings/settings_kofi.c \
+	src/domains/settings/settings_about.c src/domains/settings/settings_achv.c src/domains/settings/settings_kofi.c \
 	src/domains/settings/settings_setup.c \
 	src/domains/settings/settings_setup_draw.c \
 	src/core/set_index.c \
@@ -406,7 +425,14 @@ TARGET = pocketos-ui
 # sources was serial and uncacheable (~4 min for any one-line change).
 APP_SRCS = $(filter src/%,$(SRCS))
 EXT_SRCS = $(filter-out src/%,$(SRCS))
-OBJS     = $(APP_SRCS:%.c=$(OBJDIR)/%.o) $(addprefix $(OBJDIR)/ext/,$(notdir $(EXT_SRCS:.c=.o)))
+# The library of retroachievements.org, as it comes (vendor/rcheevos): not our code, so its
+# warnings are off, but never the two errors above: its strdup() needs gnu11, else its pointers are cut in half.
+RC_SRCS  = $(wildcard vendor/rcheevos/src/*.c vendor/rcheevos/src/*/*.c)
+RC_FLAGS = -std=gnu11 -Wno-all -Wno-extra -DRC_DISABLE_LUA -DRC_CLIENT_SUPPORTS_HASH -Ivendor/rcheevos/include -Ivendor/rcheevos/src -Ivendor/rcheevos/libretro
+# Packed discs (.chd): libchdr and what it needs, as PCSX ReARMed has them (vendor/libchdr).
+CHD_SRCS  = $(wildcard vendor/libchdr/src/*.c) vendor/libchdr/deps/lzma-26.02/src/LzmaDec.c vendor/libchdr/deps/zstd-1.5.7/zstddeclib.c
+CHD_FLAGS = -std=gnu11 -Wno-all -Wno-extra -DCHDR_SYSTEM_ZLIB -Ivendor/libchdr/include -Ivendor/libchdr/deps/lzma-26.02/include
+OBJS     = $(RC_SRCS:%.c=$(OBJDIR)/%.o) $(CHD_SRCS:%.c=$(OBJDIR)/%.o) $(APP_SRCS:%.c=$(OBJDIR)/%.o) $(addprefix $(OBJDIR)/ext/,$(notdir $(EXT_SRCS:.c=.o)))
 
 .PHONY: all clean
 
@@ -414,6 +440,17 @@ all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LDFLAGS)
+
+# The full libretro.h is for this one alone (it clashes with retroarch_abi.h).
+$(OBJDIR)/src/domains/games/achv_mem.o: override CFLAGS += -isystem vendor/rcheevos/libretro
+
+$(OBJDIR)/vendor/rcheevos/%.o: vendor/rcheevos/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(RC_FLAGS) -MMD -MP -c $< -o $@
+
+$(OBJDIR)/vendor/libchdr/%.o: vendor/libchdr/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(CHD_FLAGS) -MMD -MP -c $< -o $@
 
 $(OBJDIR)/%.o: %.c
 	@mkdir -p $(dir $@)

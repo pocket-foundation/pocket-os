@@ -99,7 +99,7 @@ const char *cc_volume_step(app_ctx_t *ctx, int delta) {
         /* The switch wins (user decision 2026-12-27): the level moves, the speaker stays silent, and
          * the user is told why. Headphones and bluetooth are heard anyway: nothing to say. */
         if (!keys_switch_mutes()) sys_hw_set_speaker_mute(0);   /* muted with A: a step unmutes */
-        else if (sys_hw_speaker_out()) why = "Muted by the side switch \xC2\xB7 slide it for sound";
+        else if (sys_hw_speaker_out()) why = keys_muted_note();
     }
     media_mixer_adjust(0, delta);
     sys_hw_set_volume(media_mixer_get()->master_vol);

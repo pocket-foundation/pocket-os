@@ -5,6 +5,8 @@
 #include <linux/input.h>
 #include <stddef.h>
 
+#define UINPUT_PAD_EFFECTS 16   /* rumble effects at a time (rumble.c) */
+
 typedef struct {
     int fd;
 } uinput_pad_t;

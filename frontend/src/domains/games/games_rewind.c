@@ -3,6 +3,7 @@
 /* Rewind with a film strip (games_rewind.h): the ring of moments, choosing one, and the drawing. A moment is a save state
  * of a fixed size plus the picture in 16-bit colour (at most 320 x 288, larger ones lose every second line). The ring is
  * one malloc: memory is only used once moments fill it. */
+#include "domains/games/achv.h"
 #include "domains/games/games_rewind.h"
 #include "domains/games/games_hotkeys.h"
 #include "domains/games/retroarch.h"
@@ -26,7 +27,7 @@
 #define PIC_H     288
 #define PIC_PX    (PIC_W * PIC_H)
 
-typedef struct { unsigned id, frame; int w, h; float ar; } moment_t;   /* id: never used twice in a session */
+typedef struct { unsigned id, frame; int w, h; float ar; void *ach; size_t ach_n; } moment_t;   /* id: never used twice in a session */
 static moment_t       g_m[MAX_N];
 static unsigned char *g_st;      /* g_n states of g_sz bytes */
 static uint16_t      *g_px;      /* g_n pictures of PIC_PX */
@@ -45,6 +46,7 @@ static Uint64       g_slow;      /* the slowest moment so far (log) */
 static int slot(int i) { return (g_head - g_count + i + 2 * g_n) % g_n; }   /* i-th oldest */
 
 static void drop_ring(void) {
+    for (int i = 0; i < MAX_N; ++i) { free(g_m[i].ach); g_m[i].ach = NULL; }
     free(g_st); free(g_px);
     g_st = NULL; g_px = NULL; g_sz = 0;
     g_n = g_head = g_count = g_tick = g_off = 0;
@@ -100,6 +102,7 @@ static int capture(void) {
     Uint64 t0 = SDL_GetPerformanceCounter();
     if (retroarch_serialize_to(g_st + (size_t)g_head * g_sz, g_sz) != 0) return -1;
     m->id = ++g_id; m->frame = g_frame;
+    free(m->ach); m->ach = achv_progress(&m->ach_n);   /* counted achievements go back too */
     keep_pic(m, g_px + (size_t)g_head * PIC_PX);
     g_head = (g_head + 1) % g_n;
     if (g_count < g_n) ++g_count;
@@ -138,6 +141,7 @@ int games_rw_action(app_ctx_t *ctx, input_action_t act) {
     case ACT_CONFIRM: {
         int s = slot(g_sel);
         if (g_sel < g_count - 1 && retroarch_unserialize(g_st + (size_t)s * g_sz, g_sz) != 0) { shell_toast(ctx, "Couldn't go back there", 1); return RWS_STAY; }
+        if (g_sel < g_count - 1) achv_progress_set(g_m[s].ach, g_m[s].ach_n);
         g_head = (s + 1) % g_n;
         g_count = g_sel + 1;
         g_frame = g_m[s].frame;

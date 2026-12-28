@@ -5,7 +5,7 @@
  *   sticks.conf   left_center=2048,2048  left_min=0,0  left_max=4095,4095
  *                 left_deadzone=140      (same keys with right_)
  *   buttons.conf  <physical>=<function>  e.g. a=b and b=a (xbox layout)
- *   hotkeys.conf  modifier=menu  quit=mod+start  quit_hold=on
+ *   hotkeys.conf  modifier=menu  quit=mod+start  hold_quits=off
  *                 brightness_down=f1  brightness_up=f2  play_pause=off  screenshot=off
  *                 brightness_menu_vol=on   (modifier + vol+/vol- = brightness, hold repeats)
  *

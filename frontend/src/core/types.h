@@ -7,7 +7,7 @@
 #define SCREEN_H DEV_SCREEN_H
 /* Version shown when /etc/pocketos/version is missing (desktop preview). One constant
  * for Home, Settings and the Control Center. */
-#define POCKETOS_VERSION_FALLBACK "1.0.2"
+#define POCKETOS_VERSION_FALLBACK "1.0.3"
 /* Top band and hint bar heights follow the interface (core/ui.h): modern ui
  * 70 / 62, console ui 76 / 72. Runtime values: never use them in a static
  * initialiser. */

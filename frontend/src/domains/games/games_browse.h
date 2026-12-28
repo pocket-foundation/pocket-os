@@ -8,7 +8,7 @@
 #include "core/screen.h"
 #include "domains/games/games_wall.h"
 
-void        games_browse_enter(int from_outside);   /* scan again; from_outside: console opens on the shelf */
+void        games_browse_enter(int from_outside, int from_home);   /* scan again; from_outside: console opens on the shelf; from_home: on its first tile, favorites */
 void        games_browse_rescan(void);
 void        games_browse_action(app_ctx_t *ctx, input_action_t act);
 void        games_browse_render(app_ctx_t *ctx, SDL_Renderer *r, int sheet_open);   /* and its own sheets */

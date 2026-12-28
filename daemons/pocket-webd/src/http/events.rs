@@ -2,7 +2,7 @@
 //! Server-Sent Events (`/api/events`): what the page shows live, over one
 //! connection. `music` = the player (player.rs), at once after a command, else
 //! within 300 ms; `device` = battery, storage and the like, looked at every 2 s
-//! and sent when it changed; `news` = files, pages, jobs, the running game
+//! and sent when it changed (every 20 s with the screen off and no browser in use); `news` = files, pages, jobs, the running game
 //! (presence.rs); `power` = awake, screen off, about to sleep.
 
 use super::info;
@@ -23,6 +23,8 @@ static ACTIVE_STREAMS: AtomicUsize = AtomicUsize::new(0);
 /// One per open tab.
 const MAX_STREAMS: usize = 8;
 const DEVICE_EVERY: Duration = Duration::from_secs(2);
+/// With the screen off and no browser in use. A page takes 30 s of silence for a lost connection.
+const DEVICE_EVERY_DARK: Duration = Duration::from_secs(20);
 /// Quiet for this long: say something, so both ends notice a dead connection.
 const PING_AFTER: Duration = Duration::from_secs(12);
 /// A page that takes nothing for this long is gone.
@@ -74,8 +76,7 @@ pub async fn stream(State(ctx): State<Ctx>, Extension(session): Extension<Sessio
         let mut music = Player::watch(&app).await;
         let mut power = crate::power::subscribe();
         power.mark_changed();
-        let mut tick = tokio::time::interval(DEVICE_EVERY); // the first tick is at once
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut look = tokio::time::Instant::now(); // the first look is at once
         let mut device = String::new();
         let mut sent = Instant::now();
         if !send(&mut w, "retry: 2000\n\n").await {
@@ -91,6 +92,7 @@ pub async fn stream(State(ctx): State<Ctx>, Extension(session): Extension<Sessio
                 r = power.changed() => {
                     if r.is_err() { break; }
                     let p = serde_json::to_string(&*power.borrow_and_update()).unwrap_or_default();
+                    look = tokio::time::Instant::now(); // the screen went on or off: what waited comes now
                     format!("event: power\ndata: {p}\n\n")
                 }
                 r = news.changed() => {
@@ -99,7 +101,8 @@ pub async fn stream(State(ctx): State<Ctx>, Extension(session): Extension<Sessio
                     let n = app.presence.news(&app).to_string();
                     if n == told { String::new() } else { told = n; format!("event: news\ndata: {told}\n\n") }
                 }
-                _ = tick.tick() => {
+                _ = tokio::time::sleep_until(look) => {
+                    look = tokio::time::Instant::now() + if crate::power::quiet(&app) { DEVICE_EVERY_DARK } else { DEVICE_EVERY };
                     let d = info::device_value(&app).to_string();
                     let n = app.presence.news(&app).to_string();
                     let mut f = String::new();

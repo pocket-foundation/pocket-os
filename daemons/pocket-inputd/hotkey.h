@@ -20,7 +20,7 @@
  * MENU acts on release, one tap's length later than on press); the vol key is
  * consumed and sent as KEY_BRIGHTNESSUP / KEY_BRIGHTNESSDOWN, repeating while
  * held. In a port the UI is not running: main.c steps the backlight itself
- * (port_bright.c). */
+ * (port_levels.c). */
 #pragma once
 
 #include "input_conf.h"

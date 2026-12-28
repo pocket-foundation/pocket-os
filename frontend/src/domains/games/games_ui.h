@@ -26,6 +26,8 @@ int  gui_wrap(SDL_Renderer *r, font_ctx_t *f, const char *text, int x, int y, in
 
 /* The tabs of an app inside Games, under the top bar (both looks); L1 / R1 switch them. */
 void gui_tabs(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const char *const *lb, int n, int tab);
+/* 1 = the text fits beside the tabs drawn last, at the right edge (big letters: often not). */
+int  gui_tabs_room(font_ctx_t *f, const char *text, int px);
 
 /* ---- console ui (docs/ux/console-ui.md) ---- */
 #include "core/motion.h"

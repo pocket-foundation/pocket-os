@@ -3,6 +3,8 @@
 #include "domains/games/games_about.h"
 #include "core/kb.h"
 #include "core/ui.h"
+#include "domains/games/achv_data.h"
+#include "domains/games/achv_list.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_dash.h"
 #include "domains/games/games_facts.h"
@@ -22,6 +24,7 @@ static const game_rom_t *g_rom;               /* its cover: the sheet closes bef
 static int      g_con, g_done, g_n, g_open, g_top, g_more;   /* first row shown; rows left under the last one */
 static motion_t g_mo;
 static char     g_span[24];
+static int      g_achv;                       /* X shows its achievements (achv_list.h) */
 
 static void add(const char *label, const char *value) {
     if (!value || !value[0] || g_n >= ROWS) return;
@@ -67,7 +70,7 @@ static void start(const char *title, const game_rom_t *rom, int con) {
     g_rom = rom; g_con = con;
     g_label = rom ? "Play time" : "Not on the card any more";
     g_start = !rom ? NULL : games_block(rom) ? "Why" : games_will_continue(rom) ? "Continue" : "Play";
-    g_n = 0; g_top = 0; g_more = 0; g_open = 1;
+    g_achv = 0; g_n = 0; g_top = 0; g_more = 0; g_open = 1;
     gui_sheet_open(&g_mo);
 }
 
@@ -93,6 +96,8 @@ void games_about_open(const game_rom_t *rom) {
     add("Genre", genre);
     add("Released", k->released);
     add("Players", k->players);
+    add("Achievements", k->achv);
+    g_achv = k->achv[0] != 0;
     add_num("Save states", k->slots);
     if (k->discs > 1) add_num("Discs", k->discs);
     if (k->needs_files) add("Files", "Needs game files");
@@ -108,18 +113,27 @@ void games_about_open(const game_rom_t *rom) {
     add("Emulator", c->core_name);
 }
 
-void games_about_close(void) { g_open = 0; g_rom = NULL; }
+void games_about_close(void) { achv_list_close(); g_open = 0; g_rom = NULL; }
+
+static void achievements(void) {
+    char key[80];
+    achv_key(games_lib_console(g_con)->folder, g_path, key, sizeof(key));
+    if (achv_list_open(key, g_title)) achv_list_pictures();
+}
 int  games_about_is_open(void) { return g_open; }
 const char *games_about_path(void) { return g_path; }
 
 const char *games_about_hint(void) {
-    static char h[64];
-    snprintf(h, sizeof(h), "%s%s%s%s[B] Close", g_start ? "[A] " : "", g_start ? g_start : "", g_start ? "  " : "", g_top || g_more ? "[Up/Down] Scroll  " : "");
+    static char h[80];
+    if (achv_list_shown()) return achv_list_hint();
+    snprintf(h, sizeof(h), "%s%s%s%s%s[B] Close", g_start ? "[A] " : "", g_start ? g_start : "", g_start ? "  " : "", g_achv ? "[X] Achievements  " : "", g_top || g_more ? "[Up/Down] Scroll  " : "");
     return h;
 }
 
 int games_about_on_action(input_action_t act) {
+    if (achv_list_shown()) { achv_list_action(act); return 0; }
     if (act == ACT_BACK || act == ACT_SEC) games_about_close();
+    else if (act == ACT_CTX && g_achv) achievements();
     else if (act == ACT_UP && g_top > 0) --g_top;
     else if (act == ACT_DOWN && g_more > 0) ++g_top;
     else if (act == ACT_CONFIRM && g_start) { games_about_close(); return 1; }
@@ -142,6 +156,7 @@ static void head(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y
 
 void games_about_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!g_open) return;
+    if (achv_list_shown()) { achv_list_render(ctx, r, 0); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int con = ui_console(), px = con ? ui_px(22) : 18, rh = con ? ui_px(40) : 34;

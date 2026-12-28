@@ -25,6 +25,7 @@ void                  *game_overlay_direct_fence(void);
 void                   game_overlay_direct_wait(void *fence);
 /* The fast-forward mark: what it says (0 = none); drawn too when r is given. layer = 1: it is shown over the pages, not in them. */
 int                    game_overlay_mark(app_ctx_t *ctx, SDL_Renderer *r);
+int                    game_overlay_card(app_ctx_t *ctx, SDL_Renderer *r);   /* the achievement card alone */
 void                   game_overlay_mark_layer(int on);
 /* HUD band the next direct frames lay over each row as they write it (NULL = none; main_hud.c). */
 void                   game_overlay_direct_hud(const uint32_t *px, int pitch_px, int rows, int x0, int x1);

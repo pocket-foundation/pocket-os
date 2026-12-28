@@ -2,6 +2,8 @@
 #include "domains/games/games_pause.h"
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/game_overlay_screen.h"
+#include "domains/games/achv.h"
+#include "domains/games/achv_list.h"
 #include "domains/games/games_cheats.h"
 #include "domains/games/games_direct.h"
 #include "domains/games/games_ff.h"
@@ -34,7 +36,7 @@ static int          g_quick;     /* Switch game was opened from the game itself,
 static int          g_pending;   /* slot stats + cheat match: after the first drawer frame (GM-15) */
 
 const gp_state_t *gp_state(void) { static gp_state_t st; st.sel = gp_nav_sel(); st.confirm_row = g_confirm_row; st.disc_pick = g_disc_pick; return &st; }
-int gp_row_on(int row) { return !(row == R_SWITCH && games_direct_on()) && (row >= R_PAGE2) == gp_nav_page() && (row != R_DISC || ra_disk_count() > 1); }
+int gp_row_on(int row) { return !(row == R_SWITCH && games_direct_on()) && (row >= R_PAGE2) == gp_nav_page() && (row != R_DISC || ra_disk_count() > 1) && (row != R_ACHV || achv_why() != ACHV_NO_SYSTEM); }
 int gp_row_step(int row) { return row == R_DISC || row == R_FF || row == R_AUDIO; }
 
 /* Which cheats are on, as one number: a resume toasts "3 cheats on" only when it changed. */
@@ -55,10 +57,11 @@ int gp_row_dead(int row) {
     if (row == R_CHEATS) return g_cheat_dead;
     if (row == R_CORE) return retroarch_opt_count() <= 0;
     if (row == R_SWITCH) return !g_others;
+    if (row == R_ACHV) return achv_why() != ACHV_COUNTS;
     return 0;
 }
 static const char *dead_why(int row) {
-    return row == R_SWITCH ? "No other game played yet" : row == R_LOAD ? "Nothing saved yet" : row == R_CHEATS ? "This emulator can't use cheats" : "This emulator has no options to change";
+    return row == R_ACHV ? achv_why_say() : row == R_SWITCH ? "No other game played yet" : row == R_LOAD ? "Nothing saved yet" : row == R_CHEATS ? "This emulator can't use cheats" : "This emulator has no options to change";
 }
 int gp_pending(void) { return g_pending; }
 const char *gp_cheats_value(int *accent) { *accent = g_cheat_acc; return g_cheat_val; }
@@ -71,7 +74,7 @@ void games_pause_reset_cursor(void) {
     media_quick_close();
     g_confirm_row = -1;
     g_disc_pick = ra_disk_index();
-    games_slots_close();
+    games_slots_close(); achv_list_close();
     g_pending = 2;           /* slot stats and the cheat match run once the first frame is up: 2 = first render, 1 = second */
     snprintf(g_cheat_val, sizeof(g_cheat_val), "\xE2\x80\xA6");
     g_cheat_acc = 0; g_cheat_dead = 0;
@@ -110,6 +113,7 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
     if (g_view != GMENU_SWITCH) finish_open();   /* a press before the second frame: the values it acts on are needed now */
     if (act == ACT_QUICK && g_view != GMENU_CHEATS) {   /* MENU: back to the game from any sub-view (GM-13) */
         if (g_view == GMENU_STATES) games_slots_close();
+        achv_list_close();
         media_quick_close();
         g_view = GMENU_MAIN; g_confirm_row = -1;
         return resume(ctx);
@@ -134,6 +138,7 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
         if (!media_card_action(ctx, act) && media_quick_on_action(ctx, act)) g_view = GMENU_MAIN;
         return 0;
     }
+    if (g_view == GMENU_ACHV) { achv_list_action(act); if (!achv_list_shown()) g_view = GMENU_MAIN; return 0; }
     if (g_view != GMENU_MAIN) {
         if (games_sub_on_action(ctx, g_view, act)) g_view = GMENU_MAIN;
         return 0;
@@ -178,7 +183,7 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
         return 0;
     }
     if (act != ACT_CONFIRM) return 0;
-    if (gp_row_dead(sel)) { shell_toast(ctx, dead_why(sel), 0); return 0; }
+    if (gp_row_dead(sel)) { shell_toast(ctx, dead_why(sel), 0); if (sel == R_ACHV) achv_retry(); return 0; }
 
     if (sel == R_RESUME) return resume(ctx);
     if (sel == R_SAVE || sel == R_LOAD) { g_view = GMENU_STATES; games_slots_open(sel == R_SAVE); return 0; }
@@ -187,6 +192,7 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
     if (sel == R_DISPLAY) { g_view = GMENU_DISPLAY;   games_sub_reset(g_view); return 0; }
     if (sel == R_CHEATS)  { g_view = GMENU_CHEATS;    games_cheats_open(g_title, g_core); return 0; }
     if (sel == R_CORE)    { g_view = GMENU_CORE_OPTS; games_sub_reset(g_view); return 0; }
+    if (sel == R_ACHV) { if (achv_list_open(achv_running_key(), g_title)) g_view = GMENU_ACHV; return 0; }
     if (sel == R_DONE) { game_overlay_toggle_done(ctx); return 0; }
     if (sel == R_RESET) {
         if (g_confirm_row != R_RESET) { g_confirm_row = R_RESET; return 0; }
@@ -222,12 +228,13 @@ const char *games_pause_hint(void) {
     if (g_view == GMENU_CHEATS) return games_cheats_hint();
     if (g_view == GMENU_STATES) return games_slots_hint();
     if (g_view == GMENU_SWITCH) return games_reel_switch_hint();
+    if (g_view == GMENU_ACHV) return achv_list_hint();
     if (g_view == GMENU_MUSIC) return media_quick_hint();
     if (g_view != GMENU_MAIN) return games_sub_hint(g_view);
     int sel = gp_nav_sel();   /* the media buttons are on the card (media_card.c), not repeated here */
     if (g_confirm_row == R_QUIT) return prefs_get()->game_resume ? "[A] Save and Quit  [B] Keep Playing" : "[A] Quit  [B] Keep Playing";
     if (g_confirm_row == R_RESET) return "[A] Reset  [B] Keep Playing";
-    if (gp_nav_page()) return sel == R_AUDIO ? "[</>] Change  [B] Back" : gp_row_dead(sel) ? "[B] Back" :
+    if (gp_nav_page()) return sel == R_AUDIO ? "[</>] Change  [B] Back" : sel == R_ACHV && achv_why() == ACHV_NO_NET ? "[A] Try Again  [B] Back" : gp_row_dead(sel) ? "[B] Back" :
                                 sel == R_DONE ? (game_overlay_done() ? "[A] Mark as Not Finished  [B] Back" : "[A] Mark as Finished  [B] Back") : "[A] Open  [B] Back";
     switch (sel) {
     case R_RESUME: return "[A] Resume";
@@ -276,6 +283,7 @@ void games_pause_render(app_ctx_t *ctx, SDL_Renderer *r,
     g_shown.valid = 0;
     if (g_view == GMENU_CHEATS) { games_cheats_render(ctx, r); return; }   /* full screen, own bands */
     if (g_view == GMENU_SWITCH) { games_reel_switch_render(ctx, r); return; }   /* the same */
+    if (g_view == GMENU_ACHV) { achv_list_render(ctx, r, 1); return; }
     gp_frame(ctx, r, g_view == GMENU_DISPLAY);
     if (g_view == GMENU_MUSIC && !media_quick_active()) g_view = GMENU_MAIN;   /* the Control Center's list took it over */
     if (g_view == GMENU_MAIN) {

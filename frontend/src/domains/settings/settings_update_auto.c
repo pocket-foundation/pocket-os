@@ -63,7 +63,7 @@ int upd_ver_newer(const char *a, const char *b) {
     return 0;
 }
 
-/* Newest *.update.tar in <card>/updates/ ("pocketos-<board>-<version>.update.tar"). */
+/* Newest *.update.tar or *.update.tar.xz in <card>/updates/ ("pocketos-<board>-<version>.update.tar"). */
 static int local_package(char *path, size_t cap, char *ver, size_t vcap, long long *size) {
     char dir[700], best[256] = "";
     upd_path(dir, sizeof(dir), "");
@@ -72,7 +72,9 @@ static int local_package(char *path, size_t cap, char *ver, size_t vcap, long lo
     if (!d) return 0;
     for (struct dirent *e; (e = readdir(d)) != NULL; ) {
         size_t n = strlen(e->d_name);
-        if (e->d_name[0] == '.' || n < 12 || n >= sizeof(best) || strcmp(e->d_name + n - 11, ".update.tar") != 0) continue;
+        if (n >= sizeof(best)) continue;
+        if (n > 3 && strcmp(e->d_name + n - 3, ".xz") == 0) n -= 3;
+        if (e->d_name[0] == '.' || n < 12 || strncmp(e->d_name + n - 11, ".update.tar", 11) != 0) continue;
         char v[32] = "";
         const char *dash = e->d_name + n - 11;
         while (dash > e->d_name && dash[-1] != '-') --dash;

@@ -33,7 +33,7 @@ INPUTD_PID="${POCKET_INPUTD_PID:-/var/run/pocket-inputd.pid}"
 RESET_FILES="settings.conf settings.conf.bak leds.conf buttons.conf sticks.conf hotkeys.conf TZ setup-done"
 # Who gets in and how: never in a backup, never restored, gone after a reset (all but the SSH
 # password: it is this handheld's own, pocket-login-pass). webd.sessions = the paired browsers.
-SECRET="login-password authorized_keys ssh-enabled usb-debug-enabled allow-unsigned-updates webd.state webd.sessions"
+SECRET="login-password authorized_keys ssh-enabled usb-debug-enabled allow-unsigned-updates webd.state webd.sessions achievements/account"
 RESET_SECRET="${SECRET#login-password } wpa_supplicant.conf wifi"
 SSH_KEYS="${POCKET_SSH_KEYS:-/root/.ssh/authorized_keys}"   # the copy S50dropbear made from the card
 WEBD="${POCKET_WEBD_INIT:-/etc/init.d/S30pocket-webd}"
@@ -55,7 +55,7 @@ list_files() {
     if [ -d .pocketos ]; then
         # shellcheck disable=SC2086
         find .pocketos \( -path .pocketos/thumbs -o -path .pocketos/music-art -o -path .pocketos/logs \
-                          -o -path .pocketos/wifi -o -path .pocketos/trash \) -prune -o \
+                          -o -path .pocketos/wifi -o -path .pocketos/trash -o -path .pocketos/achievements/offline \) -prune -o \
              -type f ! -name '*.cache' ! -name '*.partial' ! -name '*.tmp' $not \
              ! -name wpa_supplicant.conf ! -name clock ! -path '.pocketos/reader/*.meta' \
              ! -path '.pocketos/reader/*.cov' -print

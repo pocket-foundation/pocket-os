@@ -12,6 +12,7 @@
 
 /* ---- Display (platform/<family>/display.c) ---- */
 void plat_lcd_level(int raw);        /* backlight 0..255, 0 = dark */
+int  plat_lcd_curve(int top, int gamma);   /* a darker picture without the backlight: white at top %, gamma x 100; 100, 100 = as it is; -1 = this display can't */
 void plat_fb_blank(int blank);       /* the UI's layer off / on */
 void plat_lcd_output_off(void);      /* display engine and panel; blocks about 1 s */
 void plat_lcd_output_on(void);       /* the same back on; nothing when it is on already */

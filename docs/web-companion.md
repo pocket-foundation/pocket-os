@@ -178,7 +178,7 @@ All JSON. Errors are `{"error":"<code>"[,"retry_after":s]}`. Every `/api/*` rout
 | `POST /api/music/queue` | `{op, …}` | `jump {uid, from, rev}`, `next` / `add {songs}`, `move {from, to, rev}`, `rm {from, rev}`, `clear`. `rev` = the `qrev` the page saw; `409 stale_queue` when the list changed since |
 | `GET /api/music/where` | `?idx=` | `{root, path}` of a library song |
 | `POST /api/music/like` | `{idx, on}` | `LIKE idx 0/1` (`-1` = current song) |
-| `GET /api/events` | | Server-sent events, the page's only standing connection: `music` (the player, see "One player"; sent only when something changed that a page cannot work out itself), `device` (as `GET /api/device`, every 2 s), `power`, `news` (what else changed: files, marks, open browsers, running copies, the game that runs), `ping` (12 s) |
+| `GET /api/events` | | Server-sent events, the page's only standing connection: `music` (the player, see "One player"; sent only when something changed that a page cannot work out itself), `device` (as `GET /api/device`, every 2 s; every 20 s with the screen off and no browser in use), `power`, `news` (what else changed: files, marks, open browsers, running copies, the game that runs), `ping` (12 s) |
 | `POST /api/music/output` | `{id, to, vol?}` | `to`: `browser` (the sound goes on in the browser with this id), `handheld`, `gone` (the page is being closed). Answer `{ok, music}`; `409 audio_in_use` while a game has the handheld's sound |
 | `POST /api/music/report` | `{id, seq, pos, len, state}` | What the playing browser does: seconds, `state` `playing waiting paused ended blocked failed`. Every 4 s while playing, 30 s paused, and at every change. Answer `{music}`, with `gone:true` when this browser is not the output |
 | `GET /api/music/file/:token` | `Range` | The song a playing browser was told to play (`file`, `next_file` in the state). Unguessable names, valid for the last 12 songs handed out; never a path or a row number |
@@ -210,7 +210,7 @@ All JSON. Errors are `{"error":"<code>"[,"retry_after":s]}`. Every `/api/*` rout
 - **The list does not change by itself.** A click, next, shuffle or another output only move the mark. It changes when something else is opened, by hand, or at its end: with 5 or fewer songs left, 20 random songs of the library are appended (never a song twice), only for music opened from the library, not for a folder from Files, videos or repeat. Autoplay switches that off; it is one setting, kept on the handheld.
 - **Nothing is playing yet:** music starts in the browser in use, or on PocketOS (Settings, per browser).
 - **State numbers:** every state has `boot` and `rev`; a page drops one with a lower `rev`. `boot` changes when webd restarts.
-- webd asks musicd every 300 ms only while a page is connected. With nobody connected nothing runs.
+- webd asks musicd every 300 ms only while a page is connected, every 2 s with the screen off and no browser in use ("in use": something open, playing or uploading, or asked for in the last 30 s; `quiet()` in `power.rs`). Commands are always seen at once. With nobody connected nothing runs.
 
 The `music` state: `available playing idx count pos posms dur vol gen kind stopped shuffle repeat custom next title artist`, `out out_id out_name out_vol out_err out_lost out_up oseq released`, `qrev lrev lid auto autoplay folder_queue source card video`, `file next_file` (tokens, only while a browser plays), `rev boot`.
 

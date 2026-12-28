@@ -347,6 +347,7 @@ int main(void) {
     if (pwr_fd >= 0) close(pwr_fd);
     if (pad) SDL_GameControllerClose(pad);
     if (joy) SDL_JoystickClose(joy);
+    if (launcher_exit_code() && use_fbdev) shell_port_give(shell, r, fb_surf);
     game_overlay_shutdown();
     later_flush();            /* a volume step whose settings file has not followed yet */
     photos_shutdown();        /* decoder thread + textures, before the renderer goes */

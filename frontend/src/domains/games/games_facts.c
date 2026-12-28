@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Facts about one game (games_facts.h). */
 #include "domains/games/games_facts.h"
+#include "domains/games/achv_data.h"
 #include "core/dev_mode.h"
 #include "core/motion.h"
 #include "core/prefs.h"
@@ -150,6 +151,7 @@ const game_facts_t *games_facts(const game_rom_t *rom, int rest) {
         else if (k.played[0]) snprintf(k.line, sizeof(k.line), "Last played %s", k.played);
         k.saved = games_saved_at(rom) != 0;
         k.slots = games_saved_slots(rom);
+        { char key[80]; int got, all; achv_key(games_lib_console(rom->con)->folder, rom->path, key, sizeof(key)); if (achv_data_count(key, &got, &all)) snprintf(k.achv, sizeof(k.achv), "%d of %d", got, all); }
         if (k.saved) games_when_text(rom, k.sticker, sizeof(k.sticker));
     }
     k.block = games_block(rom);

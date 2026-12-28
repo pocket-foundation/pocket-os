@@ -88,6 +88,7 @@ Releases live in the public repo `pocket-foundation/pocket-os`. A handheld reads
 ```
 
 - Text and signature share one file, so a cache cannot serve a new text with an old signature.
+- **Compressed package (1.0.3, 2026-12-27):** `"small": {"url": "….update.tar.xz", "size": …, "sha256": "…"}` is the same package through `xz -6` (1.0.2: 116 MB instead of 445 MB). An updater that knows it and has `xz` takes it, a broken entry falls back to the whole package. 1.0.0 to 1.0.2 don't read the key and take the whole one, so **both files are always published**. `apply` looks at the first bytes, not at the name; it asks the file for its unpacked size before it starts. On the Brick Pro: 54 s for the install, 20 s of it unpacking, 9 MB of memory.
 - `serial` (time of signing) only grows; a handheld ignores a lower one than it has seen (`updates/.serial`), so an old signed file cannot be replayed.
 - **One version number for PocketOS.** A release may carry packages for some devices only; the other devices' files stay as they are.
 - **Withdraw:** sign the older package again (`scripts/publish-update.sh --package=<older>`). Handhelds that have not updated stop seeing the newer version and delete their own download of it; those that have updated see "up to date" and can go back by hand.
@@ -99,7 +100,7 @@ Releases live in the public repo `pocket-foundation/pocket-os`. A handheld reads
 | Command | Behavior |
 | :--- | :--- |
 | `pocket-update status` | Prints `running`, `default`, `version`, `board`, `previous` (the other slot), `previous_version` (from `updates/.slots`, else `.pending`; empty when unknown), `signing`, `slot_a` (`p5`), `slot_b` (`p6`), `trial` (boot-try counter or `none`), `last_fallback` |
-| `pocket-update list` | Lists staged `*.update.tar` files in `/mnt/SD1/updates/` |
+| `pocket-update list` | Lists staged `*.update.tar` and `*.update.tar.xz` files in `/mnt/SD1/updates/` |
 | `pocket-update check` | Reads the device's release file (§3.2, `POCKET_UPDATE_FEED`), checks signature, device and serial, caches the answer in `updates/.check`: `state`, `latest`, `url`, `size`, `sha`, `blocked=flash` (needs the full image), `checked=<epoch>`, `note=` lines (up to 24), `staged=` or `partial=<bytes>`. Only a strictly newer version is `available`. A failed check prints `state=error` and keeps the last good `.check` |
 | `pocket-update download` / `cancel` | Free-space check, resumable `curl -C -` into `updates/.partial` (tied to one version), `progress <bytes> <total>` once a second, compares the SHA-256 from the release file, moves to `updates/`. curl runs at `nice 19`. `cancel` stops curl and the script (pause: `.partial` stays) |
 | `pocket-update discard` | `cancel`, then deletes `.partial` (the paused download) |

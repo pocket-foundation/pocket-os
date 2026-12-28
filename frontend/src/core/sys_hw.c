@@ -5,6 +5,7 @@
 #include "core/sys_hw_priv.h"
 #include "core/audio_out.h"
 #include "core/later.h"
+#include "core/light.h"
 #include "platform/platform.h"
 
 #include <SDL.h>
@@ -78,35 +79,32 @@ int sys_hw_run(const char *const argv[]) {
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
-/* ---- Backlight: levels only, platform.h does the rest ---- */
-#define BL_RAW_MIN DEV_BACKLIGHT_MIN   /* the panel misbehaves below this */
-#define BL_RAW_MAX 255
-
+/* ---- Brightness: what a percentage means is in core/light.h, platform.h does the rest ---- */
 void sys_hw_set_lcd_raw(int raw) { plat_lcd_level(raw < 0 ? 0 : raw > 255 ? 255 : raw); }
 
-/* UI 10..100 % -> raw BL_RAW_MIN..BL_RAW_MAX, linear. */
-static int user_raw(int pct) { return BL_RAW_MIN + ((pct - 10) * (BL_RAW_MAX - BL_RAW_MIN) + 45) / 90; }
+static void light_show(light_t l) {
+    static int top = -1, gamma = -1;   /* -1: a UI that crashed may have left its curve */
+    int night = l.top < 100;
+    /* Again each time at night: the panel starts without it after the screen was off. */
+    if (l.raw > 0 && (night || top != l.top || gamma != l.gamma)) { plat_lcd_curve(l.top, l.gamma); top = l.top; gamma = l.gamma; }
+    plat_lcd_level(l.raw);
+}
 
 void sys_hw_set_brightness(int pct) {
-    if (pct < 10) pct = 10;
+    if (pct < LIGHT_MIN) pct = LIGHT_MIN;
     if (pct > 100) pct = 100;
     g_brightness = pct;
     if (!sys_hw_is_handheld()) return;
-    sys_hw_set_lcd_raw(user_raw(pct));
+    light_show(light_at(pct, 100));
+    FILE *f = fopen("/run/pocketos/light", "w");   /* pocket-inputd goes on from here while a port runs */
+    if (f) { fprintf(f, "%d\n", pct); fclose(f); }
 }
 
-void sys_hw_backlight_level(int pct) {
-    if (!sys_hw_is_handheld()) return;
-    if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
-    int raw = (user_raw(g_brightness) * pct + 50) / 100;
-    if (pct > 0 && raw < BL_RAW_MIN) raw = BL_RAW_MIN;   /* below this the panel flickers/blacks out */
-    sys_hw_set_lcd_raw(raw);
-}
+void sys_hw_backlight_level(int pct) { if (sys_hw_is_handheld()) light_show(light_at(g_brightness, pct)); }
 
 /* Level 0 only: the fb stays unblanked so the wake frame can be blitted
  * before the light comes back (suspend still blanks, core/sys_power.c). */
-void sys_hw_backlight_off(void) { if (sys_hw_is_handheld()) sys_hw_set_lcd_raw(0); }
+void sys_hw_backlight_off(void) { if (sys_hw_is_handheld()) plat_lcd_level(0); }
 void sys_hw_display_blank(int on) {
     if (sys_hw_is_handheld()) plat_fb_blank(on);
 }

@@ -2,6 +2,9 @@
 #pragma once
 /* What the files of Play Time share (games_dash.h). */
 #include "domains/games/games_dash.h"
+#include "domains/games/games_dash_achv.h"
+
+enum { DASH_ACHV = STATS_DONE + 1, DASH_LISTS };   /* the list after those of games_stats.h: v is NULL */
 
 typedef struct {
     game_stat_t *v;      /* the list shown; folder / rel are our own copies */

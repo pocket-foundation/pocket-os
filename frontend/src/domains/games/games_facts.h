@@ -16,6 +16,7 @@ typedef struct {
     char  first[32];       /* the same for the first time */
     char  finished[32];    /* "26 dec"; "" = not finished, or no date (rom->finished says which) */
     char  line[72];        /* "3 h 20 min · last played 12 dec", as far as known */
+    char  achv[24];        /* "12 of 40" achievements; "" = none, or not played with an account */
     int   plays;
     int   was_played, saved, slots;
     int   discs, needs_files;   /* read from the card: 0 until the focus rests */

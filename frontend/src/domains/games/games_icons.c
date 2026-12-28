@@ -26,6 +26,7 @@ static const gicon_src_t SRC[GICON_COUNT] = {
     [GICON_FOLDER] = {"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", NULL},
     [GICON_FILE] = {"M6 3h8l4 4v14H6zM14 3v4h4", NULL},
     [GICON_SWITCH] = {"M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4", NULL},
+    [GICON_CUP] = {"M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v1a3.5 3.5 0 0 0 3.5 3.5M17 6h3v1a3.5 3.5 0 0 1-3.5 3.5M12 15v4M8 20h8", NULL},
 };
 
 /* Badge text per system: the system's tag (games_systems.c), except where the tag

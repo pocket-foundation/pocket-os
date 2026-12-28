@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* A running game's pictures straight into the framebuffer page (game_overlay_screen.h, main.c). */
 #include "domains/games/game_overlay_screen.h"
+#include "domains/games/achv_card.h"
 #include "domains/games/games_ff.h"
 #include "domains/games/games_hotkeys.h"
 #include "domains/games/retroarch.h"
@@ -25,5 +26,6 @@ int game_overlay_direct_frame(app_ctx_t *ctx, void *mem, long off, int stride, i
 }
 void game_overlay_direct_hud(const uint32_t *px, int pitch_px, int rows, int x0, int x1) { retroarch_direct_hud(px, pitch_px, rows, x0, x1); }
 
-int game_overlay_mark(app_ctx_t *ctx, SDL_Renderer *r) { if (r) games_ff_mark(ctx, r); return games_ff_mark_value(); }
+int game_overlay_mark(app_ctx_t *ctx, SDL_Renderer *r) { if (r) games_ff_mark(ctx, r); return (int)((unsigned)achv_card_mark(ctx, r) * 1000u + (unsigned)games_ff_mark_value()); }
+int game_overlay_card(app_ctx_t *ctx, SDL_Renderer *r) { return achv_card_mark(ctx, r); }
 void game_overlay_mark_layer(int on) { games_ff_mark_layer(on); }

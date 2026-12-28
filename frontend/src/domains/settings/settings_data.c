@@ -139,6 +139,7 @@ static int sys_page(set_id_t id) {
     case SID_BACKUP:        return SYS_BACKUP;
     case SID_RESET:         return SYS_RESET;
     case SID_ABOUT:         return SYS_ABOUT;
+    case SID_ACHV:          return SYS_ACHV;
     case SID_CLEAR_HISTORY: return SYS_HISTORY;
     default:                return SYS_NONE;
     }
@@ -172,6 +173,7 @@ void set_format(const setting_item_t *it, char *out, size_t cap) {
     case SID_PASSCODE:  s = lock_pin_is_set() ? "Set" : "None"; break;
     case SID_GAME_ART:  art_job_value(out, cap); return;
     case SID_ABOUT:     s = version_str(); break;
+    case SID_ACHV:      s = acc_summary(); break;
     case SID_RESET:     s = ""; break;
     case SID_STICKS: case SID_REMAP: case SID_HOTKEYS: s = settings_ctrl_summary(ctrl_page(it->id)); break;
     default: if (sys_page(it->id) != SYS_NONE) s = settings_sys_summary(sys_page(it->id)); break;

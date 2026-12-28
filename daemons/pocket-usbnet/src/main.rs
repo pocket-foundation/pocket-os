@@ -11,6 +11,7 @@
 mod charge;
 mod diag;
 mod gadget;
+mod link;
 mod net;
 mod ssh;
 mod wait;
@@ -327,6 +328,7 @@ fn daemon() -> i32 {
     let mut unconf_since: Option<Instant> = None;
     let mut kick_wait = KICK_FIRST;
     let mut charge = charge::Charge::default();
+    let mut link = link::Link::default();
 
     std::thread::spawn(net::dhcp_loop); // sleeps in recv; ends with the process
 
@@ -350,6 +352,7 @@ fn daemon() -> i32 {
             }
             was_online = cable_online;
             busy_until = Instant::now() + SETTLE;
+            link.unplugged();
             if !cable_online {
                 charge.restore();
             }
@@ -386,6 +389,30 @@ fn daemon() -> i32 {
         // the gadget, and again after every re-attach: look on each pass.
         if cable_online && udc_state == "configured" && charge.raise() {
             shared.event("charging limit raised to 1500 mA");
+        }
+        // Configured is not the same as alive (link.rs).
+        if cable_online && udc_state == "configured" && Instant::now() >= busy_until {
+            if let Some(rx) = link::packets_in() {
+                match link.tick(Instant::now(), rx, link::interrupts(), link::host_known()) {
+                    link::Act::Nothing => {}
+                    link::Act::Ask => link::ask_host(),
+                    link::Act::Restart(awake) => {
+                        match net::restart_iface(IFACE) {
+                            Ok(()) if awake => shared.event("USB network restarted (the host no longer answered)"),
+                            Ok(()) => {}
+                            Err(e) => shared.event(format!("USB network restart failed: {e}")),
+                        }
+                        link::ask_host();
+                    }
+                    link::Act::Reattach => {
+                        match gadget::reattach(&udc) {
+                            Ok(()) => shared.event("USB re-attached (the host no longer answered)"),
+                            Err(e) => shared.event(format!("USB re-attach failed: {e}")),
+                        }
+                        busy_until = Instant::now() + SETTLE;
+                    }
+                }
+            }
         }
         let info = net::iface_info(IFACE, IP);
         // Gadget Ethernet raises carrier once the host configures the ECM

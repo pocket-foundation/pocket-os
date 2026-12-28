@@ -46,6 +46,8 @@ PPSSPP also needs data files (system fonts, per-game fixes, tables): `/usr/share
 
 Patches are carried for PPSSPP (above) and FBNeo: `os/package/libretro-fbneo/0001-faster-z80-qsound-and-cps-tiles.patch` (20 % less time per CPS2 frame, same picture and sound; rebuild one core with `build-image.sh --dev=libretro-fbneo`, which writes `output/images/roms-partition/cores/`). Full commit hashes are in each `.mk`; each `.hash` holds the SHA-256 of the archive and of the licence files.
 
+**CV1000 games (Cave: Espgaluda II, Mushihime-Sama, DeathSmiles, ...; 2026-12-27):** `0002-faster-cv1000-sh3-and-blitter.patch`. The SH-3 gets a fast path for its common instructions (`src/cpu/sh4/sh4fast.inc`), the blitter draws 16 pixels at a time on three threads, the picture cut in bands of 16 rows (`src/burn/devices/epic12_fast.inc`). Espgaluda II at 2 GHz, 1200 frames from a save state: 20.4 to 8.5 ms a frame, 880 to 6 frames over 16.7 ms; from power on (2600 frames) 26.1 to 8.6 ms. Every frame and all sound identical to the plain code; 150,000 random SH-3 programs too. To compare runs of these games hold the clock still (`time()`): the board has a clock chip and the game reads it. The other games of the board were not run.
+
 All 17 cores are enabled in `os/configs/common.config`. **After updating a core**, change its line in `frontend/src/domains/games/games_corever.c` too (the version shown in Emulation settings › Systems); `check-architecture.sh` fails until it matches.
 
 ## Licences

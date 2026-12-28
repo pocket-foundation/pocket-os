@@ -8,7 +8,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 W = "wait"
 SOME = [W] * 14
 LONG = [W] * 110   # over two seconds: the next press is a new one
-START = ["a", "a", "a"] + SOME
+START = ["a", "down", "a", "a"] + SOME   # Home, Games on Favorites, the first system under it, its first game
 
 
 class Card:
@@ -212,13 +212,13 @@ def bios():
     """BIOS files: Y opens the same page for one system and for all, B leads back to the wall and A starts the game; the tab in the app too"""
     c = Card("bios")
     for keys in (["y", "right", "right", "down", "a"] + SOME + ["down", "a"] + SOME + ["b", "b"], ["y", "right", "down", "down", "a"] + SOME + ["b", "b"]):
-        p = c.start(["a", "a"] + SOME + keys + SOME)
+        p = c.start(["a", "down", "a"] + SOME + keys + SOME)
         assert p.wait(90) == 0 and not c.did(), c.did()
-        p = c.start(["a", "a"] + SOME + keys + SOME + ["a"] + SOME)
+        p = c.start(["a", "down", "a"] + SOME + keys + SOME + ["a"] + SOME)
         assert p.wait(90) == 0 and [k for k, _ in c.did()][:1] == ["start"], c.did()
     seed(c, "7", 7000)
     app = ["a"] + SOME + ["up", "left", "left", "right", "right", "a"] + SOME
-    p = c.start(app + ["l1", "down", "right", "a", "l1", "a", "b", "l1", "x", "a"] + SOME + ["x"] + SOME + ["x"] + SOME)   # there and back: the saves still work
+    p = c.start(app + ["l1", "l1", "down", "right", "a", "l1", "a", "b", "l1", "x", "a"] + SOME + ["x"] + SOME + ["x"] + SOME)   # there and back: the saves still work
     assert p.wait(90) == 0 and c.files() == [], c.files()
 
 

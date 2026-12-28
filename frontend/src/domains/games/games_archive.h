@@ -7,6 +7,7 @@
  * archives get the first supported member extracted into a private temp dir. */
 
 #define GAMES_ARCHIVE_MAX_BYTES (256u * 1024u * 1024u) /* per extracted member */
+#define GAMES_ARCHIVE_MAX_LOAD (64u * 1024u * 1024u)   /* games_archive_load() */
 #define GAMES_ARCHIVE_MAX_ENTRIES 4096                 /* central-directory entries scanned */
 
 /* 1 when the core must receive the archive itself (fbneo / mame / neogeo). */
@@ -22,6 +23,8 @@ int  games_archive_prepare(const char *rom_path, const char *core_so, const char
                            char *err, size_t err_cap);
 /* The whole file in memory (free() it), for cores that do not read it themselves. NULL = unreadable or empty. */
 void *games_archive_read(const char *path, size_t *size);
+/* The same for the first supported member of a zip, without a file on the card. Any thread. */
+void *games_archive_load(const char *zip_path, const char *exts, size_t *size);
 /* Remove the extracted ROM + its directory (also run atexit; stale dirs are purged on next extract). */
 void games_archive_cleanup(void);
 

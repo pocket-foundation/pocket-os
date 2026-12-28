@@ -124,6 +124,7 @@ static struct { SDL_Texture *tex, *src; SDL_Renderer *r; unsigned seed; int sz; 
 
 static void fs_art(SDL_Renderer *r, const theme_t *th, int x, int y, int sz, unsigned seed) {
     SDL_Texture *src = media_art_now(r, MEDIA_ART_BIG);
+    if (!src && media_art_loading()) { draw_rrect(r, x, y, sz, sz, 10, (SDL_Color){255, 255, 255, 18}); return; }
     if (!src) { media_cover(r, x, y, sz, seed, th->display_bg); return; }
     if (sz == MEDIA_ART_BIG) { media_cover_tex(r, src, x, y, sz, th->display_bg); return; }
     if (!g_fa.tex || g_fa.src != src || g_fa.r != r || g_fa.seed != seed || g_fa.sz != sz) {

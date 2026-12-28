@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* The games screen: starts, runs, pauses and quits a game. While none runs,
  * games_browse.c has the buttons and the picture. */
+#include "domains/games/achv.h"
 #include "domains/games/game_overlay_priv.h"
 #include "domains/games/games_bios.h"
 #include "domains/games/games_direct.h"
@@ -94,7 +95,7 @@ int game_overlay_bg_tick(app_ctx_t *ctx) {
     if (GO.sram_at && (GO.state == STATE_LIBRARY || (Sint32)(SDL_GetTicks() - GO.sram_at) >= 0)) { GO.sram_at = 0; retroarch_save_sram(); }
     if (GO.state == STATE_CLOSES && games_leave_due()) game_overlay_quit(ctx);
     if (games_leave_active() && GO.state == STATE_LIBRARY && shell_current(ctx) != DOMAIN_GAMES) games_leave_free();
-    games_time_tick(GO.state == STATE_PLAYING && !g_away);
+    games_time_tick(GO.state == STATE_PLAYING && !g_away); achv_tick(GO.state == STATE_PLAYING && !g_away);
     retroarch_audio_hold(GO.state != STATE_PLAYING || games_open_active());   /* its sound starts when it stands alone; paused: no silence streamed to ALSA */
     if (games_art_bg(GO.state != STATE_LIBRARY)) {   /* new names / art in gamelist.xml */
         g_rescan_due = 1;   /* done on the next wall frame */
@@ -127,7 +128,7 @@ static void on_enter(app_ctx_t *ctx, domain_id_t from) {
     /* HOME left a game loaded and paused: it comes back as it was (no rescan under a loaded core). */
     if (GO.state != STATE_LIBRARY) { shell_set_fullscreen(ctx, GO.state != STATE_RESUME); take_open_request(ctx); return; }
     if (games_direct_start(ctx)) return;   /* PortMaster retroarch shim: one core, then exit */
-    games_browse_enter(from != DOMAIN_COVERS && from != DOMAIN_FILES);
+    games_browse_enter(from != DOMAIN_COVERS && from != DOMAIN_FILES, from == DOMAIN_HOME);
     int con = 0, sel = 0;                          /* back from a port: restore tab + cursor */
     if (games_ports_take_resume(ctx, &con, &sel)) games_browse_show(con, sel);
     take_open_request(ctx);
@@ -274,7 +275,7 @@ static void render_playing(app_ctx_t *ctx, SDL_Renderer *r) {
     if (GO.state == STATE_PLAYING) {            /* paused: the drawer paints its own stage + preview */
         draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, (SDL_Color){0, 0, 0, 255});
         retroarch_render(r, 0, 0, SCREEN_W, SCREEN_H);
-        games_ff_mark(ctx, r);
+        game_overlay_mark(ctx, r);
         if (games_open_active()) games_open_over(ctx, r, games_open_fades() || games_shot_lit());
     }
     if (GO.state == STATE_REWIND) games_rw_render(ctx, r);

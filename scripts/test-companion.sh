@@ -3,7 +3,7 @@
 # Tests the web companion's player and data for real: pocket-musicd and pocket-webd run against self-made
 # sound files in a scratch folder, on private sockets and ports; nothing of yours and no handheld is touched.
 # On a Mac the daemons run in the build container (pocketos-builder-ctr must be running); Linux needs cargo.
-#   scripts/test-companion.sh [part ...]     parts: output lost sync list games film page page2 page3 page4 upload several (default: all, side by side)
+#   scripts/test-companion.sh [part ...]     parts: output lost sync list games film page page2 page3 page4 upload several dark (default: all, side by side)
 #   REUSE=1 skips the build
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,7 +36,7 @@ if ! run test -e "$WORK/films/ok4"; then
 fi
 FILMS=0; run test -e "$WORK/films/ok4" && FILMS=1
 export RUNNER REPO_IN WORK LOADER CHROME FFMPEG_IN FILMS
-[ $# -gt 0 ] || set -- output lost sync list games film page page2 page3 page4 upload several
+[ $# -gt 0 ] || set -- output lost sync list games film page page2 page3 page4 upload several dark
 pids=""; port=18090
 for p in "$@"; do
   [ -f "$ROOT/scripts/companion/$p.mjs" ] || { echo "test-companion: no part named $p"; exit 2; }

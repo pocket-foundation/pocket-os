@@ -206,7 +206,7 @@ Both Hall-effect sticks come out of `pocket-inputd` as `ABS_X/Y/RX/RY` (±32767,
 
 ### 5.4 Hotkeys and rumble
 
-- Exit a port: **MENU+START** (gptokeyb, `HOTKEY=guide`), or **hold MENU 2 s** (pocket-inputd watchdog).
+- Exit a port: **MENU+START** (gptokeyb, `HOTKEY=guide`), or hold MENU 2 s where that is switched on (§13.1).
 - Rumble: GPIO 227 (`/sys/class/gpio/gpio227/value`). Ports drive rumble through SDL haptics, which our uinput pad does not expose (no `EV_FF`), so there is **no rumble in ports in P1**. Adding `EV_FF` to `pocket-inputd` is P3.
 
 ---
@@ -331,7 +331,7 @@ Done in Dec 2026, tested on desktop only. Nothing below has run on a Brick Pro y
 | Ports tab | `frontend/src/domains/games/games_ports.[ch]`, `games_pm_install.[ch]`, hooks in `games_wall.c` and `game_overlay_screen.c` | The ports tab always shows. If PortMaster is missing, it shows a "get portmaster" empty state, and `A` starts the background installer (fork + `setsid`, status polled 4x a second, `A` cancels). It shows error and retry copy, and "no ports yet / open portmaster" once PortMaster is installed. `X` opens PortMaster from the grid. Cells say `port`, or `needs gpu` in red. Snapshot mode never downloads or launches (`POCKETOS_SNAPSHOT_PM_STATUS=<file>` renders a read-only status fixture). |
 | Supervisor | `etc/init.d/S99pocketos-ui` | On exit 86 with `/run/pocketos/launch` present, it runs `pocket-port-run`, deletes the launch file and restarts the UI with `POCKET_RESUME=1` (for that one start only). `stop` kills a running port's process group first. |
 | Runner | `usr/libexec/pocketos/pocket-port-run` (bash) | Only accepts scripts under `/roms/ports` or `/mnt/SD1/roms/ports` (resolved with `readlink -f`). It sends `RELEASE`, sets the port environment (HOME/XDG on SD, `HOTKEY=guide`, `PYSDL2_DLL_PATH`, `ESUDO=""`, mapping, GPU hook), patches `ANALOG_STICKS` in the `device_info_*.env` cache, then runs `setsid bash script` (pid = pgid, written to `/run/pocketos/port.pgid`) and logs to `SD1/.pocketos/logs/ports/<name>.log` (newest 5 kept). Cleanup: SIGTERM then SIGKILL to the group, `pkill -9 -f gptokeyb`, unmount everything mounted under the ports dir, `ACQUIRE`, then write `/run/pocketos/port-result`. |
-| Quit hotkey and volume | `daemons/pocket-inputd/port_watchdog.[ch]` (GPL-3.0-only) | Active only while `port.pgid` exists. **MENU+START**, or **holding MENU for 2 s**, sends SIGTERM to the group, then SIGKILL after 3 s. VOL+/− run `usr/libexec/pocketos/pocket-port-volume` (steps the `digital volume` attenuator by 4; the UI puts back its own level when it returns). |
+| Quit hotkey and volume | `daemons/pocket-inputd/port_watchdog.[ch]` (GPL-3.0-only) | Active only while `port.pgid` exists. **MENU+START**, or **holding MENU for 2 s**, sends SIGTERM to the group, then SIGKILL after 3 s. Volume and brightness: §13. |
 
 ### 10.2 Handoff contract (UI ↔ supervisor ↔ runner)
 
@@ -479,10 +479,45 @@ Code path (`daemons/pocket-inputd/main.c`, `port_watchdog.c`): `port.pgid` in `/
 
 **For the user to confirm with real buttons** (in any port, e.g. Apotris):
 1. **MENU + START** together: the port quits within ~1 s and PocketOS comes back on the ports shelf.
-2. **Hold MENU 2 s** (alone): same result.
+2. Hold MENU: not any more, see §13.1.
 3. **VOL+ / VOL−**: the game gets louder / quieter (no on-screen bar while a port runs).
 4. Optionally gptokeyb's own combo (MENU + START, `HOTKEY=guide`) in ports that use gptokeyb: same as 1.
 
 ### 12.9 Upstream "supported CFW" registration
 
 PortMaster has no registration step; support is code in PortMaster-GUI. A PocketOS contribution would need: a CFW detection branch in `device_info.txt` (it already detects us through `/usr/lib/os-release` `NAME=PocketOS`); `mod_PocketOS.txt` and optionally `libgl_PocketOS.txt` in the PortMaster folder (today our runner copies the mod file in before each launch); a `pocketos/` folder with `control.txt`, `launch_hooks.txt`, `PortMaster.txt` like `trimui/` and `muos/`; a `HM_PLATFORMS['pocketos']` Python platform class (for example a `ports_changed()` hook); and ideally a stick-count hook (device_info.txt only trusts DT joypads, ADC daemons and non-virtual evdev, so it sees 0 sticks behind our uinput pad). Until then the runner-side patches above keep it working.
+
+---
+
+## 13. Volume and brightness in a port (2026-12-28)
+
+The owner: the levels set in a port should stay after it, and there should be a bar. Persistence is the firmware's job (PortMaster has nothing for it).
+
+- **Before the port** (`frontend/src/core/port_levels.c`, called at the end of `main.c`): the UI leaves `<run>/volume`, `<run>/light`, `<run>/mute-switch` (the side switch silences the speaker) and `<run>/bars`: pictures of its own bar for every level the keys can reach, packed (31 pictures, about 370 KB in memory, 9 ms on the computer).
+- **During the port** (`daemons/pocket-inputd/port_levels.c`): `VOL +/-` 5 % a step, held it repeats; `MENU` + `VOL +/-` brightness, 10 %. Same steps and curves as the UI. No program is started for a step any more (`pocket-port-volume` is gone). A mute by hand ends with a step, the side switch wins and the bar says so. Over 100 % is a boost of our own players: a port has none, the saved level stays unless a key is pressed.
+- **The bar** (`port_osd.c`): a display layer of its own above `/dev/fb0`, as the UI's HUD over games, so the port's page is not touched. Where the layer is taken, there is no bar and the keys still work.
+- **After the port:** `<run>/port-levels` holds only what was changed; the UI takes it over at its start, saves it and deletes the file. The daemon never writes `settings.conf`: two writers could damage it. A port's own workaround script that edits `settings.conf` is not needed any more.
+- **Tests:** `scripts/test-port-levels.sh`. On the handheld (2026-12-28) with a GLES program of our own through the `mali` driver: bar shown, gone after 1.6 s, 60 to 61 pictures a second and none late; levels taken over and saved by the real UI. **Not yet:** real buttons in a real port, a port that drives the display in another way, bluetooth sound in a port.
+
+### 13.1 Power button, battery, side switch, rumble, memory (2026-12-28)
+
+All in `pocket-inputd` (the UI is not running) and the runner; the numbers and words are the UI's.
+
+- **Power button** (`port_rest.c`): a press stops the port (`SIGSTOP` to its group), turns the screen off, the amplifier too, and holds the CPU at its lowest speed; after two minutes the panel's own power goes as well. The next press goes on. No other button does anything meanwhile, and what was held is let go first. There is no lock screen and no power menu over a port. The key is grabbed while a port runs.
+- **Quit** (`port_watchdog.c`): MENU + START. Holding MENU for 2 s no longer quits (2026-12-28): MENU is held for the brightness too, so games closed on the way to the dark steps and it looked like a crash. After a second of MENU alone the screen says "MENU + START closes the game". Settings still has "Hold modifier to quit" (`hold_quits` in `hotkeys.conf`; the old `quit_hold`, written with every save, is ignored), off unless switched on, and never while another button is down. The port's log says why PocketOS closed it.
+- **Battery** (`port_rest.c`): looked at every 30 s. A line at 10 % and 5 %; at 2 % three times in a row, not plugged in, the port is ended (`SIGTERM`) and the UI turns the handheld off as usual.
+- **Side switch** (`port_side.c`): every function of Settings works at once, with its line on the screen. "Lock buttons" also stops the port, as it pauses a game. What the switch means comes from `<run>/port-side`, the lights from `<run>/leds-lit.conf` and `leds-dark.conf`; the UI writes them before the port.
+- **Rumble** (`rumble.c`): the pad offers `FF_RUMBLE`; the motor (GPIO227, `RUMBLE` in `device.conf`) is only on or off, so a weaker rumble is short pulses. It stops with the effect, with the port, and when the port stands still.
+- **Memory** (`pocket-port-run`): a 384 MB swap file in the system slot (`/var/lib/pocketos/port-swap`) while a port runs, swappiness 20 to spare the card. Measured with a program that takes more and more: ended at about 850 MB without, at about 1150 MB with it. Skipped when the slot has less than 512 MB free. zram would need a kernel module: the vendor kernel has none and its source is not here. If memory runs out after all the port is the one to end, and the UI says so.
+- **Play time:** the runner did not hand its result over after a normal end (the file was only written with a reason in it), so time in ports was never counted. Fixed; the time a port stood still does not count.
+- **Bluetooth:** the volume keys set the bluetooth volume and leave the speaker's amplifier off, as the UI does. Not tried with real headphones.
+- **Tests:** `scripts/test-port-levels.sh`, `scripts/test-port-run.sh`.
+
+### 13.2 What is still missing for ports
+
+| Gap | Now | Way |
+| :--- | :--- | :--- |
+| Not tried | Godot 4, Java, Mono / FNA, Ren'Py | one free port of each |
+| 32-bit ports | no armhf libraries | muOS has none on TrimUI either; leave it |
+| Upstream | PortMaster knows us only through our mod file | a pull request to PortMaster-GUI |
+| Rumble in our own games | the libretro rumble call is not answered | `retroarch*.c`, then a switch in the settings |

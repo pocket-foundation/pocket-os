@@ -104,7 +104,10 @@ static int copy_member(FILE *in, long data_off, uint16_t method, uint32_t csize,
     return (rc == 0 && total == usize && c == crc) ? 0 : -1;
 }
 
-int games_archive_extract(const char *zip_path, const char *exts, char *out_path, size_t cap, char *err, size_t err_cap) {
+typedef struct { FILE *in; long off; uint32_t csize, usize, crc; uint16_t method; char base[160]; } member_t;
+
+/* The first file in the zip the emulator can use; m->in stays open at 0. */
+static int find_member(const char *zip_path, const char *exts, member_t *m, char *err, size_t err_cap) {
     const char *dot = strrchr(zip_path, '.');
     if (dot && strcasecmp(dot, ".7z") == 0) { fail(err, err_cap, "7z not supported (use .zip)"); return -1; }
     FILE *in = fopen(zip_path, "rb");
@@ -151,7 +154,30 @@ int games_archive_extract(const char *zip_path, const char *exts, char *out_path
     if (fseek(in, (long)loff, SEEK_SET) != 0 || fread(lh, 1, 30, in) != 30 || rd32(lh) != 0x04034b50u) { fclose(in); fail(err, err_cap, "Bad zip entry"); return -1; }
     long data_off = (long)loff + 30 + rd16(lh + 26) + rd16(lh + 28);
     if (data_off + (long)csize > fsz) { fclose(in); fail(err, err_cap, "Bad zip entry"); return -1; }
+    m->in = in; m->off = data_off; m->csize = csize; m->usize = usize; m->crc = crc; m->method = method;
+    memcpy(m->base, base, sizeof(base));
+    return 0;
+}
 
+/* The same file in memory, for looking at a game without starting it: touches nothing of the running one. */
+void *games_archive_load(const char *zip_path, const char *exts, size_t *size) {
+    member_t m;
+    char *buf = NULL;
+    *size = 0;
+    if (find_member(zip_path, exts, &m, NULL, 0) != 0) return NULL;
+    FILE *out = m.usize <= GAMES_ARCHIVE_MAX_LOAD ? open_memstream(&buf, size) : NULL;
+    int rc = out ? copy_member(m.in, m.off, m.method, m.csize, m.usize, m.crc, out) : -1;
+    if (out && fclose(out) != 0) rc = -1;
+    fclose(m.in);
+    if (rc == 0) return buf;
+    free(buf);
+    *size = 0;
+    return NULL;
+}
+
+int games_archive_extract(const char *zip_path, const char *exts, char *out_path, size_t cap, char *err, size_t err_cap) {
+    member_t m;
+    if (find_member(zip_path, exts, &m, err, err_cap) != 0) return -1;
     const char *tmp = getenv("POCKETOS_ROM_CACHE");
     char root[256];
     if (tmp && tmp[0]) snprintf(root, sizeof(root), "%.250s", tmp); else snprintf(root, sizeof(root), "/tmp/pocketos/rom-cache");
@@ -163,13 +189,13 @@ int games_archive_extract(const char *zip_path, const char *exts, char *out_path
     uint32_t hash = 2166136261u;
     for (const char *q = zip_path; *q; ++q) hash = (hash ^ (uint8_t)*q) * 16777619u;
     snprintf(g_dir, sizeof(g_dir), "%.256s/%08x", root, hash);
-    if (mkdir(g_dir, 0700) != 0) { g_dir[0] = '\0'; fclose(in); fail(err, err_cap, "Cannot create rom cache"); return -1; }
-    snprintf(g_file, sizeof(g_file), "%.300s/%.80s", g_dir, base);
+    if (mkdir(g_dir, 0700) != 0) { g_dir[0] = '\0'; fclose(m.in); fail(err, err_cap, "Cannot create rom cache"); return -1; }
+    snprintf(g_file, sizeof(g_file), "%.300s/%.80s", g_dir, m.base);
     static int hooked; if (!hooked) { hooked = 1; atexit(games_archive_cleanup); }
     FILE *out = fopen(g_file, "wb");
-    int rc = out ? copy_member(in, data_off, method, csize, usize, crc, out) : -1;
+    int rc = out ? copy_member(m.in, m.off, m.method, m.csize, m.usize, m.crc, out) : -1;
     if (out && fclose(out) != 0) rc = -1;
-    fclose(in);
+    fclose(m.in);
     if (rc != 0) { games_archive_cleanup(); fail(err, err_cap, "Zip extraction failed"); return -1; }
     snprintf(out_path, cap, "%s", g_file);
     return 0;

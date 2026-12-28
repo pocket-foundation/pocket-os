@@ -76,7 +76,8 @@ void games_bios_all_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
     char sub[48];
     snprintf(sub, sizeof(sub), "%d of %d systems ready", g_ready, g_n);
     int con = ui_console(), x = 32, w = 960, rh = m->row_h_sm, pitch = rh + m->row_gap, y0 = con ? 152 : 142;
-    font_draw_right(f, r, sub, x + w, kb_ty(con ? 114 : 102, m->meta_px), m->meta_px, FONT_MEDIUM, th->muted);   /* beside the tabs */
+    if (!gui_tabs_room(f, sub, m->meta_px)) snprintf(sub, sizeof(sub), "%d / %d", g_ready, g_n);
+    if (gui_tabs_room(f, sub, m->meta_px)) font_draw_right(f, r, sub, x + w, kb_ty(con ? 114 : 102, m->meta_px), m->meta_px, FONT_MEDIUM, th->muted);   /* beside the tabs */
     int foot = m->meta_px + 16;
     g_vis = (ui_content_bot() - foot - 8 - y0 + m->row_gap) / pitch;
     if (g_vis < 1) g_vis = 1;

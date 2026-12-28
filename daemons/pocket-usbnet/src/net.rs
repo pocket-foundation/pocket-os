@@ -77,6 +77,14 @@ pub fn configure_iface(iface: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Down and up: the kernel closes the USB endpoints and opens them again. The
+/// address stays, open connections too, and the host sees no unplug.
+pub fn restart_iface(iface: &str) -> Result<(), String> {
+    let down = ip_run(&["link", "set", "dev", iface, "down"]);
+    ip_run(&["link", "set", "dev", iface, "up"])?;
+    down.map(|_| ())
+}
+
 fn has_ipv4(iface: &str, want: &str) -> bool {
     let mut out = false;
     unsafe {

@@ -79,13 +79,8 @@ static int helper_ok(void) {
     return ok;
 }
 
-static void write_conf(int tpl) {
+static void write_conf_to(const char *path, int tpl) {
     const sys_prefs_t *p = prefs_get();
-    char dir[512], path[600];
-    prefs_dir(dir, sizeof(dir));
-    if (!dir[0]) return;
-    snprintf(path, sizeof(path), "%s/leds.conf", dir);
-    setenv("POCKET_LED_CONF", path, 1);
     FILE *fp = fopen(path, "w");
     if (!fp) return;
     unsigned c[LED_ZONES];
@@ -100,6 +95,23 @@ static void write_conf(int tpl) {
     fprintf(fp, "scale=%d\neffect=4\nduration=4000\n", leds_template_is_off(tpl) ? 0 : SCALE[b]);
     fprintf(fp, "screen_off=%s\nlow_batt=%s\n", SCREEN_OFF_KEY[so], LOWBATT_KEY[lb]);
     fclose(fp);
+}
+
+static void write_conf(int tpl) {
+    char dir[512], path[600];
+    prefs_dir(dir, sizeof(dir));
+    if (!dir[0]) return;
+    snprintf(path, sizeof(path), "%s/leds.conf", dir);
+    setenv("POCKET_LED_CONF", path, 1);
+    write_conf_to(path, tpl);
+}
+
+void leds_port_give(const char *dir) {
+    char path[600];
+    snprintf(path, sizeof(path), "%s/leds-lit.conf", dir);
+    write_conf_to(path, prefs_get()->led_template);
+    snprintf(path, sizeof(path), "%s/leds-dark.conf", dir);
+    write_conf_to(path, TPL_OFF);
 }
 
 static pid_t spawn(const char *const argv[]) {

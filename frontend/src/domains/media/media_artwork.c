@@ -164,6 +164,16 @@ static uint64_t art_key(const music_track_t *t) {
     return mix_lower(mix_lower(mix_lower(mix_lower(h, "\x1e"), t->artist), "\x1f"), t->title);
 }
 
+/* Until this size is there: the same cover in another size (a list has just shown it), the largest first. */
+static SDL_Texture *other_size(uint64_t key, int size) {
+    static const int SIZES[] = {MEDIA_ART_BIG, MEDIA_ART_MID, MEDIA_ART_THUMB};
+    for (int i = 0; size != MEDIA_ART_THUMB && i < 3; ++i) {
+        slot_t *s = SIZES[i] == size ? NULL : find(key, SIZES[i]);
+        if (s && s->state == ST_READY) { s->stamp = ++g_clock; return s->tex; }
+    }
+    return NULL;
+}
+
 static SDL_Texture *get(SDL_Renderer *r, const music_track_t *t, char kind, int idx, int size) {
     if (!r || !t) return NULL;
     if (g_r != r) { media_art_shutdown(); g_r = r; }
@@ -176,13 +186,13 @@ static SDL_Texture *get(SDL_Renderer *r, const music_track_t *t, char kind, int 
     uint64_t key = art_key(t);
     slot_t *s = find(key, size);
     if (s && s->state == ST_RETRY && SDL_GetTicks() >= s->retry_at) { slot_free(s); s = NULL; }
-    if (s) { s->stamp = ++g_clock; return s->state == ST_READY ? s->tex : NULL; }
-    if (start_worker() != 0 || !(s = victim(size))) return NULL;
+    if (s) { s->stamp = ++g_clock; return s->state == ST_READY ? s->tex : s->state == ST_NONE ? NULL : other_size(key, size); }
+    if (start_worker() != 0 || !(s = victim(size))) return other_size(key, size);
     slot_free(s);
     *s = (slot_t){key, size, ST_PENDING, NULL, ++g_clock, 0};
     art_req_t q = {key, size, gen, kind, idx};
     enqueue(&q);
-    return NULL;
+    return other_size(key, size);
 }
 
 SDL_Texture *media_art_lib(SDL_Renderer *r, int lib_idx, int size) {
@@ -192,13 +202,28 @@ SDL_Texture *media_art_lib(SDL_Renderer *r, int lib_idx, int size) {
     return get(r, &tr[lib_idx], 'l', lib_idx, size);
 }
 
-SDL_Texture *media_art_now(SDL_Renderer *r, int size) {
+static const music_track_t *now_track(void) {
     const music_status_t *ms = media_session_status();
     int n = 0;
     const music_track_t *q = media_session_queue(&n);
     if (!ms->title[0] || ms->index < 0 || ms->index >= n) return NULL;
-    if (strcmp(q[ms->index].title, ms->title) != 0) return NULL;   /* a single file (PLAYFILE) or a stale list */
-    return get(r, &q[ms->index], 'q', ms->index, size);
+    return strcmp(q[ms->index].title, ms->title) == 0 ? &q[ms->index] : NULL;   /* else a single file (PLAYFILE) or a stale list */
+}
+
+SDL_Texture *media_art_now(SDL_Renderer *r, int size) {
+    const music_track_t *t = now_track();
+    return t ? get(r, t, 'q', media_session_status()->index, size) : NULL;
+}
+
+int media_art_loading(void) {
+    static uint64_t song;
+    static Uint32 since;
+    uint64_t h = mix_lower(1469598103934665603ull, media_session_status()->title);
+    if (h != song || !since) { song = h; since = SDL_GetTicks() | 1; }
+    const music_track_t *t = now_track();
+    slot_t *s = t ? find(art_key(t), MEDIA_ART_BIG) : NULL;
+    if (s && (s->state == ST_NONE || s->state == ST_READY)) return 0;
+    return SDL_GetTicks() - since < (t ? 2500u : 800u);   /* never for good: a list that does not come, a file outside it */
 }
 
 void media_art_shutdown(void) {

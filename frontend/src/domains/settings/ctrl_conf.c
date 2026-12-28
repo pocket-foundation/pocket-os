@@ -200,7 +200,7 @@ void ctrl_swap_move(void) {
 
 void ctrl_hotkeys_default(ctrl_hotkeys_t *h) {
     h->modifier = CP_MENU;
-    h->quit_hold = 1;
+    h->quit_hold = 0;
     h->bright_vol = 1;
     h->b[HKA_QUIT] = (ctrl_bind_t){HKB_CHORD, CP_START};
     h->b[HKA_BDOWN] = (ctrl_bind_t){HKB_OFF, -1};   /* f1 / f2 ship free (2026-12-09): screens use them */
@@ -219,7 +219,7 @@ static void on_hotkey(void *ud, const char *k, const char *v) {
         return;
     }
     if (!strcmp(k, "fkeys")) { g_fkeys_seen = 1; return; }
-    if (!strcmp(k, "quit_hold")) { h->quit_hold = !strcmp(v, "on"); return; }
+    if (!strcmp(k, "hold_quits")) { h->quit_hold = !strcmp(v, "on"); return; }
     if (!strcmp(k, "brightness_menu_vol")) { h->bright_vol = !strcmp(v, "on"); return; }
     for (int a = 0; a < HKA_COUNT; ++a) {
         if (strcmp(k, k_hk_key[a]) != 0) continue;
@@ -257,7 +257,7 @@ int ctrl_hotkeys_save(const ctrl_hotkeys_t *h) {
     FILE *f = open_write("hotkeys.conf", &o);
     if (!f) return -1;
     fprintf(f, "# PocketOS hotkeys (settings > buttons > shortcuts). mod = the modifier button\n");
-    fprintf(f, "modifier=%s\nquit_hold=%s\n", ctrl_pin_name[h->modifier], h->quit_hold ? "on" : "off");
+    fprintf(f, "modifier=%s\nhold_quits=%s\n", ctrl_pin_name[h->modifier], h->quit_hold ? "on" : "off");
     fprintf(f, "brightness_menu_vol=%s\nfkeys=free\n", h->bright_vol ? "on" : "off");
     for (int a = 0; a < HKA_COUNT; ++a) {
         const ctrl_bind_t *b = &h->b[a];

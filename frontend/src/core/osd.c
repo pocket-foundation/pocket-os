@@ -40,8 +40,7 @@ void osd_draw_vol_icon(SDL_Renderer *r, int cx, int cy, int vol, SDL_Color col) 
 }
 
 void osd_draw_bright_icon(SDL_Renderer *r, int cx, int cy, int pct, SDL_Color col) {
-    (void)pct;
-    sprite_icon(r, ICON_SUN, 24, cx, cy, col);
+    sprite_icon(r, pct < 50 ? ICON_MOON : ICON_SUN, 24, cx, cy, col);
 }
 
 /* 10 px track + ink fill with an optional 100 % notch (volume boost range). */
@@ -68,7 +67,7 @@ void osd_render(const osd_state_t *osd, SDL_Renderer *r, font_ctx_t *f, const th
         const int w = 560, h = note ? 86 : 64, x = (SCREEN_W - w) / 2, y = toast_up ? (note ? 4 : 6) : ui_m()->topbar_h + 8;
         const int cy = y + (note ? 28 : h / 2);
         kb_panel_box(r, th, x, y, w, h);
-        sprite_icon(r, is_vol ? (val <= 0 || note ? ICON_MUTE : ICON_VOL) : ICON_SUN, 32, x + 42, cy, val == 0 && is_vol ? th->muted : ink);
+        sprite_icon(r, is_vol ? (val <= 0 || note ? ICON_MUTE : ICON_VOL) : val < 50 ? ICON_MOON : ICON_SUN, 32, x + 42, cy, val == 0 && is_vol ? th->muted : ink);
         int bx = x + 76, bw = w - 76 - 130;
         kb_bar(r, bx, cy - 9, bw, 18, (double)val / max_val, th->track, is_vol ? (val > 100 ? th->danger : th->text) : th->text);
         if (is_vol && max_val > 100) draw_rrect(r, bx + 100 * bw / max_val - 2, cy - 15, 4, 30, 2, th->control);

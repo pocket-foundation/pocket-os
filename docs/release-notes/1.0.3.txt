@@ -1,0 +1,14 @@
+RetroAchievements on NES, SNES, Mega Drive, Game Boy, GBC, GBA, PlayStation, PSP and Dreamcast: sign in with your own account, then see each game's achievements in the in-game menu
+Achievements without Wi-Fi: get them for all your games once in Emulation settings, play anywhere, and what you unlock is sent when Wi-Fi is back
+Play Time has a new list, Achievements: everything you unlocked, in all games, the newest on top
+Espgaluda II and other heavy Cave arcade games run more than twice as fast
+The screen can go much darker for playing at night: below 50 % the picture itself gets darker too
+PortMaster games: volume and brightness show their bar and stay after you leave
+PortMaster games: the power button pauses the game and turns the screen off, the side switch works, and a low battery warns you in time
+PortMaster games: rumble, and more memory for heavy games
+PortMaster games: Menu + Start closes them, holding Menu no longer does
+Play time in PortMaster games is counted
+Games always opens on Favorites
+The USB connection to a computer comes back automatically after the computer slept
+Music: no more flash of an empty cover when a song opens
+Updates after this one are about a quarter of the size to download

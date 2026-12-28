@@ -23,12 +23,14 @@
 #include "shell/shell_priv.h"
 #include "core/hold.h"
 #include "core/leds.h"
+#include "core/port_levels.h"
 #include "core/prefs.h"
 #include "core/sfx.h"
 #include "core/sprite.h"
 #include "core/side_switch.h"
 #include "core/sys_hw.h"
 #include "domains/games/game_overlay_screen.h"
+#include "domains/media/media_session.h"
 #include "domains/settings/settings_screen.h"
 
 #include "shell/boot_handover.h"
@@ -109,6 +111,21 @@ static int hand_path(char *p, size_t cap) {
 }
 
 int keys_switch_mutes(void) { return g_on == 1 && (g_fn == SIDE_FN_SILENT || g_fn == SIDE_FN_STEALTH); }
+
+const char *keys_muted_note(void) { return "Muted by the side switch \xC2\xB7 slide it for sound"; }
+
+void shell_port_give(app_ctx_t *ctx, SDL_Renderer *r, SDL_Surface *surf) {
+    const sys_prefs_t *p = prefs_get();
+    int mutes = p->side_fn == SIDE_FN_SILENT || p->side_fn == SIDE_FN_STEALTH;
+    port_give_t g = {
+        .vol = media_mixer_get()->master_vol, .bright = sys_hw_get_brightness(),
+        .side = {flip_toast(p->side_fn, 0), flip_toast(p->side_fn, 1)},
+        .by_switch = mutes ? keys_muted_note() : NULL,
+        .muted_by_switch = sys_hw_speaker_muted() && keys_switch_mutes(),
+        .side_fn = p->side_fn, .side_invert = p->side_invert, .cpu = p->cpu_profile,
+    };
+    port_levels_give(r, surf, ctx->font, app_theme(ctx), &g);
+}
 
 static void hand_restore(void) {   /* at start, after the switch was applied */
     char p[256];

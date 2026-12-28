@@ -7,6 +7,8 @@
 #include "core/kb.h"
 #include "core/types.h"
 #include "core/ui.h"
+#include "domains/games/achv_off.h"
+#include "domains/games/achv_off_tab.h"
 #include "domains/games/game_overlay_screen.h"
 #include "domains/games/games_bios_all.h"
 #include "domains/games/games_sys_all.h"
@@ -117,6 +119,7 @@ static void show(int page, int con) {
     V.page = page;
     if (page == SP_BIOS) games_bios_all_open(con);
     else if (page == SP_SYSTEMS) games_sys_all_open();
+    else if (page == SP_ACHV) achv_tab_open();
     else saves_read();
 }
 
@@ -137,10 +140,12 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
         else clean_up(ctx, g, what == SV_KEEP10 ? SAVES_KEEP : 0);
         return;
     }
+    if (V.page == SP_ACHV && achv_tab_sheet()) { achv_tab_on_action(ctx, act); return; }
     if (V.inside && g) { in_game(ctx, act, g); return; }
     if (act == ACT_BACK) { shell_back(ctx); return; }
     if (act == ACT_L1 || act == ACT_R1) { show((V.page + (act == ACT_R1 ? 1 : SP_COUNT - 1)) % SP_COUNT, -1); return; }
     if (V.page == SP_SYSTEMS) { games_sys_all_on_action(act); return; }
+    if (V.page == SP_ACHV) { achv_tab_on_action(ctx, act); return; }
     if (V.page == SP_BIOS) {
         int con = games_bios_all_on_action(act);
         if (con >= 0) games_prompt_bios_info(con);
@@ -175,15 +180,17 @@ static void on_return(app_ctx_t *ctx, domain_id_t from) {   /* a game was played
     V.armed = 0;
     saves_sheet_close();
     games_thumbs_flush();
-    if (V.page != SP_SYSTEMS) show(V.page, V.page == SP_BIOS ? games_bios_all_con() : -1);
+    if (V.page == SP_ACHV) achv_off_look();
+    else if (V.page != SP_SYSTEMS) show(V.page, V.page == SP_BIOS ? games_bios_all_con() : -1);
 }
 
 static void render(app_ctx_t *ctx, SDL_Renderer *r) {
     poll(ctx);
-    int sheet = saves_sheet_shown(), files = bios_files();
-    if (sheet || files) kb_focus_suppress(1);
+    int sheet = saves_sheet_shown(), files = bios_files(), achv = V.page == SP_ACHV && achv_tab_sheet();
+    if (sheet || files || achv) kb_focus_suppress(1);
     saves_draw(ctx, r);
-    if (sheet || files) kb_focus_suppress(0);
+    if (sheet || files || achv) kb_focus_suppress(0);
+    if (achv) achv_tab_sheet_render(ctx, r);
     if (sheet) saves_sheet_render(ctx, r, saves_game());
     if (files) { kb_veil(r, app_theme(ctx), 0, 0, SCREEN_W, ui_content_bot()); games_prompt_render(ctx, r); }
 }
@@ -193,6 +200,7 @@ static const char *hint_text(const app_ctx_t *ctx) {
     if (bios_files()) return "[B] Back";
     if (V.page == SP_BIOS) return shell_hint_home(ctx, "[A] Show files  [B] Back");
     if (V.page == SP_SYSTEMS) return shell_hint_home(ctx, "[B] Back");
+    if (V.page == SP_ACHV) return achv_tab_sheet() ? achv_tab_hint() : shell_hint_home(ctx, achv_tab_hint());
     const save_game_t *g = saves_game();
     if (!g) return shell_hint_home(ctx, "[B] Back");
     if (!V.inside) return shell_hint_home(ctx, V.by_time ? "[A] Open  [X] Biggest first  [Y] Clean up  [B] Back" : "[A] Open  [X] Last played first  [Y] Clean up  [B] Back");
@@ -207,6 +215,7 @@ static const char *hint_meta(const app_ctx_t *ctx) {
     if (saves_sheet_shown() || bios_files()) return NULL;
     if (V.page == SP_BIOS) { int n, at = games_bios_all_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return n > 0 ? m : NULL; }
     if (V.page == SP_SYSTEMS) { int n, at = games_sys_all_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return m; }
+    if (V.page == SP_ACHV) { int n, at = achv_tab_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return n > 0 && !achv_tab_sheet() ? m : NULL; }
     if (!g) return NULL;
     snprintf(m, sizeof(m), "%d / %d", (V.inside ? V.save : V.game) + 1, V.inside ? g->n : saves_set()->n);
     return m;
@@ -221,7 +230,7 @@ static const char *breadcrumb(const app_ctx_t *ctx) {
     return b;
 }
 
-static int modal_open(const app_ctx_t *ctx) { (void)ctx; return saves_sheet_shown() || bios_files(); }
+static int modal_open(const app_ctx_t *ctx) { (void)ctx; return saves_sheet_shown() || bios_files() || (V.page == SP_ACHV && achv_tab_sheet()); }
 
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_SAVES,

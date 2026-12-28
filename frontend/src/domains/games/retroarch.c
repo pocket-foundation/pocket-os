@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/retroarch.h"
+#include "domains/games/achv.h"
 #include "domains/games/games_archive.h"
 #include "domains/games/games_ff.h"
 #include "domains/games/games_state.h"
@@ -100,7 +101,7 @@ static void init_dirs(const char *rom_path, const char *system) {
 static bool cb_env(unsigned cmd, void *data) {
     if (cmd == RETRO_ENVIRONMENT_GET_CAN_DUPE)         { if (data) *(bool *)data = true; return true; }
     { int d = ra_disk_env(cmd, data); if (d >= 0) return d != 0; }   /* multi-disc: retroarch_disk.c */
-    { if (games_code_env(cmd, data)) return true; int o = ra_opt_env(cmd, data); if (o < 0) o = ra_hw_env(cmd, data); if (o >= 0) return o != 0; }
+    { if (games_code_env(cmd, data) || achv_env(cmd, data)) return true; int o = ra_opt_env(cmd, data); if (o < 0) o = ra_hw_env(cmd, data); if (o >= 0) return o != 0; }
     if (cmd == RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) { if (data) *(const char **)data = ra_opt_system_dir(g.sys_dir); return true; }
     if (cmd == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY)   { if (data) *(const char **)data = g.save_dir; return true; }
     /* FBNeo takes no answer for online play, and its states then lack the pictures of CPS3 games (gone backgrounds). */
@@ -196,9 +197,7 @@ static void sram_io(int save) {
     if (fp) { size_t r = fread(ptr, 1, n, fp); (void)r; fclose(fp); }
     g.sram_crc = crc32(0L, ptr, (uInt)n);
 }
-
 void retroarch_save_sram(void) { if (g.active) sram_io(1); }
-
 retroarch_status_t retroarch_status(const char *core_so) {
     char core[512]; return ra_core_find(core_so, core, sizeof(core)) ? RA_READY : RA_NO_CORE;
 }
@@ -250,7 +249,9 @@ static int start(const char *core_so, const char *con_tag, const char *system, c
     struct retro_game_info gi = {.path = load_path};
     void *rom_buf = (si.need_fullpath || nogame) ? NULL : games_archive_read(load_path, &gi.size);
     gi.data = rom_buf; games_code_file(load_path);
-    bool ok = g.load_game(nogame ? NULL : &gi); free(rom_buf);
+    bool ok = g.load_game(nogame ? NULL : &gi);
+    if (ok && !nogame && achv_wanted(system)) achv_begin(&(achv_game_t){system, rom_path, load_path, rom_buf, gi.size, si.library_name, si.library_version, g.get_mem_data, g.get_mem_size});
+    else free(rom_buf);
     if (ex && (!ok || !si.need_fullpath)) games_archive_cleanup();   /* data already in memory */
     if (!ok) return fail("Core failed to load rom", err_out, err_cap);
     struct retro_system_av_info av = {0}; if (g.get_av_info) g.get_av_info(&av);
@@ -265,12 +266,10 @@ static int start(const char *core_so, const char *con_tag, const char *system, c
     g.aspect = av.geometry.aspect_ratio > 0.1f ? av.geometry.aspect_ratio
              : (av.geometry.base_height > 0 ? (float)av.geometry.base_width / (float)av.geometry.base_height : 4.0f / 3.0f);
     ra_aud_open(av.timing.sample_rate > 8000.0 ? (int)av.timing.sample_rate : 44100, ra_hw_on());
-
     ra_pace_reset(); g.active = 1; g.fx_dirty = 1;
     retroarch_apply_cheats();   /* "start with these on": does nothing before the game is active */
     return 0;
 }
-
 int retroarch_start(const char *core_so, const char *con_tag, const char *system, const char *rom_path, char *err_out, size_t err_cap) {
     retroarch_stop();
     games_clock_play(1);   /* loading is heavy for every core */
@@ -280,6 +279,7 @@ int retroarch_start(const char *core_so, const char *con_tag, const char *system
 }
 
 void retroarch_stop(void) {
+    achv_end();
     if (!g.active && !g.dl) return;
     if (g.active) { sram_io(1); ra_hw_context_gone(); if (g.unload_game) g.unload_game(); if (g.deinit) g.deinit(); }
     ra_hw_end(); ra_opt_begin(NULL);
@@ -293,7 +293,7 @@ void retroarch_stop(void) {
     memset(&g, 0, sizeof(g));
 }
 
-void retroarch_reset(void) { if (g.active && g.reset) g.reset(); }
+void retroarch_reset(void) { if (g.active && g.reset) { g.reset(); achv_reset(); } }
 static float display_aspect(void) {
     return g.aspect > 0.1f ? g.aspect : (g.fb_h ? (float)g.fb_w / (float)g.fb_h : 4.0f / 3.0f);
 }
@@ -302,7 +302,7 @@ int  retroarch_gave_up(void) { return g.active && g.gave_up; }
 const uint32_t *retroarch_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return (g.active && g.fb && g.fb_w && g.fb_h) ? g.fb : NULL; }
 void retroarch_mark_fx_dirty(void) { g.fx_dirty = 1; ra_opt_touch(); }   /* a look may ask for a core option */
 
-static void run_one(void) { g.run(); ra_aud_frame_end(); }
+static void run_one(void) { g.run(); achv_frame(); ra_aud_frame_end(); }
 
 /* The frames before the shown one. A 30 fps game may repeat its picture (no data) in the
  * shown frame when the new one fell on a hidden frame: such a core draws every frame. */

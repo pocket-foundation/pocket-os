@@ -6,6 +6,7 @@
 #include "core/kb.h"
 #include "core/motion.h"
 #include "core/ui.h"
+#include "domains/games/achv_off_tab.h"
 #include "domains/games/games_bios_all.h"
 #include "domains/games/games_sys_all.h"
 #include "domains/games/games_cell.h"
@@ -200,14 +201,16 @@ void saves_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     font_ctx_t *f = app_font(ctx);
     const save_set_t *s = saves_set();
     const saves_view_t *v = saves_view();
-    static const char *const lb[SP_COUNT] = {"Save states", "BIOS files", "Systems"};
+    static const char *const lb[SP_COUNT] = {"Save states", "BIOS files", "Systems", "Achievements"};
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     if (!v->inside) gui_tabs(r, f, th, lb, SP_COUNT, v->page);
     if (v->page == SP_BIOS) { games_bios_all_render(r, f, th); return; }
     if (v->page == SP_SYSTEMS) { games_sys_all_render(r, f, th); return; }
+    if (v->page == SP_ACHV) { achv_tab_render(ctx, r); return; }
     if (s->n > 0 && !v->inside) {   /* what X changes */
         int px = ui_console() ? ui_px(20) : 16;
-        font_draw_right(f, r, v->by_time ? "Last played first" : "Biggest first", 992, kb_ty(ui_console() ? 114 : 102, px), px, FONT_MEDIUM, th->muted);
+        const char *by = v->by_time ? "Last played first" : "Biggest first";
+        if (gui_tabs_room(f, by, px)) font_draw_right(f, r, by, 992, kb_ty(ui_console() ? 114 : 102, px), px, FONT_MEDIUM, th->muted);
     }
     if (s->n <= 0) {
         int con = ui_console(), px = con ? ui_px(32) : 26, bp = con ? ui_px(24) : 18, ready = saves_ready();

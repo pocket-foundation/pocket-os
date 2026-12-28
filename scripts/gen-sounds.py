@@ -407,6 +407,17 @@ def build():
         (0.50, 1.00, silk_air(3.3, lo=1500, hi=4000, attack=1.2, decay=1.2, gain=0.028)),
     ), size=1.90, mix=0.34, predelay=0.028, damp=2600, lowcut=120), level=0.66, lo=60, hi=4000))
 
+    # achievement (over a game, retroarch_chime.c): the notify halo a step brighter, two soft notes
+    # a fourth apart, so it is heard through a game without standing in front of it. Last: the ones
+    # above keep their exact samples (one stream of random numbers).
+    files.append(write("achievement", velvet_space(lay(
+        (0.000, 0.40, warm_depth(196.00, d=0.70, attack=0.020, decay=0.32)),
+        (0.000, 0.62, velvet_tone(392.00, d=0.95, attack=0.012, decay=0.34,
+                                  f_hi=2200, f_lo=640, warmth=0.52, width=0.40)),
+        (0.130, 0.72, velvet_tone(523.25, d=1.15, attack=0.014, decay=0.46,
+                                  f_hi=2500, f_lo=700, warmth=0.48, width=0.50)),
+        (0.130, 0.80, silk_air(0.95, lo=1600, hi=4000, attack=0.12, decay=0.42, gain=0.018)),
+    ), size=1.10, mix=0.28, predelay=0.020, damp=2700, lowcut=150), level=0.50, lo=95, hi=3900))
     return files
 
 

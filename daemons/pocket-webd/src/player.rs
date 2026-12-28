@@ -18,6 +18,8 @@ use tokio::sync::watch;
 
 /// How often musicd is asked while a page is connected.
 const POLL: Duration = Duration::from_millis(300);
+/// The same with the screen off and no browser in use (power.rs `quiet`).
+const POLL_DARK: Duration = Duration::from_millis(2000);
 /// The same while it doesn't answer.
 const POLL_DOWN: Duration = Duration::from_millis(1000);
 /// A position this far from where the last pushed one would be by now is news.
@@ -237,9 +239,14 @@ impl Player {
         if !app.player.polling.swap(true, Ordering::SeqCst) {
             let app = app.clone();
             tokio::spawn(async move {
+                let mut power = crate::power::subscribe();
                 loop {
                     let up = app.player.ask(&app, "STATUS").await.is_some_and(|v| v["available"] == true);
-                    tokio::time::sleep(if up { POLL } else { POLL_DOWN }).await;
+                    let nap = if crate::power::quiet(&app) { POLL_DARK } else if up { POLL } else { POLL_DOWN };
+                    tokio::select! {
+                        _ = tokio::time::sleep(nap) => {}
+                        _ = power.changed() => {} // the screen is on again: no waiting
+                    }
                     if app.player.tx.receiver_count() == 0 {
                         break;
                     }

@@ -56,7 +56,7 @@ _Static_assert(sizeof(O_SIDE) / sizeof(O_SIDE[0]) == SIDE_FN_COUNT, "Side switch
 static setting_item_t g_rows[] = {
     {SID_WALLPAPER, CAT_LOOK, "Screen", "Wallpaper", "The picture behind home and the lock screen: one of ours, or a photo of yours.",
      "background picture photo image theme lock", PAGE, FAC_PAGE, 0},
-    {SID_BRIGHTNESS, CAT_LOOK, NULL, "Brightness", "Lower makes the battery last longer.", "display backlight light dark dim", LEVEL, FAC_NONE, 0},
+    {SID_BRIGHTNESS, CAT_LOOK, NULL, "Brightness", "Below 50 % the picture itself gets darker, for the night.", "display backlight light dark dim", LEVEL, FAC_NONE, 0},
     {SID_TEXT_SIZE, CAT_LOOK, NULL, "Text size", "How big text and rows are. Larger sizes show fewer rows.", "font letters bigger smaller zoom eyes", PICK(O_TEXT), 0, 0},
     {SID_MOTION, CAT_LOOK, NULL, "Animations", "How lists, sheets and screens move.", "motion transitions reduced effects", PICK(O_MOTION), 0, 0},
     {SID_LIGHTS, CAT_LOOK, "Lights", "Light colours", "The lights around the left stick, on F1 and F2 and on the back.", "led leds rgb lights color colors template", PAGE, 0, 0},
@@ -81,6 +81,7 @@ static setting_item_t g_rows[] = {
     {SID_RESUME, CAT_APPS, "Games", "Carry on where you left off", "Leaving a game saves your spot, and opening it again puts you back there.", "quick resume auto save state continue", PICK(O_RESUME), 0, 0},
     {SID_REWIND, CAT_APPS, NULL, "Rewind", "Menu (or your shortcut button) + left in a game shows the last minutes. For NES, SNES, Mega Drive, Game Boy and GBA.", "back undo time", SWITCH, 0, 0},
     {SID_GAME_ART, CAT_APPS, NULL, "Covers", "Covers, names, years and genres for your games, from the internet.", "scraper scrape box game art details pictures metadata", PAGE, FAC_NONE, 0},
+    {SID_ACHV, CAT_APPS, NULL, "RetroAchievements", "Trophies for your games, with your free account at retroachievements.org.", "achievements trophies cheevos ra account sign in login points", PAGE, FAC_NONE, 0},
     {SID_REPEAT, CAT_APPS, "Music and video", "When a playlist ends", "Also changes in the music player.", "repeat mode loop", PICK(O_REPEAT), 0, 0},
     {SID_VIDEO_START, CAT_APPS, NULL, "Videos start", "Where a video begins when you open it again.", "video resume restart continue movie", PICK(O_VSTART), 0, 0},
     {SID_VIDEO_OFF, CAT_APPS, NULL, "Video when the screen goes off", "What a playing video does when you turn the screen off.", "movie audio background", PICK(O_VDARK), 0, 0},

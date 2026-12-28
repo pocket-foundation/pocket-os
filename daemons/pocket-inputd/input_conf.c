@@ -29,7 +29,7 @@ void input_conf_defaults(input_conf_t *c) {
     i2c_stick_cal_default(&c->right);
     for (int i = 0; i < PIN_REMAPPABLE; ++i) c->remap[i] = g_pins[i].code;
     c->modifier = PIN_MENU;
-    c->quit_hold = 1;
+    c->quit_hold = 0;
     c->bright_mod_vol = 1;
     c->bind[HK_QUIT] = (hk_bind_t){HKB_CHORD, PIN_START};
     c->bind[HK_BRIGHT_DOWN] = (hk_bind_t){HKB_OFF, -1};   /* f1 / f2 ship free: the UI's screens use them */
@@ -128,7 +128,7 @@ static void on_hotkey(input_conf_t *c, const char *k, const char *v) {
         return;
     }
     if (!strcmp(k, "fkeys")) { g_fkeys_seen = 1; return; }
-    if (!strcmp(k, "quit_hold")) { c->quit_hold = !strcmp(v, "on"); return; }
+    if (!strcmp(k, "hold_quits")) { c->quit_hold = !strcmp(v, "on"); return; }
     if (!strcmp(k, "brightness_menu_vol")) { c->bright_mod_vol = !strcmp(v, "on"); return; }
     for (int a = 0; a < HK_COUNT; ++a) {
         if (strcmp(k, k_hk_keys[a]) != 0) continue;
@@ -153,6 +153,7 @@ static void check_hotkeys(input_conf_t *c) {
             *b = (hk_bind_t){HKB_OFF, -1};
         }
     }
+    if (c->bind[HK_QUIT].kind == HKB_OFF) c->quit_hold = 1;   /* there must be a way out of a port */
     if (c->quit_hold && c->modifier != PIN_MENU && c->modifier != PIN_HOME) c->quit_hold = 0;
 }
 

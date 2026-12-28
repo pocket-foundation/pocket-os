@@ -127,7 +127,7 @@ and decides the state itself: a package for `latest` on the card = ready,
 | `.pending` | helper | versions, slots, boot id of an install waiting for its restart |
 | `.last` | UI | `result=ok\|failed`, `version`, `from`, `when` of the last install |
 | `.slots` | helper | `a=<version>`, `b=<version>`: what each slot holds (blank = unknown or half written) |
-| `*.update.tar` | helper / user | finished download, or a package copied by hand |
+| `*.update.tar`, `*.update.tar.xz` | helper / user | finished download, or a package copied by hand |
 
 **Install without Wi-Fi:** copy `pocketos-<board>-<version>.update.tar` into
 `updates/` on the card (card reader, or the Web Companion's file explorer:

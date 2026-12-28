@@ -6,6 +6,8 @@
  * standard text size; larger console text scrolls. Icons stand bare in one
  * column, values in one right-aligned column; rows that open something end in a
  * chevron, steppers show theirs only while focused. */
+#include "domains/games/achv.h"
+#include "domains/games/achv_pic.h"
 #include "domains/games/games_code.h"
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/game_overlay_screen.h"
@@ -53,18 +55,18 @@ static int boxes(const lm_t *L, SDL_Rect *b) {
     return y - L->gap;
 }
 
-static int opens(int row) { return row == R_OPTIONS || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE) && !gp_row_dead(row)); }
+static int opens(int row) { return row == R_OPTIONS || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE || row == R_ACHV) && !gp_row_dead(row)); }
 
 static const char *title_of(int row) {
     static const char *const t[MAIN_LEFT] = {"Resume", "Save state", "Load state", "Change disc", "Fast forward", "Game options", "Switch game", "Reset game", "Quit game",
-        "Game volume", "Display & sound", "Cheats", "Core options", "Mark as finished"};
+        "Game volume", "Display & sound", "Cheats", "Core options", "Achievements", "Mark as finished"};
     if (row == R_DONE && game_overlay_done()) return "Finished";
     return t[row];
 }
 
 static int icon_of(int row) {
     static const int ic[MAIN_LEFT] = {-1, ICON_SD, ICON_RECENT, ICON_REPEAT, -1, ICON_SETTINGS, -1, ICON_RESTART, ICON_POWER,
-        ICON_VOL, ICON_SUN, ICON_STAR, ICON_CTRL, -1};
+        ICON_VOL, ICON_SUN, ICON_STAR, ICON_CTRL, -1, -1};
     return ic[row];
 }
 
@@ -83,6 +85,7 @@ static void value_of(int row, char *v, size_t cap, int *accent) {
     case R_CHEATS:    snprintf(v, cap, "%s", gp_cheats_value(accent)); break;
     case R_CORE:      snprintf(v, cap, "%s", retroarch_opt_count() > 0 ? gp_core_name() : "None");
                       if ((n = gp_opts_changed()) > 0) { snprintf(v, cap, "%d changed", n); *accent = 1; } break;
+    case R_ACHV:      snprintf(v, cap, "%s", achv_why_value()); break;
     case R_DONE:      if (game_overlay_done()) games_day_text((time_t)game_overlay_done()->when, v, cap);
                       break;
     default: break;
@@ -92,6 +95,7 @@ static void value_of(int row, char *v, size_t cap, int *accent) {
 static void icon(SDL_Renderer *r, const lm_t *L, int row, int cx, int cy, SDL_Color c) {
     if (row == R_FF) sprite_glyph(r, GLYPH_FF, L->ic, cx, cy, c);
     else if (row == R_SWITCH) games_icon_draw(r, GICON_SWITCH, L->ic, cx - L->ic / 2, cy - L->ic / 2, c);
+    else if (row == R_ACHV) achv_cup(r, L->ic, cx, cy, c);
     else if (row == R_DONE) kb_check(r, cx, cy, L->ic, c);
     else sprite_icon(r, icon_of(row), L->ic, cx, cy, c);
 }

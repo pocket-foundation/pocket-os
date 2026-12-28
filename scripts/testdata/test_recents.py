@@ -133,7 +133,7 @@ def switch_places():
 
 def leave():
     """leaving with its effect (tests run without): saved and closed once, and the page is there again"""
-    for name, keys in (("reel", ["home"]), ("wall", ["a"] + SOME + ["a"])):
+    for name, keys in (("reel", ["home"]), ("wall", ["a"] + SOME + ["down", "a"])):
         c = Card("leave_" + name)
         c.resume = 1
         c.env = dict(POCKETOS_LEAVE_AT="9000")
@@ -148,7 +148,7 @@ def switch_leave():
     c.resume = 1
     c.env = dict(POCKETOS_LEAVE_AT="9000")
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    go = ["a"] + SOME + ["a"] + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2
+    go = ["a"] + SOME + ["down", "a"] + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2
     assert c.run(go, shot="-left") == 2
     assert c.run(go + ["a"] + SOME * 2) == 3
     last = max((l.split("\t") for l in open(c.dir + "/recents")), key=lambda l: int(l[1]))[4]

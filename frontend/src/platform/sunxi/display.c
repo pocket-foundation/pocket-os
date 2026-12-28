@@ -6,6 +6,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +97,25 @@ void plat_lcd_level(int raw) {
             break;
         default: break;
     }
+}
+
+/* The gamma table of the panel's timing controller: after all layers, so games, films and ports get it too.
+ * args {0, table, bytes}, 256 x 0x00RRGGBB; it holds from the next vblank and stays until the next one. */
+#define DISP_LCD_SET_GAMMA_TABLE 0x10b
+#define DISP_LCD_GAMMA_ENABLE    0x10c
+
+int plat_lcd_curve(int top, int gamma) {
+    int fd = open("/dev/disp", O_RDWR | O_CLOEXEC);
+    if (fd < 0) return -1;
+    uint32_t t[256];
+    for (int i = 0; i < 256; ++i) {
+        uint32_t c = (uint32_t)(255.0 * top / 100 * pow(i / 255.0, gamma / 100.0) + 0.5);
+        t[i] = c << 16 | c << 8 | c;
+    }
+    unsigned long args[4] = {0, (unsigned long)t, sizeof(t), 0}, on[4] = {0};
+    int rc = ioctl(fd, DISP_LCD_SET_GAMMA_TABLE, args) == 0 && ioctl(fd, DISP_LCD_GAMMA_ENABLE, on) == 0 ? 0 : -1;
+    close(fd);
+    return rc;
 }
 
 /* 4 = FB_BLANK_POWERDOWN */

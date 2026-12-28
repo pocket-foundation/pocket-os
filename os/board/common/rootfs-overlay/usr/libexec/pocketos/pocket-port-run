@@ -12,7 +12,7 @@
 #   2. Port environment: HOME/XDG on the SD card, PortMaster vars, the PocketOS-Gamepad SDL
 #      mapping, and the GPU hook (/etc/pocketos/port-env.d/*.sh + <run>/gpu).
 #   3. bash "$script" in its OWN session/process group (pgid -> <run>/port.pgid, which arms
-#      the pocket-inputd quit hotkeys: MENU+START or hold MENU 2 s).
+#      the pocket-inputd quit hotkeys: MENU+START).
 #   4. Cleanup: kill the group, pkill gptokeyb, unmount runtimes under the ports dir,
 #      pocket-musicd ACQUIRE, write <run>/port-result (exit=<code> log=<path> secs=<n>).
 # It always exits 0 so the supervisor relaunches the UI (with POCKET_RESUME=1).
@@ -39,12 +39,12 @@ result() { # code log
     if [ "$1" != "0" ] && [ "$1" != "130" ] && [ "$1" != "137" ] && [ "$1" != "143" ] && [ -r "$2" ]; then
         reason="$(awk '
             /^=== 20/ { blk = ""; next }
-            /^=== exit / || /^SDL_VIDEODRIVER=/ || /^No sudo present/ || /systemctl: command not found/ || /glxinfo: command not found/ || /^[[:space:]]*$/ { next }
+            /^=== exit / || /^PocketOS closed it: / || /^SDL_VIDEODRIVER=/ || /^No sudo present/ || /systemctl: command not found/ || /glxinfo: command not found/ || /^[[:space:]]*$/ { next }
             { blk = $0 }
             END { print blk }
         ' "$2" 2>/dev/null | tr -d '\r' | cut -c1-120)"
     fi
-    { printf 'exit=%s\nlog=%s\nsecs=%s\n' "$1" "$2" "${SECS:-0}"; [ -n "$reason" ] && printf 'reason=%s\n' "$reason"; } \
+    { printf 'exit=%s\nlog=%s\nsecs=%s\nmemory=%s\n' "$1" "$2" "${SECS:-0}" "${NOMEM:-0}"; if [ -n "$reason" ]; then printf 'reason=%s\n' "$reason"; fi; } \
         > "$RUN/.port-result.tmp" 2>/dev/null && mv -f "$RUN/.port-result.tmp" "$RUN/port-result"
 }
 
@@ -134,6 +134,33 @@ if [ -d "$CONTROL" ]; then
     done
 fi
 
+# ---- memory: 1 GB has to do for everything ----
+# A swap file while a port runs, in the system slot (exFAT is no place for one; nothing of the user's is there). Measured
+# 2026-12-28: a program was ended at 850 MB without it, at 1150 MB with it. swappiness 20: file pages go first, to spare
+# the card. If memory runs out after all, the port is the one to end (oom_score_adj), never the sound or the buttons.
+SWAP="${POCKET_SWAP:-/var/lib/pocketos/port-swap}"
+SWAP_MB=384
+swap_on() {
+    grep -q "^$SWAP " /proc/swaps && return
+    if [ "$(stat -c %s "$SWAP" 2>/dev/null)" != $((SWAP_MB * 1048576)) ]; then
+        rm -f "$SWAP"
+        [ "$(df -Pm "${SWAP%/*}" 2>/dev/null | awk 'NR == 2 { print $4 }')" -gt $((SWAP_MB + 128)) ] 2>/dev/null || return
+        ( umask 077; fallocate -l "${SWAP_MB}M" "$SWAP" ) 2>/dev/null || { rm -f "$SWAP"; return; }
+    fi
+    mkswap "$SWAP" >/dev/null 2>&1 && swapon "$SWAP" 2>/dev/null && echo 20 > /proc/sys/vm/swappiness
+}
+swap_off() {   # in the background: right after a big port its memory is still being given back, and swapoff refuses
+    for _ in 1 2 3 4 5 6 7 8; do
+        swapoff "$SWAP" 2>/dev/null && { echo 60 > /proc/sys/vm/swappiness; return; }
+        sleep 2
+        [ -f "$RUN/port.pgid" ] && return   # the next port wants it
+    done
+}
+ooms() { dmesg 2>/dev/null | grep -c 'Out of memory: Kill'; }
+swap_on
+OOMS="$(ooms)"
+rm -f "$RUN/port-rest" "$RUN/port-quit"
+
 # ---- run in its own session; pid == pgid == sid ----
 {
     echo "=== $(date '+%F %T') $NAME ($REAL) ==="
@@ -142,13 +169,15 @@ fi
 cd "$PORTS_DIR" || cd /
 up() { local u; read -r u _ < /proc/uptime; echo "${u%%.*}"; }   # the wall clock may be set meanwhile
 T0="$(up)"
-setsid bash "$REAL" >> "$LOG" 2>&1 < /dev/null &
+setsid bash -c 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; exec bash "$0"' "$REAL" >> "$LOG" 2>&1 < /dev/null &
 PGID=$!
 echo "$PGID" > "$RUN/port.pgid"
 say "started '$NAME' pgid=$PGID log=$LOG"
 wait "$PGID"
 RC=$?
-SECS=$(($(up) - T0))   # play time, counted by the UI (games_time.c)
+SECS=$(($(up) - T0 - $(cat "$RUN/port-rest" 2>/dev/null || echo 0)))   # play time, counted by the UI (games_time.c); not while it stood still
+[ "$SECS" -ge 0 ] || SECS=0
+[ "$(ooms)" -gt "$OOMS" ] && NOMEM=1
 say "'$NAME' exited ($RC)"
 
 # ---- cleanup (also covers ports that forked helpers or left runtimes mounted) ----
@@ -176,8 +205,11 @@ awk '$3 == "squashfs" && $1 ~ /^\/dev\/loop/ { print $1, $2 }' /proc/mounts | wh
         esac
     done
 done
-rm -f "$RUN/port.name"
+rm -f "$RUN/port.name" "$RUN/port-rest"
+grep -q "^$SWAP " /proc/swaps && swap_off </dev/null >/dev/null 2>&1 &
 musicd ACQUIRE || say "pocket-musicd ACQUIRE failed"
+[ -f "$RUN/port-quit" ] && echo "PocketOS closed it: $(cat "$RUN/port-quit")" >> "$LOG" 2>&1
+rm -f "$RUN/port-quit"
 echo "=== exit $RC ===" >> "$LOG" 2>&1
 result "$RC" "$LOG"
 exit 0

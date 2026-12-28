@@ -8,7 +8,7 @@
 #
 # Subcommands:
 #   pocket-update status            print running slot, default slot, version, board
-#   pocket-update list              list staged .update.tar packages in updates/
+#   pocket-update list              list staged .update.tar(.xz) packages in updates/
 #   pocket-update check             ask this device's release file for a newer version
 #   pocket-update download          resumable download + SHA-256 verify of latest release
 #   pocket-update cancel            stop active download (keeps .partial for resume)
@@ -30,7 +30,7 @@
 #   done <version> (slot x)   apply finished; the next boot uses slot x
 # Failures print "pocket-update: <reason>" on stderr (short, lowercase, shown to the
 # user as is) and exit 1. check writes key=value lines (state, current, latest, url,
-# sha, size, serial, blocked=flash, checked=<epoch>, partial=<bytes>, note...) to stdout and updates/.check.
+# sha, size, unpacked=<bytes, compressed package only>, serial, blocked=flash, checked=<epoch>, partial=<bytes>, note...) to stdout and updates/.check.
 # A failed check prints state=error and leaves the last good updates/.check alone.
 # The UI decides WHEN to check (automatic updates: settings_update_auto.c); this
 # script never runs by itself and never turns the radio on.
@@ -42,7 +42,9 @@
 #
 # Release file (docs/ota-architecture.md §3.2): $FEED, one per device, signed as a
 # whole. It names the version, package URL, size and SHA-256. A copy older than the
-# last one seen (serial) is ignored.
+# last one seen (serial) is ignored. "small" in it is the same package compressed with
+# xz: used when this system has xz, unknown to updaters before 1.0.3 (they take the
+# whole one). A downloaded package keeps its .update.tar name: apply looks inside.
 #
 # Signatures (§3.1): when this system carries the release public key ($PUBKEY, or
 # the spare one beside it), the release file and the package's sha256sums must be
@@ -352,9 +354,12 @@ cmd_status() {
     echo "last_fallback=$(cat "$BOOT/pocket-boot-fallback" 2>/dev/null || echo none)"
 }
 
+# An xz file, whatever its name says.
+is_xz() { [ "$(head -c 6 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = fd377a585a00 ]; }
+
 cmd_list() {
     found=0
-    for f in "$UPDATES"/*.update.tar; do
+    for f in "$UPDATES"/*.update.tar "$UPDATES"/*.update.tar.xz; do
         [ -f "$f" ] || continue
         found=1
         echo "$f"
@@ -368,7 +373,7 @@ cmd_list() {
 # text with an old signature.
 parse_feed() {
     python3 - "$1" "$2" "$BOARD" <<'EOF'
-import base64, json, re, sys
+import base64, json, re, shutil, sys
 src, out, board = sys.argv[1:4]
 try:
     env = json.load(open(src, encoding="utf-8"))
@@ -388,9 +393,16 @@ try:
     if not (re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,30}", ver) and re.fullmatch(r"https?://[!-~]+", url)
             and re.fullmatch(r"[0-9a-f]{64}", sha) and size > 0):
         sys.exit(0)
+    s, unpacked = d.get("small"), 0
+    if isinstance(s, dict) and shutil.which("xz"):
+        u, h, n = str(s.get("url")), str(s.get("sha256")).lower(), s.get("size")
+        if re.fullmatch(r"https?://[!-~]+", u) and re.fullmatch(r"[0-9a-f]{64}", h) and isinstance(n, int) and 0 < n < size:
+            url, sha, size, unpacked = u, h, n, size
 except Exception:
     sys.exit(0)
 print("ver=%s\nurl=%s\nsize=%d\nsha=%s\nserial=%d\nmin_boot=%d" % (ver, url, size, sha, serial, min_boot))
+if unpacked:
+    print("unpacked=%d" % unpacked)
 notes = d.get("notes")
 for n in (notes if isinstance(notes, list) else [])[:24]:
     n = " ".join(str(n).split())
@@ -445,11 +457,11 @@ cmd_check() {
     now=$(date +%s 2>/dev/null || echo 0)
     if ! ver_newer "$ver" "$VERSION"; then
         printf 'state=uptodate\ncurrent=%s\nlatest=%s\nchecked=%s\n' "$VERSION" "$ver" "$now" > "$CHECK.new"
-        rm -f "$PARTIAL" "$PARTIAL.ver"   # a leftover download is for a withdrawn release
+        rm -f "$PARTIAL" "$PARTIAL.ver" "$PARTIAL.sha"   # a leftover download is for a withdrawn release
     else
         { printf 'state=available\ncurrent=%s\nlatest=%s\nchecked=%s\n' "$VERSION" "$ver" "$now"
           [ "$(fget min_boot)" -le "$(boot_level)" ] || echo "blocked=flash"
-          printf '%s\n' "$parsed" | grep -E '^(url|sha|size|note)=' || true
+          printf '%s\n' "$parsed" | grep -E '^(url|sha|size|unpacked|note)=' || true
           dest="$UPDATES/pocketos-${BOARD}-${ver}.update.tar"
           if [ -f "$dest" ]; then echo "staged=$dest"
           elif [ "$(cat "$PARTIAL.ver" 2>/dev/null || true)" = "$ver" ]; then echo "partial=$(fsize "$PARTIAL")"; fi
@@ -466,6 +478,7 @@ cmd_download() {
     ver=$(sed -n 's/^latest=//p' "$CHECK" | head -n1)
     size=$(sed -n 's/^size=//p' "$CHECK" | head -n1)
     size=${size:-0}
+    unpacked=$(sed -n 's/^unpacked=//p' "$CHECK" | head -n1)
     [ -n "$url" ] || fail_dl "no update available"
     [ -n "$want" ] || fail_dl "check for updates again first"
     ! grep -q "^blocked=flash" "$CHECK" || fail_dl "this update needs the full image: flash it to the card from a computer"
@@ -479,13 +492,15 @@ cmd_download() {
     # Room for the package and for unpacking it again at install time.
     fk=$(free_kb "$UPDATES")
     if [ -n "$fk" ] && [ "$size" -gt 0 ]; then
-        need=$(( size / 1024 * 2 + 65536 ))
+        need=$(( size / 1024 + ${unpacked:-$size} / 1024 + 65536 ))
         [ "$fk" -ge "$need" ] || fail_dl "not enough free space: needs $(( need / 1024 )) MB"
     fi
 
-    # A partial download belongs to one version; a newer release starts over.
-    if [ "$(cat "$PARTIAL.ver" 2>/dev/null || true)" != "$ver" ]; then
+    # A partial download belongs to one file; another version, or the same one packed
+    # another way, starts over.
+    if [ "$(cat "$PARTIAL.ver" 2>/dev/null || true):$(cat "$PARTIAL.sha" 2>/dev/null || true)" != "$ver:$want" ]; then
         rm -f "$PARTIAL"
+        printf '%s\n' "$want" > "$PARTIAL.sha"
         printf '%s\n' "$ver" > "$PARTIAL.ver"
     fi
 
@@ -526,12 +541,12 @@ cmd_download() {
     set_dl "verifying"
     got=$(sha256sum "$PARTIAL" | cut -d' ' -f1)
     if [ "$got" != "$want" ]; then
-        rm -f "$PARTIAL" "$PARTIAL.ver"
+        rm -f "$PARTIAL" "$PARTIAL.ver" "$PARTIAL.sha"
         fail_dl "the download is damaged (checksum mismatch): try again"
     fi
     printf '%s\n' "${dest##*/}" > "$FETCHED"
     mv -f "$PARTIAL" "$dest"
-    rm -f "$PARTIAL.ver" "$DL_PID" "$DL_PID.curl"
+    rm -f "$PARTIAL.ver" "$PARTIAL.sha" "$DL_PID" "$DL_PID.curl"
     set_dl "ready $dest"
     emit "ready $dest"
 }
@@ -548,7 +563,7 @@ cmd_cancel() {
 
 cmd_discard() {
     cmd_cancel
-    rm -f "$PARTIAL" "$PARTIAL.ver"
+    rm -f "$PARTIAL" "$PARTIAL.ver" "$PARTIAL.sha"
     set_dl "discarded"
     echo "ok discarded"
 }
@@ -570,7 +585,14 @@ cmd_apply() {
     # exFAT): put it aside, or no update could ever be installed again.
     rm -rf "$work" 2>/dev/null || mv "$work" "$work.bad-$(date +%s)" 2>/dev/null ||
         fail_apply "can't clear the last unpacked update: check the card in a computer"
-    pkg_kb=$(( $(wc -c < "$pkg" | tr -d '[:space:]') / 1024 ))
+    pkg_b=$(wc -c < "$pkg" | tr -d '[:space:]')
+    packed=0
+    if is_xz "$pkg"; then
+        packed=1   # its own index says how big it gets; a cut-off file has none
+        pkg_b=$(xz -l --robot "$pkg" 2>/dev/null | awk '$1 == "totals" { print $5 }')
+        [ -n "$pkg_b" ] || fail_apply "the update file is damaged"
+    fi
+    pkg_kb=$(( pkg_b / 1024 ))
     fk=$(free_kb "$UPDATES")
     if [ -n "$fk" ] && [ "$fk" -lt $(( pkg_kb + 32768 )) ]; then
         fail_apply "not enough free space to unpack: needs $(( (pkg_kb + 32768) / 1024 )) MB"
@@ -578,7 +600,12 @@ cmd_apply() {
     mkdir -p "$work"
     set_status "unpacking"
     emit "stage unpacking"
-    tar -xf "$pkg" -C "$work" || fail_apply "the update file is damaged"
+    # A damaged stream ends the tar early; whatever got through is checked file by file below.
+    if [ "$packed" = 1 ]; then
+        xz -dc "$pkg" 2>/dev/null | tar -xf - -C "$work" || fail_apply "the update file is damaged"
+    else
+        tar -xf "$pkg" -C "$work" || fail_apply "the update file is damaged"
+    fi
     sync   # a power cut during the long write below then finds the card in order
 
     ROOTFS_FILE=""

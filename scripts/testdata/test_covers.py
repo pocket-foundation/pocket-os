@@ -6,9 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 D, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 SOME = ["wait"] * 40
 LONG = ["wait"] * 110
-WALL = ["a", "a"] + SOME                       # Home, Games on the first system, its wall
-SNES = ["a", "right", "a"] + SOME + ["y", "right", "a"]   # the second system, Y, Covers under this system
-SHELF = {"console": ["a", "left", "a"], "modern": ["a", "left", "up", "a"]}
+WALL = ["a", "down", "a"] + SOME               # Home, Games on the first system, its wall
+SNES = ["a", "down", "right", "a"] + SOME + ["y", "right", "a"]   # the second system, Y, Covers under this system
+SHELF = {"console": ["a", "down", "left", "a"], "modern": ["a", "left", "up", "a"]}
 
 
 class Card:

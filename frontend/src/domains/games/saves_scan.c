@@ -165,6 +165,8 @@ static void job_delete(job_t *j) {
         ++j->gone;
         snprintf(t, sizeof(t), "%s.thumb", j->path[i]);
         if (stat(t, &st) == 0 && unlink(t) == 0) b += (long long)st.st_size;
+        snprintf(t, sizeof(t), "%s.ach", j->path[i]);   /* what the achievements had counted */
+        unlink(t);
         j->freed += b;
     }
 }

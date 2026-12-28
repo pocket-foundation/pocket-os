@@ -30,6 +30,7 @@ void settings_sys_open(app_ctx_t *ctx, int which) {
     case SYS_SETUP:    setup_open(); break;
     case SYS_HISTORY:  hist_open(); break;
     case SYS_ABOUT:    about_open(); break;
+    case SYS_ACHV:     acc_open(); break;
     default:           g_open = SYS_NONE; break;
     }
 }
@@ -47,6 +48,7 @@ void settings_sys_on_action(app_ctx_t *ctx, input_action_t act) {
     case SYS_SETUP:    still = setup_on_action(ctx, act); break;
     case SYS_HISTORY:  still = hist_on_action(ctx, act); break;
     case SYS_ABOUT:    still = about_on_action(ctx, act); break;
+    case SYS_ACHV:     still = acc_on_action(ctx, act); break;
     default: break;
     }
     if (!still) g_open = SYS_NONE;
@@ -61,6 +63,7 @@ void settings_sys_render(app_ctx_t *ctx, SDL_Renderer *r) {
     case SYS_SETUP:    setup_render(ctx, r); break;
     case SYS_HISTORY:  hist_render(ctx, r); break;
     case SYS_ABOUT:    about_render(ctx, r); break;
+    case SYS_ACHV:     acc_render(ctx, r); break;
     default: break;
     }
 }
@@ -74,6 +77,7 @@ const char *settings_sys_hint(void) {
     case SYS_SETUP:    return setup_hint();
     case SYS_HISTORY:  return hist_hint();
     case SYS_ABOUT:    return about_hint();
+    case SYS_ACHV:     return acc_hint();
     default:           return NULL;
     }
 }
@@ -85,6 +89,7 @@ const char *settings_sys_summary(int which) {
     case SYS_BACKUP:   return bak_summary();
     case SYS_PREVIOUS: return rst_prev_summary();
     case SYS_HISTORY:  return hist_summary();
+    case SYS_ACHV:     return acc_summary();
     default:           return "";
     }
 }
@@ -99,6 +104,7 @@ void settings_sys_tick(app_ctx_t *ctx) {
     upd_tick(ctx);
     bak_tick(ctx);
     rst_tick(ctx);
+    acc_tick(ctx, g_open == SYS_ACHV);
 }
 void settings_sys_frame(app_ctx_t *ctx) { settings_sys_tick(ctx); }
 void settings_sys_low_space(app_ctx_t *ctx) { sys_low_space_check(ctx); }

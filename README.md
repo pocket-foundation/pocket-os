@@ -34,6 +34,7 @@ More than 25 systems, from Game Boy to PSP and Dreamcast, plus PortMaster. Pocke
 - **Save any time.** Every quick save is a new one. It never replaces an older save.
 - **Play Time** shows how long you played today, this week and in total. Mark a game as finished when you are done.
 - **Cheats and screen effects** are in the game menu.
+- **RetroAchievements** on nine systems, if you like: sign in with your own account under **Settings › Games & apps**. Get the achievements of your games once, then they also count without Wi-Fi.
 
 ## Your music comes along
 
@@ -62,7 +63,7 @@ Turn on the companion and open a web page on the same Wi-Fi. Copy files to the c
 ## Calm by design
 
 - **Safe updates.** A new version goes beside the old one. If it does not start, the handheld goes back to the version that worked. Nothing is installed without your yes.
-- **Private.** No account and no ads. Turn on Incognito when you want nothing remembered.
+- **Private.** No ads, and no account needed. Turn on Incognito when you want nothing remembered.
 - **Your buttons.** Choose whether `A` or `B` confirms in PocketOS. Games keep their own buttons.
 - **Easy to leave.** PocketOS runs from the card. Turn the handheld off, take the card out, and the original system is back.
 
@@ -89,7 +90,7 @@ It shows the cards it found. You pick yours and type `ERASE`; then it downloads 
 
 ### Windows, or by hand
 
-1. **Download** the newest `.img.gz` file for the Brick Pro from [Releases](https://github.com/pocket-foundation/pocket-os/releases). A file that ends in `.update.tar` is only for updates.
+1. **Download** the newest `.img.gz` file for the Brick Pro from [Releases](https://github.com/pocket-foundation/pocket-os/releases). A file with `.update.tar` in its name is only for updates.
 2. **Write it to the card** with [balenaEtcher](https://etcher.balena.io) or [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom"). You don't need to unpack it first. Copying the file onto the card does not work.
 3. If Windows or macOS now says the card can't be read, or offers to format it, choose **Cancel** or **Eject**. This is normal.
 4. **Turn the handheld off**, put the card in and turn it on.

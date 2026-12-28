@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #pragma once
 /* Play Time, the games dashboard (docs/ux/games-dashboard.md): how long was
- * played in the last days, and the games by most played, last played and
- * finished. A tab of the games screens (WALL_TAB_TIME) that games_browse.c
+ * played in the last days, the games by most played, last played and
+ * finished, and what was unlocked last (RetroAchievements). A tab of the games screens (WALL_TAB_TIME) that games_browse.c
  * routes to; the numbers come from games_stats.h and are worked out when it
  * opens or one changes, never on a timer.
- * Files: games_dash.c (lists, buttons), games_dash_draw.c, games_dash_sheet.c (Y). */
+ * Files: games_dash.c (lists, buttons), games_dash_draw.c, games_dash_sheet.c (Y),
+ * games_dash_achv.c (the fourth list). */
 #include "core/screen.h"
 #include "domains/games/games_stats.h"
 

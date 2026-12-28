@@ -114,11 +114,11 @@ static void facts(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const game_
     if (k->discs > 1) snprintf(discs, sizeof(discs), "%d", k->discs);
     int saved = k->saved && !k->block && strlen(k->sticker) > 6;   /* "saved 2 h ago" */
     const fact_t all[] = {{"Finished", !rom->finished ? "" : k->finished[0] ? k->finished : "Yes"}, {saved ? "Saved" : "Last played", saved ? k->sticker + 6 : k->was_played ? k->played : k->saved ? "" : "Not yet"},
-                          {"Play time", k->time},
+                          {"Play time", k->time}, {"Achievements", k->achv},
                           {"Made by", rom->maker ? rom->maker : ""}, {"Players", k->players}, {"Save states", slots}, {"Discs", discs}};
-    const fact_t *show[7];
+    const fact_t *show[8];
     int p = ui_px(32), end = GW_TOP + DH - PAD, room = (end - top) / p, n = 0;
-    for (int i = 0; i < 7; ++i) if (all[i].value[0] && n < room) show[n++] = &all[i];
+    for (int i = 0; i < 8; ++i) if (all[i].value[0] && n < room) show[n++] = &all[i];
     for (int i = 0; i < n; ++i) fact(r, f, th, end - (n - i) * p + p / 2, show[i]);
 }
 

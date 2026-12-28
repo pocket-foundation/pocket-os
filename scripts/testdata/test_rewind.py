@@ -7,7 +7,7 @@ D, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 W = "wait"
 SOME = [W] * 14
 PLAY = [W] * 380
-START = ["a", "a", "a"] + SOME
+START = ["a", "down", "a", "a"] + SOME   # Home, Games on Favorites, the first system under it, its first game
 
 
 def run(name, keys, folder="gba", ext="gba", mode="console", prefs="", **env):

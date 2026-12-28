@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "domains/games/retroarch_audio.h"
 #include "domains/games/retroarch.h"
+#include "domains/games/retroarch_chime.h"
 #include "domains/games/retroarch_drc.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_perf.h"
@@ -119,6 +120,7 @@ static void queue(const int16_t *data, size_t frames, double ratio) {
                 int s = (out[i] * gain) / 100;
                 out[i] = (int16_t)(s > 32767 ? 32767 : (s < -32768 ? -32768 : s));
             }
+        ra_chime_mix(out, n, g_rate, mx->master_vol);
         if (n) SDL_QueueAudio(g_dev, out, (Uint32)(n * 4));
         off += used;
         if (!used && !n) break;   /* never: a full chunk always consumes input */

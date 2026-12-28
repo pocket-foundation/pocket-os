@@ -29,7 +29,10 @@
 #include "input_conf.h"
 #include "jack.h"
 #include "port_watchdog.h"
-#include "port_bright.h"
+#include "port_levels.h"
+#include "port_rest.h"
+#include "port_side.h"
+#include "rumble.h"
 #include "run_watch.h"
 #include "side_switch.h"
 #include "sunxi_gpio.h"
@@ -61,6 +64,8 @@ static long         g_btn_at = -ACTIVE_MS, g_stick_at = -ACTIVE_MS;
 static const unsigned short k_merged[3] = {KEY_VOLUMEUP, KEY_VOLUMEDOWN, KEY_MEDIA};
 static int g_src_pad[3], g_emitted[3];
 
+static int g_quiet;   /* a port stands still (port_rest.c): presses go nowhere, releases still do */
+
 static int g_debug;   /* POCKET_INPUTD_DEBUG=1: log every pin change */
 static volatile sig_atomic_t g_running = 1, g_reload = 0, g_resync = 0;
 
@@ -83,7 +88,7 @@ static int merged_index(unsigned short code) {
 
 static void sync_merged(void) {
     for (int i = 0; i < 3; ++i) {
-        int want = g_src_pad[i] || jack_key(i == 0 ? JACK_KEY_VOLUP : i == 1 ? JACK_KEY_VOLDN : JACK_KEY_MEDIA);
+        int want = !g_quiet && (g_src_pad[i] || jack_key(i == 0 ? JACK_KEY_VOLUP : i == 1 ? JACK_KEY_VOLDN : JACK_KEY_MEDIA));
         if (want == g_emitted[i]) continue;
         g_emitted[i] = want;
         uinput_pad_emit(&g_pad, EV_KEY, k_merged[i], want);
@@ -92,10 +97,11 @@ static void sync_merged(void) {
 }
 
 static void emit_key(unsigned short code, int value) {
-    /* A port owns the screen (the UI is not running): brightness keys step the
-     * backlight here, like VOL+/- through pocket-port-volume. */
+    if (g_quiet && value) return;
+    /* A port owns the screen (the UI is not running): brightness keys are
+     * answered here, like VOL+/- (port_levels.c). */
     if (value == 1 && port_watchdog_active() && (code == KEY_BRIGHTNESSUP || code == KEY_BRIGHTNESSDOWN))
-        port_bright_step(code == KEY_BRIGHTNESSUP ? +1 : -1);
+        port_levels_light(code == KEY_BRIGHTNESSUP ? +1 : -1, now_ms());
     int m = merged_index(code);
     if (m >= 0) { g_src_pad[m] = value; sync_merged(); return; }
     uinput_pad_emit(&g_pad, EV_KEY, code, value);
@@ -108,7 +114,7 @@ static void emit_pin(int pin, int value) {
 }
 
 static void update_hat(void) {
-#define HELD(p) (g_ps[p].prev && g_ps[p].pass)
+#define HELD(p) (!g_quiet && g_ps[p].prev && g_ps[p].pass)
     int hx = HELD(PIN_RIGHT) - HELD(PIN_LEFT), hy = HELD(PIN_DOWN) - HELD(PIN_UP);
 #undef HELD
     if (hx != g_hat_x) { g_hat_x = hx; uinput_pad_emit(&g_pad, EV_ABS, ABS_HAT0X, hx); g_dirty = 1; }
@@ -122,13 +128,16 @@ static void set_pin(int i, int pressed, long now) {
     if (i == PIN_FN) { side_switch_level(pressed, now); return; }   /* debounced, side_switch.c */
     g_btn_at = now;
     int pass = hk_button(i, pressed, now);
-    if (pressed) g_ps[i].pass = pass;
+    if (pressed) g_ps[i].pass = pass && !g_quiet;
     if (i >= PIN_UP) update_hat();
     else if (pass) emit_pin(i, pressed);
 }
 
 /* Level -> state: buttons and the D-pad are active-low; FN reports its raw level. */
-static void emit_side(int raw) { uinput_pad_emit(&g_pad, EV_SW, SW_TABLET_MODE, raw); g_dirty = 1; }
+static void emit_side(int raw) {
+    uinput_pad_emit(&g_pad, EV_SW, SW_TABLET_MODE, raw); g_dirty = 1;
+    port_side_flip(raw, port_rest_dark(), now_ms());   /* only while a port runs */
+}
 
 static int read_pin(int i) {
     int v = g_ps[i].fd >= 0 ? gpio_irq_value(g_ps[i].fd) : -1;
@@ -166,18 +175,20 @@ static long debounce_tick(long now) {
     return best;
 }
 
+static void let_go(void) {   /* of everything; what is still held stays silent until it is pressed again */
+    for (int i = 0; i < PIN_COUNT; ++i)
+        if (g_ps[i].prev && g_ps[i].pass && i < PIN_UP) emit_pin(i, 0);
+    for (int i = 0; i < PIN_FN; ++i) g_ps[i].pass = 0;
+    update_hat();
+}
+
 static void apply_conf(int first) {
-    if (!first) {   /* let go of everything under the old mapping; what is still held stays silent until it is
-                     * pressed again: sent now it would be a second press, of another button (2026-12-27) */
-        for (int i = 0; i < PIN_COUNT; ++i)
-            if (g_ps[i].prev && g_ps[i].pass && i < PIN_UP) emit_pin(i, 0);
-        for (int i = 0; i < PIN_FN; ++i) g_ps[i].pass = 0;
-        update_hat();
-    }
+    if (!first) let_go();   /* of the old mapping: sent now it would be a second press, of another button (2026-12-27) */
     input_conf_load(&g_conf);
     hk_configure(&g_conf);
     const hk_bind_t *q = &g_conf.bind[HK_QUIT];
-    port_watchdog_configure(q->kind == HKB_CHORD, g_conf.quit_hold);
+    port_watchdog_configure(q->kind == HKB_CHORD, g_conf.quit_hold,
+                            q->kind == HKB_CHORD && q->pin == PIN_START && g_conf.modifier == PIN_MENU);   /* the words are a picture of the UI's */
     if (!first) {
         long now = now_ms();
         for (int i = 0; i < PIN_FN; ++i) scan_pin(i, now);
@@ -200,6 +211,35 @@ static void poll_stick(int fd, unsigned addr, const stick_cal_t *cal, unsigned s
     i2c_stick_scale(raw_x, raw_y, cal, &sx, &sy);
     if (sx != *lx) { *lx = sx; uinput_pad_emit(&g_pad, EV_ABS, ax, sx); g_dirty = 1; g_stick_at = now; }
     if (sy != *ly) { *ly = sy; uinput_pad_emit(&g_pad, EV_ABS, ay, sy); g_dirty = 1; g_stick_at = now; }
+}
+
+static void quiet_check(void) {
+    int q = port_rest_quiet();
+    if (q == g_quiet) return;
+    if (q) { let_go(); zero_sticks(); hk_configure(&g_conf); }   /* no hotkey half pressed either */
+    g_quiet = q;
+    sync_merged();
+    if (g_dirty) { uinput_pad_sync(&g_pad); g_dirty = 0; }   /* the port must find it there when it goes on */
+}
+
+static void port_state(long now) {
+    int on = run_watch_flag(RW_PORT);
+    port_watchdog_set_active(on); hk_set_port(on);
+    if (!on) port_rest_active(0, now);   /* the screen on again, while the others still know the levels */
+    port_levels_active(on); port_side_active(on);
+    if (on) port_rest_active(1, now);
+}
+
+static long watchdog(void) {
+    const hk_bind_t *q = &g_conf.bind[HK_QUIT];
+    int other = 0;
+    for (int i = 0; i < PIN_FN; ++i) other |= i != g_conf.modifier && g_ps[i].prev;
+    return port_watchdog_tick(!g_quiet && g_ps[g_conf.modifier].prev, other, q->kind == HKB_OFF || g_quiet ? -1 : g_ps[q->pin].prev);
+}
+
+static void read_pad(long now) {   /* rumble, asked for through the pad */
+    struct input_event e;
+    while (read(g_pad.fd, &e, sizeof(e)) == (ssize_t)sizeof(e)) rumble_event(g_pad.fd, e.type, e.code, e.value, now);
 }
 
 static long min_wait(long a, long b) {
@@ -279,13 +319,16 @@ int main(int argc, char **argv) {
     side_switch_init(emit_side);
     apply_conf(1);
     run_watch_open();
-    port_watchdog_set_active(run_watch_flag(RW_PORT)); hk_set_port(run_watch_flag(RW_PORT));
+    port_state(now_ms());
 
-    struct pollfd pfd[2 + PIN_COUNT];
-    int pin_of[2 + PIN_COUNT];
+    struct pollfd pfd[4 + PIN_COUNT];
+    int pin_of[4 + PIN_COUNT];
     int nfds = 0;
     pfd[nfds].fd = jack_open(); pin_of[nfds++] = -1;
     pfd[nfds].fd = run_watch_fd(); pin_of[nfds++] = -2;
+    int power = nfds;   /* the power button, while a port runs */
+    pfd[nfds].fd = port_rest_fd(); pin_of[nfds++] = -3;
+    pfd[nfds].fd = g_pad.fd; pin_of[nfds++] = -4;
     for (int i = 0; i < PIN_COUNT; ++i)
         if (g_ps[i].fd >= 0) { pfd[nfds].fd = g_ps[i].fd; pin_of[nfds++] = i; }
     for (int i = 0; i < nfds; ++i) pfd[i].events = POLLIN;
@@ -308,7 +351,8 @@ int main(int argc, char **argv) {
             run_watch_refresh();
         }
         if (run_watch_fd() < 0 && now >= next_watch) { run_watch_refresh(); next_watch = now + NOWATCH_MS; }
-        port_watchdog_set_active(run_watch_flag(RW_PORT)); hk_set_port(run_watch_flag(RW_PORT));
+        port_state(now);
+        quiet_check();
         hk_set_game(run_watch_flag(RW_GAME));
         if (run_watch_flag(RW_SCREEN_OFF) != screen_off) {
             screen_off = !screen_off;
@@ -324,7 +368,7 @@ int main(int argc, char **argv) {
             next_btn = now + ((active || held) ? FAST_MS : BTN_IDLE_MS);
         }
 
-        int sticks_on = !screen_off;
+        int sticks_on = !screen_off && !g_quiet;
         if (sticks_on && now >= next_stick) {
             poll_stick(i2c_fd, DEV_STICK_ADDR_L, &g_conf.left, ABS_X, ABS_Y, &g_lx, &g_ly, now);
             poll_stick(i2c_fd, DEV_STICK_ADDR_R, &g_conf.right, ABS_RX, ABS_RY, &g_rx, &g_ry, now);
@@ -338,10 +382,12 @@ int main(int argc, char **argv) {
         long wait = min_wait(hk_deadline(now), side_switch_tick(now));
         wait = min_wait(wait, release);
         wait = min_wait(wait, jack_tick());
-        const hk_bind_t *q = &g_conf.bind[HK_QUIT];
-        wait = min_wait(wait, port_watchdog_tick(g_ps[g_conf.modifier].prev,
-                                                 q->kind == HKB_OFF ? -1 : g_ps[q->pin].prev,
-                                                 g_emitted[0], g_emitted[1]));
+        wait = min_wait(wait, watchdog());
+        wait = min_wait(wait, port_levels_tick(g_emitted[0], g_emitted[1], now));
+        wait = min_wait(wait, port_rest_tick(now));
+        wait = min_wait(wait, rumble_tick(now));
+        if (port_rest_quiet() != g_quiet) wait = 0;   /* the side switch just moved: once more round */
+        pfd[power].fd = port_rest_fd();
         if (g_dirty) { uinput_pad_sync(&g_pad); g_dirty = 0; }
 
         if (sticks_on) wait = min_wait(wait, next_stick > now ? next_stick - now : 0);
@@ -360,12 +406,18 @@ int main(int argc, char **argv) {
             if (!(pfd[i].revents & (POLLIN | POLLERR | POLLHUP))) continue;
             if (pin_of[i] == -1) { jack_read(); sync_merged(); }
             else if (pin_of[i] == -2) run_watch_refresh();
+            else if (pin_of[i] == -3) port_rest_read(now);
+            else if (pin_of[i] == -4) read_pad(now);
             else irq_pin(pin_of[i], now);
         }
     }
 
     for (int i = 0; i < PIN_COUNT; ++i) if (g_ps[i].fd >= 0) close(g_ps[i].fd);
     gpio_irq_close();
+    port_rest_active(0, now_ms());   /* never leave a port standing in the dark */
+    port_side_active(0);
+    port_levels_active(0);
+    rumble_stop();
     run_watch_close();
     jack_close();
     uinput_pad_destroy(&g_pad);

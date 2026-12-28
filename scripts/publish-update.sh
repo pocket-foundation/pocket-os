@@ -5,6 +5,9 @@
 #
 #   scripts/publish-update.sh [--device=<folder in devices/>] [--notes=<file>] [--package=<file>] [--push]
 #
+# Beside the package goes the same one compressed with xz ("small" in the release file):
+# about a third of the download, for handhelds with 1.0.3 or newer. Older ones ignore it.
+#
 # --package: another package than output/images' (point it at an OLDER package to
 #   withdraw a bad release: devices that have not updated stop seeing the newer one).
 # --notes: one line per "what's new" entry (default: docs/release-notes/<version>.txt).
@@ -44,6 +47,7 @@ NOTES="${NOTES:-${ROOT_DIR}/docs/release-notes/${VERSION}.txt}"
 NAME="pocketos-${DEVICE}-${VERSION}.update.tar"
 URL="https://github.com/${RELEASES_REPO}/releases/download/v${VERSION}/${NAME}"
 OUT="${OUT_DIR}/images/${DEVICE}.json"
+SMALL="${OUT_DIR}/images/${NAME}.xz"
 
 SSL=""
 for c in "${OPENSSL:-}" openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
@@ -91,16 +95,29 @@ if live > now + 86400: sys.exit("the published serial lies in the future")
 print(max(now, live + 1))
 PY
 )" || die "no serial: check this computer's date and time"
-python3 - "${PKG}" "${NOTES}" "${DEVICE}" "${VERSION}" "${URL}" "$(meta min-boot)" "${WORK}/payload" "${SERIAL}" <<'PY'
+
+# One that is there already is used again (its bytes must not change once published), but
+# only when it unpacks to exactly this package.
+command -v xz >/dev/null 2>&1 || die "needs xz (brew install xz)"
+if ! { [ -f "${SMALL}" ] && xz -dc "${SMALL}" 2>/dev/null | cmp -s - "${PKG}"; }; then
+    echo "[PocketOS] Compressing the package ..."
+    xz -6 -T0 -c "${PKG}" > "${SMALL}.new"   # 8 MB of memory to unpack
+    xz -dc "${SMALL}.new" | cmp -s - "${PKG}" || die "the compressed package does not unpack to the same one"
+    mv -f "${SMALL}.new" "${SMALL}"
+fi
+python3 - "${PKG}" "${NOTES}" "${DEVICE}" "${VERSION}" "${URL}" "$(meta min-boot)" "${WORK}/payload" "${SERIAL}" "${SMALL}" <<'PY'
 import hashlib, json, os, sys, time
-pkg, notes, device, version, url, min_boot, out, serial = sys.argv[1:]
-h = hashlib.sha256()
-with open(pkg, "rb") as f:
-    for b in iter(lambda: f.read(1 << 20), b""):
-        h.update(b)
+pkg, notes, device, version, url, min_boot, out, serial, small = sys.argv[1:]
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
 lines = [" ".join(l.split()) for l in open(notes, encoding="utf-8")]
 d = {"format": 1, "device": device, "version": version, "serial": int(serial), "url": url,
-     "size": os.path.getsize(pkg), "sha256": h.hexdigest(), "min_boot": int(min_boot or 0),
+     "size": os.path.getsize(pkg), "sha256": sha(pkg), "min_boot": int(min_boot or 0),
+     "small": {"url": url + ".xz", "size": os.path.getsize(small), "sha256": sha(small)},
      "notes": [l for l in lines if l and not l.startswith("#")][:24]}
 open(out, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=1))
 PY
@@ -125,12 +142,16 @@ fi
 command -v gh >/dev/null 2>&1 || die "needs the GitHub command line tool (gh)"
 gh release view "v${VERSION}" -R "${RELEASES_REPO}" >/dev/null 2>&1 ||
     gh release create "v${VERSION}" -R "${RELEASES_REPO}" --title "PocketOS ${VERSION}" --notes-file "${NOTES}"
-cp "${PKG}" "${WORK}/${NAME}"
-if ! curl -fsSL "${URL}" -o "${WORK}/back" 2>/dev/null; then
-    gh release upload "v${VERSION}" "${WORK}/${NAME}" -R "${RELEASES_REPO}"   # never replaces: a version's package is final
-    curl -fsSL "${URL}" -o "${WORK}/back"
-fi
-cmp -s "${WORK}/back" "${PKG}" || die "the published ${NAME} differs from this package: use a new version number. ${DEVICE} still gets the release before"
+put() {   # put <file> <name>
+    if ! curl -fsSL "${URL%/*}/$2" -o "${WORK}/back" 2>/dev/null; then
+        [ "$1" -ef "${WORK}/$2" ] || cp "$1" "${WORK}/$2"
+        gh release upload "v${VERSION}" "${WORK}/$2" -R "${RELEASES_REPO}"   # never replaces: a version's package is final
+        curl -fsSL "${URL%/*}/$2" -o "${WORK}/back"
+    fi
+    cmp -s "${WORK}/back" "$1" || die "the published $2 differs from this one: use a new version number. ${DEVICE} still gets the release before"
+}
+put "${PKG}" "${NAME}"
+put "${SMALL}" "${NAME}.xz"
 P="repos/${RELEASES_REPO}/contents/stable/${DEVICE}.json"
 SHA="$(gh api "${P}" --jq .sha 2>/dev/null || true)"
 case "${SHA}" in *[!0-9a-f]*) SHA="" ;; esac

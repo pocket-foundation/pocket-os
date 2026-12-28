@@ -232,14 +232,26 @@ else
     echo "[PocketOS] Building ARM64 rootfs, daemons, and pocketos-ui..."
     # Buildroot never looks at the sources of a package it has built once: without these a full
     # build ships the UI of the last build, not the code as it is now.
+    # .stamp_rsynced, not .stamp_built: a build that was stopped half way has copied, not built.
     OURS=()
     for p in pocket-inputd pocket-musicd pocketos-ui pocket-webd pocket-usbnet pocket-scraper pocket-netfs pocket-boot pocketos-cheats pocketos-pulse-simple; do
-        for b in "${OUT_DIR}/build/${p}"-[0-9a-f]*/.stamp_built; do
+        for b in "${OUT_DIR}/build/${p}"-[0-9a-f]*/.stamp_rsynced; do
             [ -f "${b}" ] && { OURS+=("${p}-rebuild"); break; }
         done
     done
     make -C "${BUILDROOT_DIR}" O="${OUT_DIR}" WGET="${WGET_IPV4}" -j"$(nproc)" ${OURS[@]+"${OURS[@]}"} all
 fi
+
+# What was built is the code as it is now (2026-12-28: an image had the UI of ten minutes before).
+same_code() {   # same_code <source folder> <package>
+    local b d
+    b="$(ls -d "${OUT_DIR}/build/$2"-[0-9a-f]* 2>/dev/null | head -n1)"
+    d="$(rsync -rcn --out-format=%n --exclude .git --exclude target --exclude /build --include='*/' --include='*.c' --include='*.h' --include='*.rs' \
+        --include='Cargo.*' --exclude='*' "$1/" "${b:-/nowhere}/" | grep -v '/$' | head -n 5 || true)"
+    [ -z "${d}" ] || { echo "[PocketOS] ERROR: $2 was built from other code than $1: ${d}" >&2; exit 1; }
+}
+same_code "${ROOT_DIR}/frontend" pocketos-ui
+for p in pocket-inputd pocket-musicd pocket-webd pocket-usbnet pocket-scraper pocket-netfs pocket-boot; do same_code "${ROOT_DIR}/daemons/${p}" "${p}"; done
 
 all_there   # make writes the settings again
 

@@ -21,12 +21,14 @@ static int setup_abs(int fd, unsigned short code, int min_v, int max_v) {
 
 int uinput_pad_create(uinput_pad_t *pad, const unsigned short *keys, size_t key_count) {
     memset(pad, 0, sizeof(*pad));
-    pad->fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+    pad->fd = open("/dev/uinput", O_RDWR | O_NONBLOCK);
     if (pad->fd < 0) return -1;
 
     ioctl(pad->fd, UI_SET_EVBIT, EV_KEY);
     ioctl(pad->fd, UI_SET_EVBIT, EV_ABS);
     ioctl(pad->fd, UI_SET_EVBIT, EV_SW);
+    ioctl(pad->fd, UI_SET_EVBIT, EV_FF);
+    ioctl(pad->fd, UI_SET_FFBIT, FF_RUMBLE);
     ioctl(pad->fd, UI_SET_SWBIT, SW_TABLET_MODE);
 
     for (size_t i = 0; i < key_count; ++i) {
@@ -47,6 +49,7 @@ int uinput_pad_create(uinput_pad_t *pad, const unsigned short *keys, size_t key_
     usetup.id.vendor  = 0x504F; /* "PO" */
     usetup.id.product = 0x0003; /* the same on every device: the SDL mapping goes by it */
     usetup.id.version = 0x0001;
+    usetup.ff_effects_max = UINPUT_PAD_EFFECTS;
 
     if (ioctl(pad->fd, UI_DEV_SETUP, &usetup) < 0 || ioctl(pad->fd, UI_DEV_CREATE) < 0) {
         close(pad->fd);

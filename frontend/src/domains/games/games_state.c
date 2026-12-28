@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/games_state.h"
+#include "domains/games/achv.h"
 #include "domains/games/games_shot.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/cheat_store.h"
@@ -38,6 +39,8 @@ static struct {
     char         path[640];
     void        *buf;
     size_t       n;
+    void        *ach;     /* what the achievements had counted by then: <state>.ach (achv.h) */
+    size_t       ach_n;
     uint32_t    *screen;  /* the game's screen: the worker makes its pictures (games_shot.h) */
 } g_job;
 
@@ -174,13 +177,26 @@ static int no_room(const char *path, size_t n) {   /* asked after a failed write
     return statvfs(dir, &v) == 0 && (unsigned long long)v.f_bavail * v.f_frsize < (unsigned long long)n + 65536;
 }
 
+static void *read_all(const char *path, size_t *n) {
+    FILE *fp = fopen(path, "rb");
+    long sz = -1;
+    if (fp && fseek(fp, 0, SEEK_END) == 0) { sz = ftell(fp); fseek(fp, 0, SEEK_SET); }
+    void *b = sz > 0 ? malloc((size_t)sz) : NULL;
+    if (b && fread(b, 1, (size_t)sz, fp) != (size_t)sz) { free(b); b = NULL; }
+    if (fp) fclose(fp);
+    *n = b ? (size_t)sz : 0;
+    return b;
+}
+
 static int worker(void *arg) {
     (void)arg;
     if (g_job.kind == GST_EV_SAVED) {
         g_job.ok = games_write_atomic(g_job.path, NULL, 0, g_job.buf, g_job.n) == 0;
         if (!g_job.ok) g_job.full = no_room(g_job.path, g_job.n);
         free(g_job.buf); g_job.buf = NULL;   /* states can be several MB (PS1): drop it right away */
-        char tp[660]; snprintf(tp, sizeof(tp), "%s.thumb", g_job.path);
+        char tp[660], ap[660]; snprintf(tp, sizeof(tp), "%s.thumb", g_job.path); snprintf(ap, sizeof(ap), "%s.ach", g_job.path);
+        if (g_job.ok && (!g_job.ach || games_write_atomic(ap, NULL, 0, g_job.ach, g_job.ach_n) != 0)) unlink(ap);   /* never those of an older spot */
+        free(g_job.ach); g_job.ach = NULL;
         uint16_t *thumb = g_job.ok && g_job.screen ? games_shot_pack(g_job.screen, GST_THUMB_W, GST_THUMB_H) : NULL;
         if (thumb) {
             uint8_t hdr[THUMB_HDR] = {'P', 'S', 'T', 'H', GST_THUMB_W & 255, GST_THUMB_W >> 8, GST_THUMB_H & 255, GST_THUMB_H >> 8,
@@ -193,13 +209,10 @@ static int worker(void *arg) {
         } else if (g_job.ok) unlink(tp);
         free(thumb); free(g_job.screen); g_job.screen = NULL;
     } else {
-        FILE *fp = fopen(g_job.path, "rb");
-        long sz = -1;
-        if (fp && fseek(fp, 0, SEEK_END) == 0) { sz = ftell(fp); fseek(fp, 0, SEEK_SET); }
-        g_job.buf = sz > 0 ? malloc((size_t)sz) : NULL;
-        g_job.ok = g_job.buf && fread(g_job.buf, 1, (size_t)sz, fp) == (size_t)sz;
-        g_job.n = g_job.ok ? (size_t)sz : 0;
-        if (fp) fclose(fp);
+        char ap[660]; snprintf(ap, sizeof(ap), "%s.ach", g_job.path);
+        g_job.buf = read_all(g_job.path, &g_job.n);
+        g_job.ok = g_job.buf != NULL;
+        g_job.ach = g_job.ok ? read_all(ap, &g_job.ach_n) : NULL;
     }
     SDL_AtomicSet(&g_job.done, 1);
     return 0;
@@ -210,7 +223,7 @@ static int start_job(int kind, int slot) {
     SDL_AtomicSet(&g_job.done, 0);
     g_job.th = SDL_CreateThread(worker, "pocket-state", NULL);
     if (g_job.th) return 0;
-    free(g_job.buf); free(g_job.screen); g_job.buf = NULL; g_job.screen = NULL; g_job.kind = 0;
+    free(g_job.buf); free(g_job.screen); free(g_job.ach); g_job.buf = g_job.ach = NULL; g_job.screen = NULL; g_job.kind = 0;
     return -1;
 }
 
@@ -231,6 +244,8 @@ static void keep_skipped(void) {
     snprintf(at, sizeof(at), "%s.thumb", a); snprintf(kt, sizeof(kt), "%s.thumb", k);
     if (rename(a, k) != 0) return;
     if (rename(at, kt) != 0) unlink(kt);   /* never an older picture on it */
+    snprintf(at, sizeof(at), "%s.ach", a); snprintf(kt, sizeof(kt), "%s.ach", k);
+    if (rename(at, kt) != 0) unlink(kt);
 }
 
 int games_state_save(int slot) {
@@ -245,7 +260,7 @@ int games_state_save(int slot) {
     if (mkdir(g_dir, 0755) != 0 && errno != EEXIST) { free(buf); return -1; }
     if (slot == GST_AUTO && g_fresh) keep_skipped();
     slot_path(slot, g_job.path, sizeof(g_job.path));
-    g_job.buf = buf; g_job.n = n; g_job.screen = games_shot_screen();
+    g_job.buf = buf; g_job.n = n; g_job.screen = games_shot_screen(); g_job.ach = achv_progress(&g_job.ach_n);
     g_job.mark = cheat_store_on_count() > 0;   /* the load picker shows "cheats were on" */
     return start_job(GST_EV_SAVED, slot);
 }
@@ -269,6 +284,7 @@ int games_state_delete(int slot) {
         snprintf(tp, sizeof(tp), "%s.thumb", p);
         if (unlink(p) != 0) break;
         unlink(tp); any = 1;
+        snprintf(tp, sizeof(tp), "%s.ach", p); unlink(tp);
     }
     games_state_refresh();
     return any ? 0 : -1;
@@ -281,7 +297,8 @@ int games_state_poll(gst_event_t *ev) {
     ev->kind = g_job.kind; ev->slot = g_job.slot; ev->ok = g_job.ok; ev->full = g_job.full;
     if (g_job.kind == GST_EV_LOADED) {
         ev->ok = g_job.ok && retroarch_unserialize(g_job.buf, g_job.n) == 0;
-        free(g_job.buf); g_job.buf = NULL; g_job.n = 0;
+        if (ev->ok) achv_progress_set(g_job.ach, g_job.ach_n);
+        free(g_job.buf); free(g_job.ach); g_job.buf = g_job.ach = NULL; g_job.n = 0;
     }
     int quiet = ev->kind == GST_EV_SAVED && ev->slot == GST_CHEATS && ev->ok;   /* "before cheats": no toast */
     g_job.kind = 0;
@@ -311,7 +328,7 @@ void games_state_wait(void) {
     if (!g_job.th) return;
     SDL_WaitThread(g_job.th, NULL);
     g_job.th = NULL;
-    free(g_job.buf); g_job.buf = NULL;   /* a finished load nobody applied (game closed) */
+    free(g_job.buf); free(g_job.ach); g_job.buf = g_job.ach = NULL;   /* a finished load nobody applied (game closed) */
     g_job.kind = 0;
     games_state_refresh();
 }

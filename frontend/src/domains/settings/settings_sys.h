@@ -23,7 +23,7 @@
 #include "core/screen.h"
 #include "domains/settings/settings_ui.h"
 
-enum { SYS_NONE = 0, SYS_UPDATES, SYS_STORAGE, SYS_BACKUP, SYS_RESET, SYS_PREVIOUS, SYS_SETUP, SYS_HISTORY, SYS_ABOUT };
+enum { SYS_NONE = 0, SYS_UPDATES, SYS_STORAGE, SYS_BACKUP, SYS_RESET, SYS_PREVIOUS, SYS_SETUP, SYS_HISTORY, SYS_ABOUT, SYS_ACHV };
 
 void        settings_sys_open(app_ctx_t *ctx, int which);
 int         settings_sys_is_open(void);
@@ -124,6 +124,14 @@ void        about_open(void);
 int         about_on_action(app_ctx_t *ctx, input_action_t act);
 void        about_render(app_ctx_t *ctx, SDL_Renderer *r);
 const char *about_hint(void);
+
+/* settings_achv.c: games & apps > RetroAchievements (sign in, points, message while playing). */
+void        acc_open(void);
+int         acc_on_action(app_ctx_t *ctx, input_action_t act);
+void        acc_render(app_ctx_t *ctx, SDL_Renderer *r);
+const char *acc_hint(void);
+void        acc_tick(app_ctx_t *ctx, int shown);
+const char *acc_summary(void);
 
 /* settings_kofi.c: where to support PocketOS, and its QR code */
 #define KOFI_URL  "https://ko-fi.com/tonysong"

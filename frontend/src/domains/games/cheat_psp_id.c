@@ -71,6 +71,26 @@ static int img_read(img_t *im, uint64_t off, unsigned char *buf, size_t len) {
     return ok;
 }
 
+/* From the first 24 bytes: packed or plain. 0 = packed in a way we do not know. */
+static int img_kind(img_t *im, const unsigned char *h) {
+    if (memcmp(h, "CISO", 4) != 0) return 1;
+    im->blk = le32(h + 16); im->shift = h[21];
+    uint64_t total = le32(h + 8) | (uint64_t)le32(h + 12) << 32;
+    if (im->blk < 512 || im->blk > 1u << 20 || im->shift >= 16 || total / im->blk >= 0xffffffffu || h[20] >= 2) return 0;
+    im->nblk = (uint32_t)(total / im->blk);
+    return 1;
+}
+
+void *psp_img_open(const char *path) {
+    unsigned char h[SEC];
+    img_t *im = calloc(1, sizeof(*im));
+    if (im && (im->fp = fopen(path, "rb")) && read_at(im->fp, 0, h, 40) && img_kind(im, h) && img_read(im, 16 * SEC, h, SEC) && memcmp(h + 1, "CD001", 5) == 0) return im;
+    if (im) psp_img_close(im);
+    return NULL;
+}
+int psp_img_read(void *im, unsigned long long off, void *buf, size_t len) { return img_read(im, off, buf, len); }
+void psp_img_close(void *p) { img_t *im = p; if (im->fp) fclose(im->fp); free(im); }
+
 /* One entry of an ISO 9660 directory: its sector and size. */
 static int iso_find(img_t *im, uint32_t *lba, uint32_t *size, const char *name) {
     size_t n = *size < DIR_MAX ? *size : DIR_MAX, nl = strlen(name);
@@ -122,14 +142,7 @@ int cheat_psp_id(const char *path, char *out, size_t cap) {
         size = le32(h + 12) > at ? (uint32_t)(le32(h + 12) - at) : 0;
         ok = 1;
     } else {
-        ok = 1;
-        if (memcmp(h, "CISO", 4) == 0) {
-            im.blk = le32(h + 16); im.shift = h[21];
-            uint64_t total = le32(h + 8) | (uint64_t)le32(h + 12) << 32;
-            ok = im.blk >= 512 && im.blk <= 1u << 20 && im.shift < 16 && total / im.blk < 0xffffffffu && h[20] < 2;
-            if (ok) im.nblk = (uint32_t)(total / im.blk);
-        }
-        ok = ok && img_read(&im, 16 * SEC, h, SEC) && memcmp(h + 1, "CD001", 5) == 0;
+        ok = img_kind(&im, h) && img_read(&im, 16 * SEC, h, SEC) && memcmp(h + 1, "CD001", 5) == 0;
         if (ok) {
             lba = le32(h + 156 + 2); size = le32(h + 156 + 10);
             ok = iso_find(&im, &lba, &size, "PSP_GAME") && iso_find(&im, &lba, &size, "PARAM.SFO");

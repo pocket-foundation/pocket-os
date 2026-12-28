@@ -21,6 +21,7 @@
 #include "core/webd_client.h"
 #include "core/net_power.h"
 #include "core/prof.h"
+#include "core/port_levels.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +46,7 @@ app_ctx_t *shell_create(font_ctx_t *font) {
     ctx->current = DOMAIN_HOME;
     sys_prefs_t p;
     sys_hw_prefs_load(&p);
+    if (port_levels_take(&p)) sys_hw_prefs_save(&p);   /* changed while a port ran */
     ctx->theme_idx = 1;
     ctx->brightness = p.brightness;
     sys_hw_set_brightness(ctx->brightness);

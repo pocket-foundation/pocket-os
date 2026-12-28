@@ -132,8 +132,10 @@ static int keycap(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int 
     return w;
 }
 
+static int g_tabs_end = 32;
+
 void gui_tabs(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const char *const *lb, int n, int tab) {
-    if (!ui_console()) { kb_tabs(r, f, th, 32, 80, 960, lb, n, tab, NULL); return; }
+    if (!ui_console()) { g_tabs_end = 32; kb_tabs(r, f, th, 32, 80, 960, lb, n, tab, NULL); return; }
     int cy = 114, px = ui_px(20), x = 32 + keycap(r, f, th, 32, cy, "L1") + 10;
     for (int i = 0; i < n; ++i) {
         int cur = i == tab, w = font_measure(f, lb[i], px, FONT_BOLD) + 40;
@@ -141,5 +143,7 @@ void gui_tabs(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const char *con
         font_draw_center(f, r, lb[i], x + w / 2, kb_ty(cy, px), px, FONT_BOLD, cur ? th->text : th->muted);
         x += w + 4;
     }
-    keycap(r, f, th, x + 6, cy, "R1");
+    g_tabs_end = x + 6 + keycap(r, f, th, x + 6, cy, "R1");
 }
+
+int gui_tabs_room(font_ctx_t *f, const char *text, int px) { return 992 - font_measure(f, text, px, FONT_MEDIUM) >= g_tabs_end + 16; }
