@@ -37,4 +37,32 @@ ok "the port ends first when memory runs out" "$(cat "$D/adj")" 500
 run "echo 'quit binding' > '$D/run/port-quit'"
 ok "the log says why PocketOS closed it" "$(grep -c 'PocketOS closed it: quit binding' "$D/data/logs/ports/test.log")" 1
 ok "nothing left in the run folder" "$(cd "$D/run" && ls | tr '\n' ' ')" "launch port-result "
+# a PICO-8 cart in the user's own PICO-8 (here: a script that writes down how it was called)
+mkdir -p "$D/carts" "$D/bios"; : > "$D/carts/my game.p8.png"
+printf '#!/bin/bash\nprintf "%%s|" "$@" > "%s/called"\n' "$D" > "$D/bios/pico8_64"; chmod +x "$D/bios/pico8_64"
+export POCKET_PICO8_ROOTS="$D/carts" POCKET_PICO8="$D/bios/pico8_64"
+pico() { rm -f "$D/run/port-result" "$D/called"; printf 'kind=pico8\nscript=%s\nname=my game\n' "$1" > "$D/run/launch"
+    bash os/board/common/rootfs-overlay/usr/libexec/pocketos/pocket-port-run "$D/run/launch" >/dev/null 2>&1; }
+pico "$D/carts/my game.p8.png"
+ok "a cart runs in the user's PICO-8" "$(cat "$D/called")" "-home|$D/data/pico8|-root_path|$D/carts|-draw_rect|128,0,768,768|-run|$D/carts/my game.p8.png|"
+ok "and ends normally" "$(get exit)" 0
+pico "$D/ports/a b.sh"
+ok "nothing outside the carts folder runs in it" "$(get exit) $([ -e "$D/called" ] && echo ran)" "126 "
+# PortMaster's own app gets our look once, and keeps another one the user picked
+PM="$D/ports/PortMaster"; mkdir -p "$PM/pylibs"; : > "$PM/control.txt"; export POCKET_PM_SHARE="$PWD/os/board/common/rootfs-overlay/usr/share/pocketos/portmaster"
+printf '#!/bin/bash\nexit 0\n' > "$PM/PortMaster.sh"
+pm() { printf 'kind=port\nscript=%s\nname=PortMaster\n' "$PM/PortMaster.sh" > "$D/run/launch"
+    bash os/board/common/rootfs-overlay/usr/libexec/pocketos/pocket-port-run "$D/run/launch" >/dev/null 2>&1; }
+val() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$PM/config/config.json" "$1"; }
+pm
+ok "PortMaster in our look, new" "$(val theme) $(get exit) $(cmp "$POCKET_PM_SHARE/theme/pocketos/theme.json" "$PM/themes/pocketos/theme.json" && echo same)" "pocketos 0 same"
+printf '{"theme": "other", "first-run": false}' > "$PM/config/config.json"; echo old > "$PM/themes/pocketos/theme.json"; pm
+ok "another theme picked later stays" "$(val theme) $(val first-run)" "other False"
+ok "our theme is kept up to date" "$(cmp "$POCKET_PM_SHARE/theme/pocketos/theme.json" "$PM/themes/pocketos/theme.json" && echo same)" same
+rm "$PM/config/.pocketos-theme"; printf '{"theme": "default_theme", "theme-scheme": "Dark", "keep": 5}' > "$PM/config/config.json"; pm
+ok "a PortMaster from before gets it, the rest stays" "$(val theme) $(val keep) [$(val theme-scheme)]" "pocketos 5 []"
+rm "$PM/config/.pocketos-theme"; printf '{"theme": "chosen before"}' > "$PM/config/config.json"; pm
+ok "a theme picked before the update stays" "$(val theme)" "chosen before"
+rm "$PM/config/.pocketos-theme"; printf '{"the' > "$PM/config/config.json"; pm
+ok "a broken settings file is left alone, PortMaster starts" "$(cat "$PM/config/config.json") $(get exit) $([ -e "$PM/config/.pocketos-theme" ] && echo marked)" '{"the 0 '
 [ "$bad" = 0 ] && echo "ALL PASSED" || { echo FAILED; exit 1; }

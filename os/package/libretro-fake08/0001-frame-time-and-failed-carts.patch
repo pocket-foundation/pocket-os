@@ -1,0 +1,115 @@
+Count the Lua steps of a frame; give up when a cart fails
+
+stat(1) always said 50 %: carts that work until the frame is used up never came back, and the frontend stood
+still with them. A failed cart ended in the player's own menu; now the frontend is asked to close it.
+
+diff --git a/platform/libretro/libretro.cpp b/platform/libretro/libretro.cpp
+index 589d4f2..7138c4c 100644
+--- a/platform/libretro/libretro.cpp
++++ b/platform/libretro/libretro.cpp
+@@ -315,6 +315,8 @@ int drawModeScaleY = 1;
+ int textureAngle = 0;
+ int flip = 0;
+ 
++static bool gameGiven;
++
+ EXPORT void retro_run()
+ {
+  bool updated  = false;
+@@ -401,6 +403,10 @@ EXPORT void retro_run()
+     setInputState(currKDown, currKHeld, picoMouseX, picoMouseY, mouseBtnState);
+ 
+     _vm->Step();
++    // The cart failed and the player fell back to its own menu: the frontend knows better what to show.
++    if (gameGiven && _vm->CurrentCartFilename() == "__FAKE08-DEFAULT.p8") {
++        enviro_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++    }
+     //_vm->UpdateAndDraw();
+     kHeld = currKHeld;
+     kDown = currKDown;
+@@ -747,6 +753,8 @@ EXPORT bool retro_load_game(struct retro_game_info const *info)
+ {
+     check_variables(true);
+ 
++    gameGiven = info != nullptr;
++
+     if (!info) {
+         _vm->QueueCartChange("__FAKE08-BIOS.p8");
+         return true;
+diff --git a/source/picoluaapi.cpp b/source/picoluaapi.cpp
+index 721abb7..be3a17b 100644
+--- a/source/picoluaapi.cpp
++++ b/source/picoluaapi.cpp
+@@ -829,14 +829,12 @@ int stat(lua_State *L) {
+         break;
+         //cpu usage
+         case 1:
+-            // stubbed to return 50%
+-            lua_pushnumber(L, 0.5);
++            lua_pushnumber(L, _vmForLuaApi->cpuUsed());
+             return 1;
+         break;
+         //cpu usage (without system calls)
+         case 2:
+-            // stubbed to return 50%
+-            lua_pushnumber(L, 0.5);
++            lua_pushnumber(L, _vmForLuaApi->cpuUsed());
+             return 1;
+         break;
+         //clipboard contents
+diff --git a/source/vm.cpp b/source/vm.cpp
+index 63a6a63..3568b78 100644
+--- a/source/vm.cpp
++++ b/source/vm.cpp
+@@ -230,6 +230,20 @@ void printLuaStack(lua_State* L) {
+ }
+ 
+ 
++// Lua steps since the last picture. PICO-8 does 4 million a second: carts that work until the frame is used up ask
++// stat(1). One that never gives back control ends with an error instead of standing still for good.
++#define COUNT_STEPS 1000
++#define MAX_STEPS   40000000   /* 10 s of its time */
++static int stepsThisFrame;
++static void countSteps(lua_State *L, lua_Debug *ar) {
++    (void)ar;
++    stepsThisFrame += COUNT_STEPS;
++    if (stepsThisFrame > MAX_STEPS) {
++        stepsThisFrame = 0;
++        luaL_error(L, "the cart does not respond");
++    }
++}
++
+ Vm::Vm(
+     Host* host,
+     PicoRam* memory,
+@@ -299,6 +313,7 @@ Vm::Vm(
+ 
+     _luaState = luaL_newstate();
+     lua_atpanic(_luaState, panic_hook);
++    lua_sethook(_luaState, countSteps, LUA_MASKCOUNT, COUNT_STEPS);
+ 
+     lua_setpico8memory(_luaState, (uint8_t *)&_memory->data);
+     _initializeLuaState(_luaState);
+@@ -611,7 +626,10 @@ void Vm::deserializeCartDataToMemory(std::string cartDataStr) {
+     }
+ }
+ 
++double Vm::cpuUsed() { return stepsThisFrame / (4000000.0 / getTargetFps()); }
++
+ bool Vm::Step(){
++    stepsThisFrame = 0;
+     _picoFrameCount++;
+     bool ret = false;
+     lua_getglobal(_luaState, "__z8_tick");
+diff --git a/source/vm.h b/source/vm.h
+index 7206d7f..740f2f7 100644
+--- a/source/vm.h
++++ b/source/vm.h
+@@ -78,6 +78,7 @@ class Vm {
+     bool LoadCart(const unsigned char* cartData, size_t size, bool loadBiosOnFail = true);
+ 
+     // void UpdateAndDraw();
++    double cpuUsed();   // of this frame, 1 = all of it
+     bool Step();
+ 
+     uint8_t* GetPicoInteralFb();

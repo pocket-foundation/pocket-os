@@ -18,6 +18,7 @@ enum { GPAT_DOTS = 0, GPAT_STRIPES, GPAT_CHECKS, GPAT_COUNT };
 /* Family (FAM_* of core/fun.h) and pattern of a system index or wall tab value
  * (WALL_TAB_ALL: grey dots, WALL_TAB_FAV: red dots). */
 int glook_fam(int con);
+SDL_Color glook_plain(const theme_t *th);   /* the plain card of Ports: surface over the background, opaque */
 int glook_pat(int con);
 /* Usual box shape of a system as width * 100 / height (140 wide box,
  * 70 tall box, 100 square, 57 slim case); 100 for unknown systems. */

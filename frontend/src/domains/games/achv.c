@@ -29,6 +29,7 @@
 static const struct { const char *system; uint32_t con; } SYS[] = {
     {"nes", RC_CONSOLE_NINTENDO}, {"snes", RC_CONSOLE_SUPER_NINTENDO}, {"megadrive", RC_CONSOLE_MEGA_DRIVE}, {"genesis", RC_CONSOLE_MEGA_DRIVE},
     {"gb", RC_CONSOLE_GAMEBOY}, {"gbc", RC_CONSOLE_GAMEBOY_COLOR}, {"gba", RC_CONSOLE_GAMEBOY_ADVANCE}, {"psx", RC_CONSOLE_PLAYSTATION}, {"psp", RC_CONSOLE_PSP}, {"dreamcast", RC_CONSOLE_DREAMCAST},
+    {"n64", RC_CONSOLE_NINTENDO_64},
 };
 
 enum { OFF = 0, HASHING, MEMORY, WAITING, ASKING, ON, NONE };   /* NONE: nothing to do for this game */

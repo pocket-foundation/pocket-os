@@ -225,6 +225,22 @@ def switch_alone():
     assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME) == 1
 
 
+def switch_ports():
+    """a PortMaster game is in Recents, but not in Switch game: nothing leads back from it"""
+    port = "ports/Made Up Port.sh"
+    for name, past, want in (("between", ("snes/Made Up 03.sfc", port, "gba/Made Up 01.gba"), 2), ("only", ("snes/Made Up 03.sfc", port), 1)):
+        c = Card("switch_ports_" + name)
+        c.resume = 1
+        os.makedirs(c.dir + "/roms/ports")
+        open(c.dir + "/roms/" + port, "w").write("#!/bin/sh\n")
+        c.past(*past)
+        c.run(["left", "a"] + SOME + ["right"] + SOME, shot="-recents")
+        c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH, shot="-reel")
+        n = c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2)
+        assert n == want, (name, n)
+        assert "Made Up Port" in open(c.dir + "/recents").read(), "it left Recents too"
+
+
 def empty(mode="console"):
     """nothing played yet: it says so, and A starts nothing"""
     c = Card("empty_" + mode)
@@ -244,6 +260,6 @@ def one(t):
 
 
 with ThreadPoolExecutor(4) as pool:
-    res = list(pool.map(one, [starts, starts_modern, update, switch, switch_unsaved, switch_full, switch_places, leave, switch_leave, loads_black, switch_cover, switch_stay, side_button, switch_alone, empty, empty_modern]))
+    res = list(pool.map(one, [starts, starts_modern, update, switch, switch_unsaved, switch_full, switch_places, leave, switch_leave, loads_black, switch_cover, switch_stay, side_button, switch_alone, switch_ports, empty, empty_modern]))
 print("\n".join(r for r, _ in res))
 sys.exit(any(b for _, b in res))

@@ -227,6 +227,7 @@ static int complete(unsigned fbo, unsigned tex) {
 }
 
 void ra_hw_size(int *w, int *h) { *w = (int)H.w; *h = (int)H.h; }
+int ra_hw_top_down(void) { return !H.cb.bottom_left_origin; }
 int ra_hw_into(unsigned tex) {
     H.into = NULL;
     if (!tex) return 0;

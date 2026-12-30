@@ -48,11 +48,11 @@ int main(int argc, char **argv) {
     const char *d = argv[1];
     ctrl_remap_t m;
 
-    start(d, "brightness=50\n", NULL);
+    start(d, "light=50\n", NULL);
     ok(!ui_swap_ab() && main_input_joy_btn(0) == ACT_BACK && main_input_joy_btn(1) == ACT_CONFIRM, "as shipped: A confirms, B goes back");
     ok(!strcmp(ui_ab("Press A again"), "Press A again"), "as shipped: sentences stay");
 
-    start(d, "brightness=50\n", "a=b\nb=a\n");
+    start(d, "light=50\n", "a=b\nb=a\n");
     ctrl_remap_load(&m);
     ok(ctrl_remap_is_default(&m), "the swap of 1.0.0 is taken out of the pad, so out of the games");
     ok(ui_swap_ab() && prefs_get()->brightness == 50, "and becomes the setting for our screens, other settings stay");
@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
        "swapped: X and the shortcuts in a game stay");
     ok(!strcmp(ui_ab("A keeps it, B puts yours back. BIOS, GBA"), "B keeps it, A puts yours back. BIOS, GBA"), "swapped: the letters in sentences follow");
 
-    start(d, "brightness=50\n", "a=b\nb=a\nx=y\ny=x\n");
+    start(d, "light=50\n", "a=b\nb=a\nx=y\ny=x\n");
     ctrl_remap_load(&m);
     ok(ui_swap_ab() && m.fn[CP_A] == CP_A && m.fn[CP_B] == CP_B && m.fn[CP_X] == CP_Y && m.fn[CP_Y] == CP_X, "other mappings of the user stay");
 

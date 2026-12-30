@@ -3,7 +3,8 @@
 /* The focused game's own picture, off the shelf: the whole cover at panel size in
  * the console panel and modern's strip (docs/ux/02-content-and-utility-apps.md §1.1b).
  * The wall's cached cover, enlarged, shows at once; when the focus rests the worker
- * makes a sharp one that takes its place in the same rectangle. One texture. */
+ * makes a sharp one that takes its place in the same rectangle. One texture. A port's
+ * panel goes straight to its screenshot, never to its cover first (games_cover_shot()). */
 #include <SDL.h>
 #include "core/theme.h"
 #include "domains/games/games_library.h"

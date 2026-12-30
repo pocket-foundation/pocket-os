@@ -25,6 +25,7 @@ void games_ff_frame(int hold, int run);
  * reached when the game is too heavy for it (measured over a second, half steps). */
 void games_ff_mark(app_ctx_t *ctx, SDL_Renderer *r);
 void games_ff_mark_direct(void *mem, int stride, int w, int h);   /* same, /dev/fb0 fast path */
+int  games_ff_mark_w(void);           /* its width now, 0 = no mark */
 int  games_ff_mark_shown(void);
 int  games_ff_mark_value(void);       /* what it says, tenths; 0 = no mark */
 void games_ff_mark_layer(int on);     /* it is on a layer over the pages (main_hud.c): the fast path has none to draw */

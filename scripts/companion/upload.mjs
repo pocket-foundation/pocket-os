@@ -38,6 +38,11 @@ await suite('upload', R, each([
     await add(c, [['night.bin', 40e6, 9]], 'up'); await until('on its way', () => c.ev('UP.list[0].sent > 1e6')); await R.w('SLEEPING user'); await until('paused', () => c.ev(`UP.list[0].st === 'pause'`)); await R.w('DEVICE awake');
     await over(c, 30000); whole((await disk('up'))['night.bin'], 40e6, 9); await clear(c);
   }],
+  ['the last word of the music before a sleep does not wake the page', async () => {
+    await add(c, [['m.bin', 40e6, 9]], 'up'); await until('on its way', () => c.ev('UP.list[0].sent > 1e6'));
+    eq(await c.ev(`(() => { const j = UP.list[0], n = j.turn; power({ device: 'sleeping' }); SSE.es.dispatchEvent(new MessageEvent('music', { data: JSON.stringify(PL.m || {}) })); device({ ...S.device, power: { device: 'sleeping' } }); return [j.st, P.asleep, j.turn - n].join(); })()`), 'pause,true,0');
+    await c.ev(`power({ device: 'awake' }); undefined`); await over(c, 30000); whole((await disk('up'))['m.bin'], 40e6, 9); await clear(c);
+  }],
   ['the answer gets lost: the file is not called "already there"', async () => {
     await c.ev(`UP.put0 = UP.put; UP.put = async (j) => { const e = await UP.put0(j); UP.put = UP.put0; return e || 'network_error'; }; undefined`); await add(c, [['lost.bin', 5000, 3]], 'up'); await over(c); eq(await states(c), 'done'); await clear(c);
   }],

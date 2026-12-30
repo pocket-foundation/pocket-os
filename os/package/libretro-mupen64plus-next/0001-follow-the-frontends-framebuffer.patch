@@ -1,0 +1,44 @@
+Draw into the framebuffer the frontend names for this picture, not the one it named first.
+PocketOS shows two in turn: half of the pictures were old ones, every game flickered.
+Signed-off-by: PocketOS
+
+--- a/libretro-common/glsm/glsm.c	2026-12-30 08:03:43
++++ b/libretro-common/glsm/glsm.c	2026-12-30 08:03:44
+@@ -3092,6 +3092,28 @@
+ #ifdef CORE
+    glGenVertexArrays(1, &gl_state.vao);
+ #endif
++}
++
++/* The frontend may hand out another framebuffer for every picture (retro_hw_get_current_framebuffer_t). */
++static void follow_default_framebuffer(void)
++{
++   GLint params;
++   unsigned p;
++   GLuint now = glsm_get_current_framebuffer();
++   if (now == default_framebuffer || now >= MAX_FRAMEBUFFERS)
++      return;
++   for (p = 0; p < 2; p++)
++      if (gl_state.framebuf[p].desired_location == default_framebuffer)
++         gl_state.framebuf[p].desired_location = now;
++   default_framebuffer = now;
++   if (!framebuffers[now])
++      framebuffers[now] = (struct gl_framebuffers*)calloc(1, sizeof(struct gl_framebuffers));
++   glBindFramebuffer(GL_FRAMEBUFFER, now);
++   glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &params);
++   framebuffers[now]->color_attachment = params;
++   glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &params);
++   framebuffers[now]->depth_attachment = params;
++   framebuffers[now]->target = GL_TEXTURE_2D;
+ }
+ 
+ static void glsm_state_bind(void)
+@@ -3124,6 +3146,8 @@
+    glPixelStorei(GL_UNPACK_ALIGNMENT, gl_state.pixelstore.unpack);
+    glPixelStorei(GL_PACK_ALIGNMENT, gl_state.pixelstore.pack);
+ 
++   follow_default_framebuffer();
++
+    if (EnableFBEmulation) {
+       gl_state.framebuf[0].location = 0;
+       gl_state.framebuf[1].location = 0;

@@ -17,4 +17,6 @@ menu "libretro cores"
 	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-handy/Config.in"
 	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-fbneo/Config.in"
 	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-mame2003-plus/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-mupen64plus-next/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-fake08/Config.in"
 endmenu

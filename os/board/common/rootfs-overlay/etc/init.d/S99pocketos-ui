@@ -4,6 +4,12 @@
 
 case "$1" in
   start)
+    # Started twice, two UIs would draw over each other: the loop that keeps it running may exist once.
+    old=$(cat /run/pocketos-ui.pid 2>/dev/null)
+    if [ -n "$old" ] && tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q S99pocketos-ui; then
+        echo "[PocketOS] pocketos-ui runs already"
+        exit 0
+    fi
     # The framebuffer is unblanked by S02pocket-boot (boot animation): unblanking
     # here as well could reset the panel under the running animation. Backlight on.
     [ -w /sys/class/disp/disp/attr/lcdbl ] && echo 180 > /sys/class/disp/disp/attr/lcdbl 2>/dev/null || true

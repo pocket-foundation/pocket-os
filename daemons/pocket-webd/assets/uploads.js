@@ -5,19 +5,56 @@
 // does in the background (news.jobs).
 'use strict';
 
+// The named folders of the API (roms, musics, ...) are on SD1.
+const cardOf = (root) => (root === 'sd2' ? 'sd2' : 'card');
+// {free, total, room} of a card, null when it is not known. room = what uploads may take; an older PocketOS does not say it.
+const spaceOf = (r) => (r && r.total > 0 ? { free: r.free, total: r.total, room: r.room == null ? Math.max(0, r.free - 64 * 1048576) : r.room } : null);
+
 const UP = {
-  list: [], srv: [], active: 0, MAX: 2, told: {},
+  list: [], srv: [], active: 0, MAX: 2, told: {}, turn: Promise.resolve(),
   init() { $('upkey').onclick = () => this.show(); addEventListener('beforeunload', (e) => { if (this.list.some((j) => /up|wait|pause/.test(j.st))) { e.preventDefault(); e.returnValue = ''; } }); },
   where: (j) => [CARD[j.root] || j.root, ...(j.path ? j.path.split('/') : [])].join(' › '),
   // items: [{file, dir}], dir = its folder inside what was picked or dropped
   async add(items, root, at) {
     const vis = items.filter((it) => !join(it.dir, it.file.name).split('/').some((x) => x.startsWith('.')));
     if (!vis.length) { toast(items.length ? 'Only hidden files in there' : 'Nothing to upload'); return; }
+    return this.next(() => this.weigh(vis, root, at)); // one after the other: the second one counts the first
+  },
+  next(fn) { return (this.turn = this.turn.then(fn).catch(oops)); },
+  // Bytes that are still on their way to a card from this page.
+  due: (card) => UP.list.reduce((a, j) => a + (cardOf(j.root) !== card || !/up|wait|pause/.test(j.st) ? 0 : j.size - (j.st === 'up' ? j.sent : 0)), 0),
+  // The same with what PocketOS copies there and what other browsers send.
+  dueAll(card) {
+    const mine = (s) => s.kind === 'upload' && this.list.some((j) => j.st === 'up' && j.root === s.root && j.name === s.name && j.size === s.total);
+    return this.due(card) + this.srv.reduce((a, s) => a + (s.state === 'active' && cardOf(s.root) === card && !mine(s) ? Math.max(0, s.total - s.bytes) : 0), 0);
+  },
+  // Does it all fit? Asked before the first byte is sent. No answer, or a card that does not tell its size:
+  // go on, PocketOS looks at every file again. A file that replaces one needs its whole size: the old one stays until the end.
+  async weigh(l, root, at) {
+    let cards = null; if (!P.asleep && !P.down) try { cards = (await api('GET', '/api/roots', undefined, 5000)).roots; } catch (_) { /* then without */ }
+    const of = (id) => (cards || []).find((r) => r.id === id), here = cardOf(root), me = of(root), name = CARD[here];
+    if (me && me.read_only) { toast(name + ' is read only', { bad: true }); return; }
+    const room = (id) => { const s = spaceOf(of(id)); return s ? s.room - this.dueAll(id) : null; }, need = l.reduce((a, it) => a + it.file.size, 0), got = room(here);
+    if (got == null || !need || need <= got) return this.take(l, root, at);
+    const nb = (s) => s.replace(' ', '\u00a0'), other = here === 'card' ? 'sd2' : 'card', o = of(other), there = o && o.available && !o.read_only ? room(other) : null, fit = [], n = l.length;
+    let sum = 0; for (const it of l) if (sum + it.file.size <= got) { sum += it.file.size; fit.push(it); }
+    const way = there != null && need <= there ? 'other' : fit.length ? 'some' : '';
+    dialog((close) => ({ title: 'Not enough room on ' + name, body: [
+      h('p', { class: 'wrap' }, (n === 1 ? l[0].file.name + ' needs ' : count(n, 'file') + ' need ') + nb(fmtS(need, true)) + '. ' + name + (got <= 0 ? ' is full' : ' has ' + nb(fmtS(got)) + '\u00a0free') + (this.dueAll(here) ? ' after the other uploads.' : '.')),
+      way === 'some' ? null : h('p', { class: 'muted' }, way ? CARD[other] + ' has ' + nb(fmtS(spaceOf(o).free - this.dueAll(other))) + '\u00a0free.' : 'Delete something on ' + name + ' to make room.')],
+    foot: way ? [cancel(close), btn(way === 'other' ? 'Upload to ' + CARD[other] : 'Upload ' + fit.length.toLocaleString('en') + ' that fit' + (fit.length === 1 ? 's' : ''), 'pri', '', () => {
+      close();
+      this.next(() => this.take(way === 'other' ? l : fit, way === 'other' ? other : root, at, way === 'other' ? count(n, 'file') + ' to upload to ' + CARD[other] : count(fit.length, 'file') + ' to upload, ' + (n - fit.length).toLocaleString('en') + ' left out'));
+    })] : [cancel(close, 'Close')] }));
+  },
+  // told: said on screen, when it goes another way than it was picked. The folder is made where it is missing.
+  async take(vis, root, at, told) {
     const dirs = new Set();
     for (const it of vis) { const p = it.dir ? it.dir.split('/') : []; for (let i = 1; i <= p.length; i++) dirs.add(p.slice(0, i).join('/')); }
+    if (told && at) for (const [i, name] of at.split('/').entries()) try { await api('POST', '/api/mkdir', { root, path: at.split('/').slice(0, i).join('/'), name }); } catch (e) { if (e.message !== 'exists') { oops(e); return; } }
     try { for (const d of [...dirs].sort((a, b) => a.split('/').length - b.split('/').length)) await api('POST', '/api/mkdir', { root, path: join(at, dirOf(d)), name: base(d) }).catch((e) => { if (e.message !== 'exists') throw e; }); } catch (e) { oops(e); return; }
     for (const it of vis) this.list.push({ file: it.file, name: it.file.name, root, path: join(at, it.dir), size: it.file.size, sent: 0, st: 'wait' });
-    say(count(vis.length, 'file') + ' to upload');
+    if (told) toast(told); else say(count(vis.length, 'file') + ' to upload');
     this.pump();
   },
   pump() {
@@ -89,7 +126,7 @@ const UP = {
     return by.flat().slice(0, 200);
   },
   jobs() { return this.srv.filter((j) => j.kind !== 'upload' && j.state === 'active'); },
-  draw() { this.key(); if (this.paint) this.paint(); },
+  draw() { this.key(); if (this.paint) this.paint(); if (this.onDraw) this.onDraw(); },
   // The key at the bottom right, only while there is something to show.
   key() {
     const b = $('upkey'), n = this.list.length, jobs = this.jobs(), s = this.sum(), on = !!(n || jobs.length), run = s.run, off = run && (P.asleep || P.down);
@@ -140,7 +177,7 @@ UP.show = () => {
           const act = j.st === 'fail' ? btn('Try again', 'tryk', 'redo', () => UP.retry([j]), { 'aria-label': 'Try again: ' + j.name }) : j.st === 'exists' ? btn('Replace', '', '', () => UP.replaceAll([j]), { 'aria-label': 'Replace: ' + j.name }) : null, off = j.st === 'done' ? null : ibtn((/up|wait|pause/.test(j.st) ? 'Cancel ' : 'Remove ') + j.name, 'x', 'quiet', () => UP.drop([j]));
           if (act) act.of = [j, j.st]; if (off) off.of = [j, 'x'];
           return (j.el = h('li', { class: 'row' }, h('span', { class: 'name', title: UP.where(j) }, j.st === 'up' ? spin() : ic({ done: 'check', wait: 'clock', pause: 'moon' }[j.st] || 'warn'), h('span', { class: 'grow' }, h('span', { class: 't el' }, j.name),
-            h('span', { class: 's el num' + (j.st === 'fail' ? ' bad' : '') }, j.st === 'fail' ? errText(j.err, CARD[j.root]) : j.st === 'pause' && !P.asleep ? "Paused. Can't reach PocketOS." : LINE[j.st] || ''), j.st === 'up' ? bar(0, 'blue') : null)),
+            h('span', { class: 's el num' + (j.st === 'fail' ? ' bad' : '') }, j.st === 'fail' ? (j.err === 'no_space' ? 'No room on ' + CARD[cardOf(j.root)] : errText(j.err)) : j.st === 'pause' && !P.asleep ? "Paused. Can't reach PocketOS." : LINE[j.st] || ''), j.st === 'up' ? bar(0, 'blue') : null)),
           h('span', { class: 'row-actions' }, act, off)));
         }), rows.length < UP.list.length ? h('li', { class: 'muted num' }, 'And ' + (UP.list.length - rows.length).toLocaleString('en') + ' more') : null);
       if (was) { const b = [...list.querySelectorAll('button')].find((x) => x.of && x.of[0] === was[0] && x.of[1] === was[1]); if (b) b.focus({ preventScroll: true }); }

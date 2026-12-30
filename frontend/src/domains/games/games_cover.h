@@ -38,7 +38,9 @@ typedef struct {
     unsigned     serial;   /* a new one for every decode */
 } cover_look_t;
 cover_state_t games_cover_look(SDL_Renderer *r, const game_rom_t *rom, int ask, cover_look_t *out);
-int           games_cover_file(const game_rom_t *rom, char *out, size_t cap);   /* its picture's path (looks at the card) */
+int           games_cover_file(const game_rom_t *rom, char *out, size_t cap);   /* its picture's path for games_cover_job.h (looks at the card) */
+/* A port's screenshot, when the picture above is another one; 0 for every other system. */
+int           games_cover_shot(const game_rom_t *rom, char *out, size_t cap);
 /* Same cache keyed by an image path (review list, previews); NULL while pending. */
 SDL_Texture *games_cover_get_file(SDL_Renderer *r, const char *path);
 void         games_cover_forget_file(const char *path);

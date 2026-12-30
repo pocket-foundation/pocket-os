@@ -11,6 +11,7 @@
 #include "domains/games/games_facts.h"
 #include "domains/games/games_ff.h"
 #include "domains/games/games_hotkeys.h"
+#include "domains/games/games_turbo.h"
 #include "domains/games/games_library.h"
 #include "domains/games/games_open.h"
 #include "domains/games/games_pause.h"
@@ -145,7 +146,7 @@ void game_overlay_load(app_ctx_t *ctx, const wall_ref_t *ref) {
     const game_rom_t *rom = &games_lib_roms(ref->con, NULL)[ref->idx];
     const char *rel = games_lib_rel(rom);
     snprintf(g_rel, sizeof(g_rel), "%s", rel ? rel : "");
-    if (game_overlay_play(ctx, ref->con, c->core_so, rom->path, rom->title) == 0) { games_time_begin(rom); recents_add(REC_GAME, rom->title, c->full_name, rom->path); games_browse_played(); GO.run = GO.pending; }
+    if (game_overlay_play(ctx, ref->con, c->core_so, rom->path, rom->title) == 0) { games_turbo_game(c->folder, g_rel); games_time_begin(rom); recents_add(REC_GAME, rom->title, c->full_name, rom->path); games_browse_played(); GO.run = GO.pending; }
 }
 
 void game_overlay_start_fresh(app_ctx_t *ctx) {
@@ -271,6 +272,7 @@ static void render_playing(app_ctx_t *ctx, SDL_Renderer *r) {
     if (GO.state != STATE_PLAYING && games_open_active()) games_open_free();   /* the menu came up while the game faded in */
     int moved = games_hk_frame(GO.state == STATE_PLAYING);   /* fast forward end, a moment for rewind (games_hotkeys.c) */
     retroarch_tick(GO.state != STATE_PLAYING || moved || games_open_fades());
+    games_turbo_frame(ctx, GO.state == STATE_PLAYING);
     if (retroarch_gave_up()) { games_open_free(); game_overlay_unload(ctx, 0); shell_toast(ctx, "This game could not start", 1); return; }
     if (GO.state == STATE_PLAYING) {            /* paused: the drawer paints its own stage + preview */
         draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, (SDL_Color){0, 0, 0, 255});
@@ -347,7 +349,7 @@ void game_overlay_register(app_ctx_t *shell, void (*reg)(app_ctx_t *, const scre
 }
 
 int game_overlay_direct_ok(app_ctx_t *ctx) {   /* the OSD and toasts stay on the fast path (main_hud.c) */
-    return GO.state == STATE_PLAYING && !g_away && !games_open_active() && !shell_overlay_modal(ctx);
+    return GO.state == STATE_PLAYING && !g_away && !games_open_active() && !shell_overlay_modal(ctx) && !retroarch_gave_up();   /* render_playing() closes it */
 }
 int game_overlay_ref(wall_ref_t *out) { *out = GO.run; return GO.state != STATE_LIBRARY && GO.run.con >= 0; }
 int game_overlay_running(void) { return GO.state != STATE_LIBRARY; }

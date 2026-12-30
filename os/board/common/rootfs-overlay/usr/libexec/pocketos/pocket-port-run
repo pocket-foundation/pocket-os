@@ -7,6 +7,7 @@
 # Called by the S99pocketos-ui supervisor after pocketos-ui exited with code 86. The launch
 # file (written atomically by the UI, core/launcher.c) holds key=value lines:
 #   kind=port   script=/roms/ports/Foo.sh   name=Foo
+#   kind=pico8  script=<a PICO-8 cart>      name=Foo      runs it in the user's own PICO-8 (bios/pico8_64)
 # The runner owns everything between UI exit and UI relaunch:
 #   1. pocket-musicd RELEASE (idempotent; the UI already sent it) so ALSA is free.
 #   2. Port environment: HOME/XDG on the SD card, PortMaster vars, the PocketOS-Gamepad SDL
@@ -27,6 +28,8 @@ export POCKET_MUSIC_SOCK="${POCKET_MUSIC_SOCK:-/run/pocket-musicd.sock}"   # S20
 ENV_D="${POCKET_PORT_ENV_D:-/etc/pocketos/port-env.d}"
 # Scripts may only come from the ports folders (the launch file is root-written, but be strict).
 ALLOWED="${POCKET_PORTS_ROOTS:-/roms/ports /mnt/SD1/roms/ports}"
+CARTS="${POCKET_PICO8_ROOTS:-/roms/pico8 /mnt/SD1/roms/pico8 /mnt/SD2/roms/pico8}"
+PICO8="${POCKET_PICO8:-/mnt/SD1/bios/pico8_64}"      # the user's own copy, pico8.dat beside it
 LOGDIR="$DATA/logs/ports"
 KEEP_LOGS=5
 
@@ -54,7 +57,7 @@ canon() { [ -e "$1" ] && readlink -f "$1"; }   # BusyBox realpath has no -e
 
 [ -f "$LAUNCH" ] || { say "no launch file $LAUNCH"; exit 0; }
 KIND="$(kv kind)"; SCRIPT="$(kv script)"; NAME="$(kv name)"
-if [ "$KIND" != "port" ]; then say "unsupported kind '$KIND'"; result 127 ""; exit 0; fi
+if [ "$KIND" = pico8 ]; then ALLOWED="$CARTS"; elif [ "$KIND" != "port" ]; then say "unsupported kind '$KIND'"; result 127 ""; exit 0; fi
 
 REAL="$(canon "$SCRIPT" 2>/dev/null || true)"
 ok=0
@@ -118,6 +121,7 @@ CONTROL="$PORTS_DIR/PortMaster"
 [ -f "$PORTS_DIR/control.txt" ] && CONTROL="$PORTS_DIR"
 if [ -d "$CONTROL" ]; then
     cp -f "$SHARE/mod_PocketOS.txt" "$CONTROL/" 2>/dev/null
+    case "$REAL" in */PortMaster.sh) sh "${0%/*}/pocket-portmaster-theme" "$CONTROL" ;; esac   # its own app in our look
     # Older PortMaster scripts (e.g. GTA VC) source control.txt without sourcing mod_${CFW_NAME}.txt,
     # leaving $sdl_controllerconfig at ~470 KB (E2BIG on export). Hook mod_PocketOS.txt into control.txt.
     if [ -f "$CONTROL/control.txt" ] && ! grep -q 'mod_PocketOS.txt' "$CONTROL/control.txt" 2>/dev/null; then
@@ -169,7 +173,13 @@ rm -f "$RUN/port-rest" "$RUN/port-quit"
 cd "$PORTS_DIR" || cd /
 up() { local u; read -r u _ < /proc/uptime; echo "${u%%.*}"; }   # the wall clock may be set meanwhile
 T0="$(up)"
-setsid bash -c 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; exec bash "$0"' "$REAL" >> "$LOG" 2>&1 < /dev/null &
+RUNNER=(bash "$REAL")
+if [ "$KIND" = pico8 ]; then
+    # Its settings and saves stay on the card. 768 = 6 x its 128 pixels, in the middle of our 1024 x 768.
+    mkdir -p "$DATA/pico8"
+    RUNNER=("$PICO8" -home "$DATA/pico8" -root_path "$PORTS_DIR" -draw_rect 128,0,768,768 -run "$REAL")
+fi
+setsid bash -c 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; exec "$@"' port "${RUNNER[@]}" >> "$LOG" 2>&1 < /dev/null &
 PGID=$!
 echo "$PGID" > "$RUN/port.pgid"
 say "started '$NAME' pgid=$PGID log=$LOG"

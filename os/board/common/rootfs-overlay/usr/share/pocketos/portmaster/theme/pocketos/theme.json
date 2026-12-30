@@ -1,0 +1,937 @@
+{
+ "#info": {
+  "version": 1,
+  "name": "PocketOS",
+  "creator": "PocketOS",
+  "description": "PortMaster in the look of PocketOS."
+ },
+ "#base": {
+  "font": "SpaceGrotesk-Medium.ttf",
+  "font-scale": "auto",
+  "font-override[ja_JP]": "NotoSansJP-Regular.ttf",
+  "font-override[zh_TW]": "NotoSansTC-Regular.ttf",
+  "font-override[zh_CN]": "NotoSansSC-Regular.ttf",
+  "font-override[zh_HK]": "NotoSansHK-Regular.ttf",
+  "font-override[ko_KR]": "NotoSansKR-Regular.ttf",
+  "font-override[ru_RU|uk_UA]": "Inter-Regular.ttf",
+  "line-height-scale[ja_JP|zh_TW|zh_CN|zh_HK|ko_KR]": 0.8
+ },
+ "#pallet": {
+  "bg": "#050a17",
+  "text": "#f6f6fa",
+  "muted": "#b4b9c9",
+  "plate": "#f6f6fa",
+  "plate_ink": "#1a1e2a",
+  "accent": "#c4432d",
+  "surface": "#1b1e2c",
+  "track": "#2a2e40",
+  "ok": "#7ccf74",
+  "warn": "#f0c93a"
+ },
+ "#resources": {
+  "key_A.png": {
+   "name": "_A"
+  },
+  "key_B.png": {
+   "name": "_B"
+  },
+  "key_X.png": {
+   "name": "_X"
+  },
+  "key_Y.png": {
+   "name": "_Y"
+  },
+  "key_START.png": {
+   "name": "_START"
+  },
+  "key_SELECT.png": {
+   "name": "_SELECT"
+  },
+  "key_L.png": {
+   "name": "_L"
+  },
+  "key_R.png": {
+   "name": "_R"
+  },
+  "key_UP.png": {
+   "name": "_UP"
+  },
+  "key_DOWN.png": {
+   "name": "_DOWN"
+  },
+  "key_LEFT.png": {
+   "name": "_LEFT"
+  },
+  "key_RIGHT.png": {
+   "name": "_RIGHT"
+  },
+  "box_UNCHECKED.png": {
+   "name": "_UNCHECKED"
+  },
+  "box_CHECKED.png": {
+   "name": "_CHECKED"
+  },
+  "cap60.png": {},
+  "cap72.png": {},
+  "cap56.png": {},
+  "panel.png": {},
+  "batt.png": {},
+  "barmask.png": {},
+  "portmaster.png": {},
+  "shotmask.png": {},
+  "shotmask_s.png": {},
+  "no-image.png": {
+   "name": "NO_IMAGE"
+  }
+ },
+ "#elements": {
+  "bg": {
+   "area": [
+    0.0,
+    0.0,
+    1.0,
+    1.0
+   ],
+   "fill": "bg"
+  },
+  "brand": {
+   "area": [
+    0.03125,
+    0.0,
+    0.2168,
+    0.09896
+   ],
+   "text": "PortMaster",
+   "font-size": 20,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf"
+  },
+  "crumb": {
+   "area": [
+    0.21875,
+    0.00521,
+    0.74219,
+    0.09896
+   ],
+   "text": "/ {scene.title}",
+   "font-size": 14,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "clock": {
+   "area": [
+    0.68359,
+    0.0,
+    0.87305,
+    0.09896
+   ],
+   "text": "{system.time_24hr}",
+   "font-size": 14,
+   "font-color": "text",
+   "align": "midright",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf"
+  },
+  "battery": {
+   "area": [
+    0.88672,
+    0.02474,
+    0.95898,
+    0.07422
+   ],
+   "text": "{if:!system.battery_level:N/A}{system.battery_level}{endif}",
+   "font-size": 13,
+   "font-color": "text",
+   "align": "center",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf",
+   "image": "{if:!system.battery_level:N/A}batt.png{endif}"
+  },
+  "button_bar": {
+   "area": [
+    0.01758,
+    0.92448,
+    0.77148,
+    0.98177
+   ],
+   "font-size": 14,
+   "font-color": "text",
+   "align": "midleft",
+   "bar": [
+    "_A",
+    "Accept",
+    "_B",
+    "Back"
+   ],
+   "bar-space": 10
+  }
+ },
+ "main_menu": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "option_list": {
+   "area": [
+    0.03125,
+    0.13021,
+    0.54688,
+    0.89844
+   ],
+   "font-size": 18,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "text-wrap": false,
+   "item-size": 72,
+   "item-spacer": 8,
+   "select-fill": "plate",
+   "select-color": "plate_ink",
+   "no-select-color": "muted",
+   "inactive-select-color": "plate_ink",
+   "pointer": "cap72.png",
+   "pointer-fit": "row",
+   "pointer-attach": "list",
+   "pointer-align": [
+    "midleft",
+    "midright"
+   ],
+   "pointer-mirror": true,
+   "pointer-mirror-x": true,
+   "autoscroll": "slide",
+   "scroll-speed": 30,
+   "scroll-delay-start": 900,
+   "scroll-delay-end": 900,
+   "list": [],
+   "options": []
+  },
+  "icon": {
+   "area": [
+    0.66406,
+    0.22135,
+    0.85156,
+    0.47135
+   ],
+   "image": "portmaster.png"
+  },
+  "tip": {
+   "area": [
+    0.58594,
+    0.5026,
+    0.92969,
+    0.625
+   ],
+   "text": "{scene.tooltip}",
+   "font-size": 14,
+   "font-color": "muted",
+   "align": "midtop",
+   "text-clip": true,
+   "text-wrap": true
+  },
+  "free": {
+   "area": [
+    0.77344,
+    0.91146,
+    0.96875,
+    1.0
+   ],
+   "text": "{system.free_space} free",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midright",
+   "text-clip": true
+  }
+ },
+ "option_menu": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "#element:crumb": {},
+  "option_list": {
+   "area": [
+    0.03125,
+    0.125,
+    0.57812,
+    0.90104
+   ],
+   "font-size": 15,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "text-wrap": false,
+   "item-size": 60,
+   "item-spacer": 4,
+   "select-fill": "plate",
+   "select-color": "plate_ink",
+   "no-select-color": "muted",
+   "inactive-select-color": "plate_ink",
+   "pointer": "cap60.png",
+   "pointer-fit": "row",
+   "pointer-attach": "list",
+   "pointer-align": [
+    "midleft",
+    "midright"
+   ],
+   "pointer-mirror": true,
+   "pointer-mirror-x": true,
+   "autoscroll": "slide",
+   "scroll-speed": 30,
+   "scroll-delay-start": 900,
+   "scroll-delay-end": 900,
+   "list": [],
+   "options": []
+  },
+  "tip": {
+   "area": [
+    0.61719,
+    0.14062,
+    0.96875,
+    0.52083
+   ],
+   "text": "{scene.tooltip}",
+   "font-size": 14,
+   "font-color": "muted",
+   "align": "topleft",
+   "text-clip": true,
+   "text-wrap": true
+  },
+  "ver": {
+   "area": [
+    0.61719,
+    0.91146,
+    0.96875,
+    1.0
+   ],
+   "text": "PortMaster {system.portmaster_version}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midright",
+   "text-clip": true
+  }
+ },
+ "ports_list": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "#element:crumb": {},
+  "ports_list": {
+   "area": [
+    0.03125,
+    0.125,
+    0.39062,
+    0.90104
+   ],
+   "font-size": 15,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "text-wrap": false,
+   "item-size": 60,
+   "item-spacer": 4,
+   "select-fill": "plate",
+   "select-color": "plate_ink",
+   "no-select-color": "muted",
+   "inactive-select-color": "plate_ink",
+   "pointer": "cap60.png",
+   "pointer-fit": "row",
+   "pointer-attach": "list",
+   "pointer-align": [
+    "midleft",
+    "midright"
+   ],
+   "pointer-mirror": true,
+   "pointer-mirror-x": true,
+   "autoscroll": "slide",
+   "scroll-speed": 30,
+   "scroll-delay-start": 900,
+   "scroll-delay-end": 900
+  },
+  "shot": {
+   "area": [
+    0.42188,
+    0.125,
+    0.96875,
+    0.67188
+   ],
+   "image": "{if:!port_info.name:NOTHING}{port_info.image}{endif}",
+   "image-mode": "fit"
+  },
+  "shotm": {
+   "area": [
+    0.42188,
+    0.125,
+    0.96875,
+    0.67188
+   ],
+   "image": "{if:!port_info.name:NOTHING}shotmask.png{endif}"
+  },
+  "none": {
+   "area": [
+    0.42188,
+    0.36458,
+    0.96875,
+    0.41667
+   ],
+   "text": "{if:port_info.name:NOTHING}Nothing to show{endif}",
+   "font-size": 18,
+   "font-color": "text",
+   "align": "center",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf"
+  },
+  "none1": {
+   "area": [
+    0.46094,
+    0.42969,
+    0.92969,
+    0.54688
+   ],
+   "text": "{if:ports_list.total_ports:0}Connect to Wi-Fi, then open PortMaster again{endif}",
+   "font-size": 14,
+   "font-color": "muted",
+   "align": "midtop",
+   "text-clip": true,
+   "text-wrap": true
+  },
+  "title": {
+   "area": [
+    0.42188,
+    0.6849,
+    0.96875,
+    0.73698
+   ],
+   "text": "{if:!port_info.name:NOTHING}{port_info.title}{endif}",
+   "font-size": 18,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf",
+   "autoscroll": "marquee"
+  },
+  "st_ok": {
+   "area": [
+    0.42188,
+    0.73958,
+    0.66406,
+    0.77865
+   ],
+   "text": "{if:port_info.ready_to_run:Ready to Run}Ready to play{endif}",
+   "font-size": 13,
+   "font-color": "ok",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "st_no": {
+   "area": [
+    0.42188,
+    0.73958,
+    0.66406,
+    0.77865
+   ],
+   "text": "{if:port_info.ready_to_run:Requires Files}Needs game files{endif}",
+   "font-size": 13,
+   "font-color": "warn",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "facts": {
+   "area": [
+    0.64453,
+    0.73958,
+    0.96875,
+    0.77865
+   ],
+   "text": "{if:port_info.genres}{port_info.download_size}  ·  {port_info.genres}{endif}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midright",
+   "text-clip": true
+  },
+  "desc": {
+   "area": [
+    0.42188,
+    0.78646,
+    0.96875,
+    0.88802
+   ],
+   "text": "{if:!port_info.name:NOTHING}{port_info.description}{endif}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "topleft",
+   "text-clip": true,
+   "text-wrap": true,
+   "autoscroll": "marquee",
+   "scroll-speed": 60,
+   "scroll-delay-start": 2500,
+   "scroll-delay-end": 2500
+  },
+  "count": {
+   "area": [
+    0.77344,
+    0.91146,
+    0.96875,
+    1.0
+   ],
+   "text": "{ports_list.position} / {ports_list.filter_ports}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midright",
+   "text-clip": true
+  }
+ },
+ "port_info": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "#element:crumb": {},
+  "shot": {
+   "area": [
+    0.03125,
+    0.125,
+    0.57812,
+    0.67188
+   ],
+   "image": "{port_info.image}",
+   "image-mode": "fit"
+  },
+  "shotm": {
+   "area": [
+    0.03125,
+    0.125,
+    0.57812,
+    0.67188
+   ],
+   "image": "shotmask.png"
+  },
+  "title": {
+   "area": [
+    0.60938,
+    0.125,
+    0.96875,
+    0.18229
+   ],
+   "text": "{port_info.title}",
+   "font-size": 20,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf",
+   "autoscroll": "marquee"
+  },
+  "by": {
+   "area": [
+    0.60938,
+    0.1849,
+    0.96875,
+    0.22396
+   ],
+   "text": "{if:port_info.porter}by {port_info.porter}{endif}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "st_ok": {
+   "area": [
+    0.60938,
+    0.26042,
+    0.96875,
+    0.30469
+   ],
+   "text": "{if:port_info.ready_to_run:Ready to Run}Ready to play{endif}",
+   "font-size": 14,
+   "font-color": "ok",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "st_no": {
+   "area": [
+    0.60938,
+    0.26042,
+    0.96875,
+    0.30469
+   ],
+   "text": "{if:port_info.ready_to_run:Requires Files}Needs your own game files{endif}",
+   "font-size": 14,
+   "font-color": "warn",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "size": {
+   "area": [
+    0.60938,
+    0.3151,
+    0.96875,
+    0.35417
+   ],
+   "text": "{if:port_info.install_size}{port_info.install_size}{else}{port_info.download_size}{endif}  ·  {port_info.genres}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midleft",
+   "text-clip": true,
+   "autoscroll": "marquee"
+  },
+  "free": {
+   "area": [
+    0.60938,
+    0.35938,
+    0.96875,
+    0.39844
+   ],
+   "text": "{system.free_space} free on the card",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midleft",
+   "text-clip": true
+  },
+  "run": {
+   "area": [
+    0.60938,
+    0.40365,
+    0.96875,
+    0.44271
+   ],
+   "text": "{if:port_info.runtime}Uses {port_info.runtime}{endif}",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midleft",
+   "text-clip": true,
+   "autoscroll": "marquee"
+  },
+  "how": {
+   "area": [
+    0.60938,
+    0.47656,
+    0.96875,
+    0.67188
+   ],
+   "text": "{if:port_info.ready_to_run:Requires Files}{port_info.instructions}{endif}",
+   "font-size": 13,
+   "font-color": "text",
+   "align": "topleft",
+   "text-clip": true,
+   "text-wrap": true
+  },
+  "desc": {
+   "area": [
+    0.03125,
+    0.69792,
+    0.96875,
+    0.89844
+   ],
+   "text": "{port_info.description}",
+   "font-size": 14,
+   "font-color": "text",
+   "align": "topleft",
+   "text-clip": true,
+   "text-wrap": true,
+   "autoscroll": "marquee"
+  }
+ },
+ "port_instructions": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "#element:crumb": {},
+  "title": {
+   "area": [
+    0.03125,
+    0.125,
+    0.96875,
+    0.18229
+   ],
+   "text": "{port_info.title}",
+   "font-size": 18,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf"
+  },
+  "port_instructions": {
+   "area": [
+    0.03125,
+    0.20312,
+    0.87891,
+    0.89844
+   ],
+   "text": "{port_instructions.text}",
+   "font-size": 14,
+   "font-color": "text",
+   "align": "topleft",
+   "text-clip": true,
+   "text-wrap": true,
+   "scrollable": true
+  }
+ },
+ "filter_list": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "filter_list": {
+   "area": [
+    0.1875,
+    0.125,
+    0.8125,
+    0.90104
+   ],
+   "font-size": 14,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "text-wrap": false,
+   "item-size": 56,
+   "item-spacer": 4,
+   "select-fill": "plate",
+   "select-color": "plate_ink",
+   "no-select-color": "muted",
+   "inactive-select-color": "text",
+   "pointer": "cap56.png",
+   "pointer-fit": "row",
+   "pointer-attach": "list",
+   "pointer-align": [
+    "midleft",
+    "midright"
+   ],
+   "pointer-mirror": true,
+   "pointer-mirror-x": true,
+   "autoscroll": "slide",
+   "scroll-speed": 30,
+   "scroll-delay-start": 900,
+   "scroll-delay-end": 900,
+   "list": []
+  },
+  "crumb": {
+   "area": [
+    0.21875,
+    0.00521,
+    0.74219,
+    0.09896
+   ],
+   "text": "/ Filters",
+   "font-size": 14,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true
+  }
+ },
+ "featured_ports_list": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "#element:crumb": {},
+  "option_list": {
+   "area": [
+    0.03125,
+    0.13021,
+    0.54688,
+    0.89844
+   ],
+   "font-size": 18,
+   "font-color": "text",
+   "align": "midleft",
+   "text-clip": true,
+   "text-wrap": false,
+   "item-size": 72,
+   "item-spacer": 8,
+   "select-fill": "plate",
+   "select-color": "plate_ink",
+   "no-select-color": "muted",
+   "inactive-select-color": "plate_ink",
+   "pointer": "cap72.png",
+   "pointer-fit": "row",
+   "pointer-attach": "list",
+   "pointer-align": [
+    "midleft",
+    "midright"
+   ],
+   "pointer-mirror": true,
+   "pointer-mirror-x": true,
+   "autoscroll": "slide",
+   "scroll-speed": 30,
+   "scroll-delay-start": 900,
+   "scroll-delay-end": 900,
+   "list": []
+  },
+  "pic": {
+   "area": [
+    0.58594,
+    0.14323,
+    0.96875,
+    0.52604
+   ],
+   "image": "{featured_ports.image}",
+   "image-mode": "fit"
+  },
+  "tip": {
+   "area": [
+    0.58594,
+    0.54688,
+    0.96875,
+    0.72917
+   ],
+   "text": "{featured_ports.description}",
+   "font-size": 14,
+   "font-color": "muted",
+   "align": "topleft",
+   "text-clip": true,
+   "text-wrap": true
+  }
+ },
+ "message_window": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "icon": {
+   "area": [
+    0.40625,
+    0.25521,
+    0.59375,
+    0.50521
+   ],
+   "image": "{if:!menu.selected}portmaster.png{endif}{if:menu.selected:update-ports}portmaster.png{endif}",
+   "image-mode": "fit"
+  },
+  "shot": {
+   "area": [
+    0.30469,
+    0.14062,
+    0.69531,
+    0.53125
+   ],
+   "image": "{if:menu.selected:install}{port_info.image}{endif}{if:menu.selected:install-rtr}{port_info.image}{endif}{if:menu.selected:uninstall}{port_info.image}{endif}{if:menu.selected:featured-ports}{port_info.image}{endif}",
+   "image-mode": "fit"
+  },
+  "shotm": {
+   "area": [
+    0.30469,
+    0.14062,
+    0.69531,
+    0.53125
+   ],
+   "image": "{if:menu.selected:install}shotmask_s.png{endif}{if:menu.selected:install-rtr}shotmask_s.png{endif}{if:menu.selected:uninstall}shotmask_s.png{endif}{if:menu.selected:featured-ports}shotmask_s.png{endif}"
+  },
+  "title": {
+   "area": [
+    0.10938,
+    0.55208,
+    0.89062,
+    0.61198
+   ],
+   "text": "{if:menu.selected:install}{port_info.title}{endif}{if:menu.selected:install-rtr}{port_info.title}{endif}{if:menu.selected:uninstall}{port_info.title}{endif}{if:menu.selected:featured-ports}{port_info.title}{endif}{if:!menu.selected}Getting ready{endif}{if:menu.selected:update-ports}Getting the newest list{endif}",
+   "font-size": 19,
+   "font-color": "text",
+   "align": "center",
+   "text-clip": true,
+   "font": "SpaceGrotesk-Bold.ttf"
+  },
+  "progress_bar": {
+   "area": [
+    0.22656,
+    0.65104,
+    0.77344,
+    0.67188
+   ],
+   "fill": "track",
+   "progress-fill": "plate"
+  },
+  "mask": {
+   "area": [
+    0.22656,
+    0.65104,
+    0.77344,
+    0.67188
+   ],
+   "image": "barmask.png",
+   "patch": [
+    9,
+    0,
+    9,
+    0
+   ]
+  },
+  "amount": {
+   "area": [
+    0.22656,
+    0.6875,
+    0.77344,
+    0.72917
+   ],
+   "text": "{system.progress_amount}",
+   "font-size": 13,
+   "font-color": "text",
+   "align": "center",
+   "text-clip": true
+  },
+  "message_text": {
+   "area": [
+    0.12891,
+    0.77083,
+    0.87109,
+    0.80729
+   ],
+   "text": "",
+   "font-size": 13,
+   "font-color": "muted",
+   "align": "midbottom",
+   "text-clip": true,
+   "text-wrap": true
+  }
+ },
+ "message_box": {
+  "#element:bg": {},
+  "#element:brand": {},
+  "#element:clock": {},
+  "#element:battery": {},
+  "#element:button_bar": {},
+  "panel": {
+   "area": [
+    0.16797,
+    0.29167,
+    0.83203,
+    0.68229
+   ],
+   "image": "panel.png",
+   "patch": [
+    34,
+    34,
+    34,
+    34
+   ]
+  },
+  "message_text": {
+   "area": [
+    0.20703,
+    0.33073,
+    0.79297,
+    0.64323
+   ],
+   "text": "",
+   "font-size": 16,
+   "font-color": "text",
+   "align": "center",
+   "text-clip": true,
+   "text-wrap": true
+  }
+ },
+ "blank": {
+  "#element:bg": {}
+ }
+}

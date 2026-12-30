@@ -195,7 +195,7 @@ void ra_show_forget(void) {
 int ra_show_into(long off, int w, int h, int stride) {
     int tw, th;
     ra_hw_size(&tw, &th);
-    if (!ra_show_on() || w != tw || h > th) return 0;
+    if (!ra_show_on() || w != tw || h > th || !ra_hw_top_down()) return 0;   /* the panel would show it upside down (N64) */
     h = th;
     page_t *p = known(S.own, off, w, h, stride);
     if (!p) {

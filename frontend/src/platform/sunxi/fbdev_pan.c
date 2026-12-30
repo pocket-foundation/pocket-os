@@ -46,6 +46,7 @@ static int pan_thread(void *arg) {
         void (*ready)(void *) = g_req[0].ready, *ready_arg = g_req[0].arg;
         SDL_UnlockMutex(g_mx);
         if (ready) ready(ready_arg);
+        vblank_hold();
         pan_to(page, w, h);        /* blocks until the vblank that shows it */
         SDL_LockMutex(g_mx);
         for (int i = 1; i < g_reqs; ++i) g_req[i - 1] = g_req[i];

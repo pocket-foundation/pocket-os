@@ -17,6 +17,7 @@
 #include "core/launcher.h"
 #include "core/open_request.h"
 #include "core/prefs.h"
+#include "core/recents.h"
 #include "domains/media/media_session.h"
 
 #include <stdio.h>
@@ -52,14 +53,14 @@ void game_overlay_launch(app_ctx_t *ctx, const wall_ref_t *ref, int fresh) {
     games_reel_switch_fresh();
     if (games_open_active()) return;
     GO.fresh = fresh; GO.at = GO.ask_at; GO.ask_at = -1;   /* kept while the bios sheet asks */
-    const game_console_t *c = games_lib_console(ref->con);
     const game_rom_t *rom = &games_lib_roms(ref->con, NULL)[ref->idx];
     char err[128] = "";
-    if (c->launch == GAME_LAUNCH_PORT) {
+    if (games_own_program(ref->con)) {
         if (ref != &g_port) g_port = *ref;
         if (shell_ask_backup(ctx, "Stop and start", port_go)) return;
         int con, sel;
         games_browse_cursor(&con, &sel);
+        if (con == WALL_TAB_REC && !recents_paused()) sel = 0;   /* it is the newest one when the page is back */
         if (games_port_launch(rom->path, rom->title, con, sel, err, sizeof(err)) != 0)
             shell_toast(ctx, err[0] ? err : "Could not start port", 1);
         else { game_overlay_music_started(); launcher_hold(1); game_overlay_open_then(ctx, ref, THEN_PORT); }
@@ -80,7 +81,7 @@ static void switched(app_ctx_t *ctx) {
     GO.then = THEN_START; GO.spot = SPOT_NONE; GO.at = -1; GO.fresh = 0;
     game_overlay_unload(ctx, 0);
     shell_set_fullscreen(ctx, 1);
-    int ready = games_lib_console(rom->con)->launch != GAME_LAUNCH_PORT && games_bios_launch(rom->con, rom->path, files, sizeof(files), &hle) == BIOS_OK;
+    int ready = !games_own_program(rom->con) && games_bios_launch(rom->con, rom->path, files, sizeof(files), &hle) == BIOS_OK;
     if (ready) game_overlay_load(ctx, &GO.pending);
     games_open_load_end();
     if (GO.state != STATE_LIBRARY) games_browse_follow(&GO.pending);   /* leaving it goes back to its own place */
@@ -142,7 +143,7 @@ int game_overlay_recents_key(app_ctx_t *ctx) {
         return 0;
     }
     int play = GO.state == STATE_PLAYING;
-    if (!games_pause_switch(play)) { shell_toast(ctx, "No other game played yet", 0); return 0; }
+    if (!games_pause_switch(play)) { shell_toast(ctx, "No other game to switch to", 0); return 0; }
     if (play) { GO.state = STATE_PAUSE; GO.sram_at = (SDL_GetTicks() + 500) | 1u; }   /* a slow card would hold the reel up */
     return 0;
 }

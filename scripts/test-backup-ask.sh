@@ -35,7 +35,7 @@ is() {   # <what> <name> <wanted line in the log, or "-" for none of them>
     elif [ "${got% }" = "$3" ]; then echo "ok    $1"; else echo "WRONG $1: '$got', wanted '$3'"; bad=1; fi
 }
 P="power-long,wait,right,right"
-G="b,wait,b,wait,b,wait,left,left,left,left,left,left,wait,a,wait,wait,right,wait,a,wait,wait"   # Home > Games > the ports, the backup goes on
+G="b,wait,b,wait,b,wait,left,left,left,left,left,left,wait,a,wait,wait,right,wait,right,wait,right,wait,right,wait,a,wait,wait"   # Home > Games > the ports, the backup goes on
 run page  "$RUN" &
 run ask   "$RUN,$P,right,a" &
 run keep  "$RUN,$P,right,a,wait,a" &

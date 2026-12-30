@@ -8,7 +8,7 @@
 //! client disconnect removes the part file (Drop guard), so a completed file
 //! is never left truncated.
 
-use super::files::statvfs;
+use super::files::check_space;
 use super::{ApiError, ApiResult, Ctx};
 use crate::auth::Session;
 use crate::rng;
@@ -61,6 +61,15 @@ impl PartGuard {
     }
 }
 
+/// The reason a write ended: a card that got full meanwhile is named as that.
+fn why(e: &std::io::Error, other: &'static str) -> &'static str {
+    match e.raw_os_error() {
+        Some(libc::ENOSPC) => "no_space",
+        Some(libc::EROFS) => "read_only",
+        _ => other,
+    }
+}
+
 impl Drop for PartGuard {
     fn drop(&mut self) {
         if let Some(p) = self.part.take() {
@@ -106,10 +115,7 @@ pub async fn check(
             return Err(ApiError::new(StatusCode::CONFLICT, "exists"));
         }
     }
-    let free = statvfs(&e.parent).map_or(0, |(f, _)| f);
-    if free < q.size.saturating_add(app.cfg.free_reserve) {
-        return Err(ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "no_space"));
-    }
+    check_space(&e.parent, q.size, app.cfg.free_reserve)?;
     if app.uploads.full() {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "too_many_uploads").retry(2));
     }
@@ -140,10 +146,7 @@ pub async fn upload(
             return Err(ApiError::new(StatusCode::CONFLICT, "exists"));
         }
     }
-    let free = statvfs(&e.parent).map_or(0, |(f, _)| f);
-    if free < total.saturating_add(app.cfg.free_reserve) {
-        return Err(ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "no_space"));
-    }
+    check_space(&e.parent, total, app.cfg.free_reserve)?;
     let dir_rel = rel_of(&e.root, &e.parent);
     let up = app
         .uploads
@@ -184,20 +187,20 @@ pub async fn upload(
         if received > total {
             return Err(g.fail(StatusCode::PAYLOAD_TOO_LARGE, "body_exceeds_length"));
         }
-        if w.write_all(&data).await.is_err() {
-            return Err(g.fail(StatusCode::INSUFFICIENT_STORAGE, "write_failed"));
+        if let Err(e) = w.write_all(&data).await {
+            return Err(g.fail(StatusCode::INSUFFICIENT_STORAGE, why(&e, "write_failed")));
         }
         up.bytes.store(received, Ordering::Relaxed);
     }
     if received != total {
         return Err(g.fail(StatusCode::BAD_REQUEST, "short_body"));
     }
-    if w.flush().await.is_err() {
-        return Err(g.fail(StatusCode::INSUFFICIENT_STORAGE, "write_failed"));
+    if let Err(e) = w.flush().await {
+        return Err(g.fail(StatusCode::INSUFFICIENT_STORAGE, why(&e, "write_failed")));
     }
     let f = w.into_inner();
-    if f.sync_all().await.is_err() {
-        return Err(g.fail(StatusCode::INSUFFICIENT_STORAGE, "sync_failed"));
+    if let Err(e) = f.sync_all().await {
+        return Err(g.fail(StatusCode::INSUFFICIENT_STORAGE, why(&e, "sync_failed")));
     }
     drop(f);
     let on_disk = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(u64::MAX);

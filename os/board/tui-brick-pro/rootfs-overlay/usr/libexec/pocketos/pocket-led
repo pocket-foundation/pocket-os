@@ -12,7 +12,8 @@
 #
 #   pocket-led boot                    fresh state + battery from sysfs, then apply (S11pocket-led)
 #   pocket-led apply                   re-read leds.conf and program the LEDs
-#   pocket-led state on|off ok|low|critical  screen + battery in one call (the UI)
+#   pocket-led state on|off ok|low|critical [f1|f2]  screen + battery in one call (the UI);
+#                                      f1 / f2: that key's light blinks (turbo in a game)
 #   pocket-led screen-off | screen-on  screen state ("lights when screen off")
 #   pocket-led battery ok|low|critical low-battery state ("low battery lights")
 #   pocket-led sleep | wake            suspend: always dark; wake re-applies
@@ -117,6 +118,19 @@ breath_start() {
     echo $! > "$BREATH_PID"
 }
 
+# blink_start: the light of one key goes dark and back, about 4 times a second, the rest stands.
+# The key's own LED only (not the shoulder that shares its colour). Same loop as the breath.
+blink_start() {   # f1|f2 colours...
+    breath_stop
+    led=$FRAME_F1; [ "$1" = f2 ] && led=$FRAME_F2
+    shift
+    a=$(frame_str "$@"); b=$(echo "$a" | awk -v k="$led" '{ $(k + 1) = "000000"; print }')
+    setsid sh -c 'trap "exit 0" TERM
+        while :; do echo "$2 " > "$3"; sleep 0.13; echo "$1 " > "$3"; sleep 0.13; done' \
+        sh "$a" "$b" "$A/frame_hex" </dev/null >/dev/null 2>&1 &
+    echo $! > "$BREATH_PID"
+}
+
 # The driver's thread sends the whole frame again every 16 ms, dark or not: 42
 # interrupts a second, which keep cpu0 out of deep sleep. It skips the send while anim_frames_enable is 1 and
 # effect_enable is 0 (read from trimui_ledc_run_thread in the vendor kernel).
@@ -205,6 +219,8 @@ apply() {
     zones_off
     set -- "${1:-000000}" "${2:-000000}" "${3:-000000}" "${4:-000000}" "${5:-000000}"
     frame "$@"
+    b=$(state_get blink 0)
+    [ "$b" != 0 ] && [ "$screen" = on ] && { blink_start "$b" "$@"; return; }
     # Screen off: breathe holds the steady colour (no loop while the screen is off).
     [ "$effect" = 2 ] && [ "$screen" = on ] && breath_start "$@" "$duration"
 }
@@ -252,7 +268,9 @@ case "$1" in
     state)
         case "$2" in on|off) ;; *) exit 2 ;; esac
         case "$3" in ok|low|critical) ;; *) exit 2 ;; esac
-        state_set screen "$2"; state_set battery "$3"; state_set sleep 0; apply ;;
+        state_set screen "$2"; state_set battery "$3"; state_set sleep 0
+        case "$4" in f1|f2) state_set blink "$4" ;; *) state_set blink 0 ;; esac
+        apply ;;
     screen-off) state_set screen off; apply ;;
     screen-on) state_set screen on; apply ;;
     battery)
@@ -261,6 +279,6 @@ case "$1" in
     wake) state_set sleep 0; apply ;;
     off) dark ;;
     identify) identify ;;
-    *) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 exit 0

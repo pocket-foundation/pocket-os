@@ -10,6 +10,7 @@
 #include "domains/games/games_facts.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_look.h"
+#include "domains/games/games_ports.h"
 #include "domains/games/games_spot.h"
 #include "domains/games/games_ui.h"
 
@@ -35,6 +36,7 @@ int games_cell_named(SDL_Renderer *r, const game_rom_t *rom) {
 
 static void mat(SDL_Renderer *r, const theme_t *th, const gcell_t *c, int con, int kind) {
     if (!ui_console()) { draw_rect(r, 0, 0, c->w, c->h, kind == K_NAME ? th->surface : th->track); return; }
+    if (con == games_ports_con()) { draw_rect(r, 0, 0, c->w, c->h, glook_plain(th)); return; }   /* covers of every shape: a calm one */
     int pat = glook_pat(con);
     SDL_Color fill = fun_fam(th, glook_fam(con))->deep;
     glook_mat(r, 0, 0, c->w, c->h, 0, fill, pat, glook_pat_ink(th, pat == GPAT_DOTS ? 12 : 8), fill);
@@ -45,7 +47,8 @@ static void art(SDL_Renderer *r, const gcell_t *c, const game_rom_t *rom) {
     SDL_Rect src;
     if (!games_cover_get_src(r, rom, &src) || src.w <= 0 || src.h <= 0) return;
     float shape = (float)src.w * (float)c->h / ((float)src.h * (float)c->w);
-    if (c->name_px && shape > 0.92f && shape < 1.08f) glook_art_fill(r, 0, 0, c->w, c->h, rom);
+    float slack = rom->con == games_ports_con() ? 0.01f : 0.08f;   /* a port shows a screenshot: nothing of it is cut */
+    if (c->name_px && shape > 1.0f - slack && shape < 1.0f + slack) glook_art_fill(r, 0, 0, c->w, c->h, rom);
     else glook_art(r, c->pad, c->pad, c->w - 2 * c->pad, c->h - 2 * c->pad, rom);
 }
 

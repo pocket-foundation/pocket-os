@@ -1,0 +1,113 @@
+Shadows that came and went: glCopyImageSubData() does not wait for the drawing before it on the PowerVR GE8300.
+Also a macro name that switched off glClearBufferfv() and glProgramBinary() (kept shaders were never loaded),
+and deleted textures leave every unit.
+Signed-off-by: PocketOS
+
+--- a/libretro-common/glsm/glsm.c	2026-12-30 19:59:12
++++ b/libretro-common/glsm/glsm.c	2026-12-30 19:59:12
+@@ -269,6 +269,7 @@
+ static bool copy_image_support = 0;
+ static struct gl_program_uniforms program_uniforms[MAX_UNIFORMS][MAX_UNIFORMS];
+ static struct gl_framebuffers* framebuffers[MAX_FRAMEBUFFERS];
++static int framebuffers_end;   /* one behind the highest in use so far */
+ 
+ static GLenum active_texture;
+ static int window_first = 0;
+@@ -1093,11 +1094,15 @@
+ #endif
+    int i, p;
+    for (i = 0; i < n; ++i) {
+-      if (textures[i] == gl_state.bind_textures.ids[active_texture]) {
+-         gl_state.bind_textures.ids[active_texture] = 0;
+-         gl_state.bind_textures.target[active_texture] = GL_TEXTURE_2D;
++      /* PocketOS: out of every unit, as OpenGL does it. The next texture often gets the same name, and is then
++       * taken for already bound. */
++      for (p = 0; p < (int)(sizeof gl_state.bind_textures.ids / sizeof gl_state.bind_textures.ids[0]); ++p) {
++         if (textures[i] == gl_state.bind_textures.ids[p]) {
++            gl_state.bind_textures.ids[p] = 0;
++            gl_state.bind_textures.target[p] = GL_TEXTURE_2D;
++         }
+       }
+-      for (p = 0; p < MAX_FRAMEBUFFERS; ++p) {
++      for (p = 0; p < framebuffers_end; ++p) {   /* not all 128000 of them for each texture */
+          if (framebuffers[p] != NULL) {
+             if (framebuffers[p]->color_attachment == textures[i])
+                framebuffers[p]->color_attachment = 0;
+@@ -2013,7 +2018,7 @@
+    log_cb(RETRO_LOG_INFO, "glClearBufferfv.\n");
+ #endif
+    bindFBO(GL_FRAMEBUFFER);
+-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES_3)
++#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES3)
+    glClearBufferfv(buffer, drawBuffer, value);
+ #endif
+ }
+@@ -2039,6 +2044,8 @@
+ #ifdef GLSM_DEBUG
+    log_cb(RETRO_LOG_INFO, "glGetString.\n");
+ #endif
++   /* PocketOS: left as it was (no answer on OpenGL ES). With the list of extensions GLideN64 draws through
++    * GL_EXT_buffer_storage, and every flat picture is missing on the PowerVR GE8300 (menus, titles, text). */
+ #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES_3)
+    return glGetStringi(name, index);
+ #else
+@@ -2054,7 +2061,7 @@
+ #ifdef GLSM_DEBUG
+    log_cb(RETRO_LOG_INFO, "glClearBufferfi.\n");
+ #endif
+-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES_3)
++#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES3)
+    glClearBufferfi(buffer, drawBuffer, depth, stencil);
+ #endif
+ }
+@@ -2074,7 +2081,7 @@
+ #ifdef GLSM_DEBUG
+    log_cb(RETRO_LOG_INFO, "glRenderbufferStorageMultisample.\n");
+ #endif
+-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES_3)
++#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES3)
+    glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+ #endif
+ }
+@@ -2279,8 +2286,10 @@
+    glGenFramebuffers(n, ids);
+    int i;
+    for (i = 0; i < n; ++i) {
+-      if (ids[i] < MAX_FRAMEBUFFERS)
++      if (ids[i] < MAX_FRAMEBUFFERS) {
+          framebuffers[ids[i]] = (struct gl_framebuffers*)calloc(1, sizeof(struct gl_framebuffers));
++         if ((int)ids[i] >= framebuffers_end) framebuffers_end = (int)ids[i] + 1;
++      }
+    }
+ }
+ 
+@@ -2491,7 +2500,7 @@
+ #ifdef GLSM_DEBUG
+    log_cb(RETRO_LOG_INFO, "glProgramBinary.\n");
+ #endif
+-#if !defined(HAVE_OPENGLES) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES_3_1)
++#if !defined(HAVE_OPENGLES) || defined(HAVE_OPENGLES) && defined(HAVE_OPENGLES3)
+    glProgramBinary(program, binaryFormat, binary, length);
+ #else
+    printf("WARNING! Not implemented.\n");
+@@ -2679,7 +2688,9 @@
+    const bool good_pointer = gl_state.framebuf[0].desired_location < MAX_FRAMEBUFFERS && gl_state.framebuf[1].desired_location < MAX_FRAMEBUFFERS;
+    const bool good_target = framebuffers[gl_state.framebuf[0].desired_location]->target == framebuffers[gl_state.framebuf[1].desired_location]->target;
+    const bool sameSize = dstX1 - dstX0 == srcX1 - srcX0 && dstY1 - dstY0 == srcY1 - srcY0;
+-   if (sameSize && copy_image_support && good_pointer && good_target) {
++   /* PocketOS: always the real blit. glCopyImageSubData() on the PowerVR GE8300 does not wait for what was just
++    * drawn into the source: shadows drawn and copied in one frame (Mario Tennis) had holes or were missing. */
++   if (0 && sameSize && copy_image_support && good_pointer && good_target) {
+       if (mask == GL_COLOR_BUFFER_BIT) {
+          src_attachment = framebuffers[gl_state.framebuf[1].desired_location]->color_attachment;
+          dst_attachment = framebuffers[gl_state.framebuf[0].desired_location]->color_attachment;
+--- a/GLideN64/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp	2026-12-30 19:59:12
++++ b/GLideN64/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp	2026-12-30 19:59:12
+@@ -239,6 +239,7 @@
+ 	m_init2DTexture->reset(_name);
+ 
+ 	m_cachedFunctions->getTexParams()->erase(u32(_name));
++	m_cachedFunctions->getCachedBindTexture()->reset();	// PocketOS: the next one may get the same name
+ }
+ 
+ void ContextImpl::init2DTexture(const graphics::Context::InitTextureParams & _params)

@@ -54,6 +54,7 @@ static void save(void) {
 }
 
 static int has_pics(int con) {
+    if (con == games_ports_con()) return 1;   /* a port keeps its picture in its own folder (games_cover_port.c) */
     if (!g_pics[con]) g_pics[con] = games_cover_any(con) ? 2 : 1;
     return g_pics[con] == 2;
 }

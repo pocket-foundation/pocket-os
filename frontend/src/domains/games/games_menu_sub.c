@@ -6,6 +6,7 @@
 #include "domains/games/games_core_opts.h"
 #include "domains/games/games_fx_sys.h"
 #include "domains/games/games_pause_priv.h"
+#include "domains/games/games_turbo.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/retroarch_bezel.h"
 #include "domains/games/retroarch_fx.h"
@@ -21,7 +22,7 @@
 static int g_sel = 0, g_last = -1;
 static kb_slide_t g_slide;
 
-void games_sub_reset(gmenu_view_t view) { if (view == GMENU_CORE_OPTS) games_core_opts_open(); g_sel = 0; g_last = -1; kb_slide_jump(&g_slide); }
+void games_sub_reset(gmenu_view_t view) { if (view == GMENU_CORE_OPTS) games_core_opts_open(); else if (view == GMENU_TURBO) games_turbo_page_open(); g_sel = 0; g_last = -1; kb_slide_jump(&g_slide); }
 
 /* Display rows: picture, shape, bezel (systems that have one), sound filter, reset. */
 enum { D_PICTURE, D_SHAPE, D_BEZEL, D_SOUND, D_RESET };
@@ -30,6 +31,7 @@ static int disp_row(int i) { return i >= D_BEZEL && !ra_bezel_has() ? i + 1 : i;
 
 int games_sub_on_action(app_ctx_t *ctx, gmenu_view_t view, input_action_t act) {
     if (view == GMENU_CORE_OPTS) return games_core_opts_on_action(ctx, act);
+    if (view == GMENU_TURBO) return games_turbo_page_action(ctx, act);
     if (act == ACT_BACK) return 1;
     if (view == GMENU_DISPLAY) {
         if (act == ACT_UP)   { g_sel = (g_sel + disp_rows() - 1) % disp_rows(); return 0; }
@@ -97,10 +99,11 @@ void games_sub_render(app_ctx_t *ctx, SDL_Renderer *r, gmenu_view_t view,
                       const char *con_tag, SDL_Color brand, char *help_out, size_t help_cap) {
     (void)brand; (void)con_tag;
     if (view == GMENU_DISPLAY) render_display(ctx, r, help_out, help_cap);
+    else if (view == GMENU_TURBO) games_turbo_page_render(ctx, r, help_out, help_cap);
     else                       games_core_opts_render(ctx, r, help_out, help_cap);
 }
 
 const char *games_sub_hint(gmenu_view_t view) {
     if (view == GMENU_DISPLAY)   return disp_row(g_sel) == D_RESET ? "[A] Reset  [Up/Dn] Move  [B] Back" : "[</>] Change  [Up/Dn] Move  [B] Back";
-    return games_core_opts_hint();
+    return view == GMENU_TURBO ? games_turbo_page_hint() : games_core_opts_hint();
 }

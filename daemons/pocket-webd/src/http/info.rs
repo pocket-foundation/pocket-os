@@ -61,7 +61,7 @@ pub fn device_value(app: &crate::state::App) -> Value {
         "version": read_trim(&app.cfg.version_file.to_string_lossy()).unwrap_or_else(|| "dev".into()),
         "uptime": uptime,
         "battery": battery(),
-        "storage": storage.map(|(free, total)| json!({ "free": free, "total": total })),
+        "storage": storage.map(|s| json!({ "free": s.free, "total": s.total })),
         "memory": meminfo(),
         "temp_c": temp_c,
         "network": { "iface": snap.iface, "ip": snap.ip, "port": app.cfg.port },

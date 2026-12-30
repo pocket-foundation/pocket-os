@@ -10,14 +10,16 @@
 #include "domains/settings/settings_ctrl.h"
 #include "domains/settings/ctrl_conf.h"
 #include "core/dev_mode.h"
+#include "core/hold.h"
 #include "core/kb.h"
+#include "core/prefs.h"
 #include "core/ui.h"
 #include "core/sfx.h"
 
 #include <stdio.h>
 #include <string.h>
 
-enum { R_MOD = 0, R_QUIT, R_HOLD, R_BDOWN, R_BUP, R_BVOL, R_PLAY, R_SHOT, R_RESET,
+enum { R_MOD = 0, R_QUIT, R_HOLD, R_BDOWN, R_BUP, R_BVOL, R_PLAY, R_SHOT, R_TURBO, R_RESET,
        R_G0, R_G_COUNT = 8, R_COUNT = R_G0 + R_G_COUNT };   /* R_G0..: read-only in-game list */
 
 /* Built-in shortcuts (pocket-inputd hotkey.h), shown read-only: the music ones work on
@@ -30,6 +32,10 @@ static const struct { const char *label, *keys, *where; } k_game[R_G_COUNT] = {
 };
 
 static ctrl_hotkeys_t g_hk;
+static void tell_busy(void);
+static int turbo_shown(void);
+static void turbo_save(int v);
+static int turbo_next(int v, int dir);
 static int  g_sel;
 static int  g_first;        /* first visible row (edge scrolling) */
 static int  g_bad;          /* the staged set clashes: not saved */
@@ -45,8 +51,31 @@ void hotkeys_open(void) {
 static void commit(app_ctx_t *ctx) {
     g_bad = ctrl_hotkeys_conflict(&g_hk, g_msg, sizeof(g_msg)) != NULL;
     if (g_bad) { sfx_play(SFX_ERROR); return; }
-    if (ctrl_hotkeys_save(&g_hk) == 0) ctrl_notify_inputd();
+    if (ctrl_hotkeys_save(&g_hk) == 0) { ctrl_notify_inputd(); tell_busy(); }
     else if (!dev_snapshot_active()) shell_toast(ctx, "Couldn't save hotkeys", 1);
+}
+
+/* Turbo in games (domains/games/games_turbo.h): a key with a job of its own is not offered, and reads as off. */
+static int turbo_taken(int v) {
+    int pin = v == 0 ? CP_F1 : CP_F2;
+    if (v > 1) return 0;
+    if (g_hk.modifier == pin) return 1;
+    for (int a = 0; a < HKA_COUNT; ++a) if (g_hk.b[a].kind == HKB_SINGLE && g_hk.b[a].pin == pin) return 1;
+    return 0;
+}
+/* The game asks for this (games_turbo_key()): the choice itself is kept for when the key is free again. */
+static void tell_busy(void) { hold_fkeys_busy_set((turbo_taken(0) ? 1u : 0u) | (turbo_taken(1) ? 2u : 0u)); }
+void hotkeys_start(void) { ctrl_hotkeys_load(&g_hk); tell_busy(); }
+
+static int turbo_shown(void) { int v = prefs_get()->turbo_key; return turbo_taken(v) ? 2 : v; }
+static int turbo_next(int v, int dir) {
+    do v = (v + dir + 3) % 3; while (turbo_taken(v));
+    return v;
+}
+static void turbo_save(int v) {
+    sys_prefs_t p = *prefs_get();
+    p.turbo_key = v;
+    sys_hw_prefs_save(&p);
 }
 
 static int bind_row(int row) {
@@ -66,10 +95,12 @@ int hotkeys_on_action(app_ctx_t *ctx, input_action_t act) {
         if (g_sel == R_RESET) {
             if (act != ACT_CONFIRM) return 1;
             ctrl_hotkeys_default(&g_hk);
+            turbo_save(0);
             commit(ctx);
             shell_toast(ctx, "Shortcuts back to default", 0);
             return 1;
         }
+        if (g_sel == R_TURBO) { if (act != ACT_CONFIRM) turbo_save(turbo_next(turbo_shown(), dir)); return 1; }
         if (g_sel == R_HOLD) g_hk.quit_hold = !g_hk.quit_hold;
         else if (g_sel == R_BVOL) g_hk.bright_vol = !g_hk.bright_vol;
         else if (act == ACT_CONFIRM) return 1;   /* value rows change with left / right */
@@ -95,6 +126,7 @@ static const char *help(int row) {
                          "The modifier then acts on release.";
     case R_PLAY:  return "Plays or pauses music from anywhere, even with the screen off. The headset button does the same.";
     case R_SHOT:  return "Saves the screen as a PNG in the screenshots folder, also in games (the game picture).";
+    case R_TURBO: return "In a game, hold it and press a button: the button repeats automatically. To stop turbo, press the key again. Not in ports.";
     case R_RESET: return "Puts every shortcut back the way PocketOS ships.";
     default:      return row < R_G0 + 2 ? "Hold the modifier, then press the button: on any screen, in games too. A note names the song."
                                         : "In a game: hold the modifier, then press the button. Rewind is for NES, SNES, Mega Drive, Game Boy and GBA.";
@@ -124,10 +156,11 @@ void hotkeys_render(app_ctx_t *ctx, SDL_Renderer *r) {
         {bvol, "Hold to repeat, also in ports", NULL, 1, g_hk.bright_vol, 0},
         {ctrl_hk_label[HKA_PLAY], "Music, from anywhere", v[R_PLAY], 0, 0, 0},
         {ctrl_hk_label[HKA_SHOT], "Saved to screenshots", v[R_SHOT], 0, 0, 0},
-        {"Reset to default", "Menu + start quits, menu + volume brightness, F1 / F2 free", NULL, 2, 0, 0},
+        {"Turbo key", "Repeats a button in games", turbo_shown() == 2 ? "Off" : turbo_shown() ? "F2" : "F1", 0, 0, 0},
+        {"Reset to default", "Menu + start quits, menu + volume brightness, F1 turbo", NULL, 2, 0, 0},
     };
     for (int i = 0; i < R_G_COUNT; ++i) rows[R_G0 + i] = (ctrl_row_t){k_game[i].label, k_game[i].where, gk[i], 3, 0, 0};
-    ui_scroll_follow(&g_first, g_sel, PNL_ROWS, R_COUNT);   /* 16 rows, 7 slots: edge scrolling */
+    ui_scroll_follow(&g_first, g_sel, PNL_ROWS, R_COUNT);   /* 18 rows, 7 slots: edge scrolling */
     int first = g_first;
     for (int i = first; i < R_COUNT && i < first + PNL_ROWS; ++i) {
         ctrl_row_t row = rows[i];

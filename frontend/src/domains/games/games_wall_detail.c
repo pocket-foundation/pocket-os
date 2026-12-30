@@ -13,7 +13,9 @@
 #include "domains/games/games_hero.h"
 #include "domains/games/games_letters.h"
 #include "domains/games/games_look.h"
+#include "domains/games/games_ports.h"
 #include "domains/games/games_spot.h"
+#include "domains/games/games_sysart.h"
 #include "domains/games/games_ui.h"
 #include "domains/games/games_wall_con.h"
 
@@ -117,8 +119,14 @@ static void facts(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const game_
                           {"Play time", k->time}, {"Achievements", k->achv},
                           {"Made by", rom->maker ? rom->maker : ""}, {"Players", k->players}, {"Save states", slots}, {"Discs", discs}};
     const fact_t *show[8];
+    fact_t of[8];
+    memcpy(of, all, sizeof(of));
+    if (rom->con == games_ports_con()) {   /* the two things known about every port, the order of docs/portmaster-mock.html */
+        of[1] = (fact_t){"Play time", k->time[0] || k->was_played ? k->time : "None"};
+        of[2] = all[1];
+    }
     int p = ui_px(32), end = GW_TOP + DH - PAD, room = (end - top) / p, n = 0;
-    for (int i = 0; i < 8; ++i) if (all[i].value[0] && n < room) show[n++] = &all[i];
+    for (int i = 0; i < 8; ++i) if (of[i].value[0] && n < room) show[n++] = &of[i];
     for (int i = 0; i < n; ++i) fact(r, f, th, end - (n - i) * p + p / 2, show[i]);
 }
 
@@ -133,11 +141,24 @@ static void spot(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const game_r
     font_draw_ellipsis(f, r, ago, x, kb_ty(y + SPOT_STRIP_H - 18, px), w, px, FONT_BOLD, th->text);
 }
 
+/* PortMaster is no game: what it is for. */
+static void portmaster(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
+    int tpx = ui_px(28), tl = ui_px(34), px = ui_px(22), y = CB_Y + CB_H + ui_px(10);
+    draw_rrect(r, DX, GW_TOP, DW, DH, 28, glook_plain(th));
+    games_sysart_draw(r, games_ports_con(), (SDL_Rect){TX + (TW - 96) / 2, CB_Y + (CB_H - 96) / 2, 96, 96});
+    font_draw(f, r, "PortMaster", TX, kb_ty(y + tl / 2, tpx), tpx, FONT_BOLD, th->text);
+    y += tl + 8;
+    gui_wrap(r, f, "Find, install and remove free games. Needs Wi-Fi.", TX, kb_ty(y + ui_px(30) / 2, px), TW, px, ui_px(30), 4, FONT_MEDIUM, th->muted);
+}
+
 void games_wall_detail(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const game_rom_t *rom, int name_sys, int rest) {
+    if (games_is_portmaster(rom->path)) { games_hero_free(); portmaster(r, f, th); return; }
+    int port = rom->con == games_ports_con();
     const game_facts_t *k = games_facts(rom, rest);
     const SDL_Rect box = {TX, CB_Y, TW, CB_H};
     int px = ui_px(20), sl = ui_px(28), tpx = ui_px(28), tl = ui_px(34), has = games_has_spot(rom);
-    draw_rrect(r, DX, GW_TOP, DW, DH, 28, games_hero_card(th, games_hero_look(r, rom, box, 14, rest)));
+    int fam = games_hero_look(r, rom, box, 14, rest);
+    draw_rrect(r, DX, GW_TOP, DW, DH, 28, port ? glook_plain(th) : games_hero_card(th, fam));   /* a port's card stays plain */
     games_hero_draw(r, th, rom, box, 14, 232, rest);
 
     int y = CB_Y + CB_H + ui_px(10), end = GW_TOP + DH - PAD - (has ? SPOT_STRIP_H + 6 : 0);
@@ -152,7 +173,7 @@ void games_wall_detail(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const 
     char tm[72] = "";
     if (has && rom->finished) snprintf(tm, sizeof(tm), "%s", k->line);
     else if (has && k->time[0]) snprintf(tm, sizeof(tm), "%s played", k->time);   /* no spot: a fact of its own below */
-    const char *sub[3] = {name_sys || !k->meta[0] ? games_wall_label(rom->con) : "", tm, k->meta};
+    const char *sub[3] = {port ? "Port" : name_sys || !k->meta[0] ? games_wall_label(rom->con) : "", tm, k->meta};
     for (int i = 0; i < 3; ++i) {
         if (!sub[i][0] || y + sl > end) continue;
         font_draw_ellipsis(f, r, sub[i], TX, kb_ty(y + sl / 2, px), TW, px, FONT_SEMIBOLD, th->muted);

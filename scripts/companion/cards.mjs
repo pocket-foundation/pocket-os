@@ -17,7 +17,7 @@ print(json.dumps(out))`;
 export const lookers = (R) => ({ disk: (at = '') => R.py(LOOK, R.card + (at ? '/' + at : '')), two: () => R.py(LOOK, R.two) });
 export const whole = (got, n, k) => assert.deepEqual(got, [n, k, true]);
 // files: [name, bytes, value]
-export const add = (p, files, at, dir = '') => p.ev(`UP.add(${JSON.stringify(files)}.map(([n, s, k]) => ({ file: new File([new Uint8Array(s).fill(k)], n), dir: ${JSON.stringify(dir)} })), 'card', ${JSON.stringify(at)}); undefined`);
+export const add = (p, files, at, dir = '') => p.ev(`UP.add(${JSON.stringify(files)}.map(([n, s, k]) => ({ file: new File([new Uint8Array(s).fill(k)], n), dir: ${JSON.stringify(dir)} })), 'card', ${JSON.stringify(at)})`); // over when they are in the list
 export const states = (p) => p.ev('UP.list.map((j) => j.st).join()'), over = (p, ms = 20000) => until('all over', async () => !/up|wait|pause/.test(await states(p)) && await p.ev('UP.list.length > 0 && !UP.active'), ms).catch(async (e) => { throw new Error(e.message + ' ' + (await states(p)).slice(0, 200)); });
 export const clear = (p) => p.ev('UP.drop(UP.list); undefined'), key = (p, t) => p.ev(`(() => { const b = [...document.querySelectorAll('.dialog .btn, .selbar .btn')].filter((x) => !x.hidden && x.textContent === ${JSON.stringify(t)}).pop(); if (!b) throw new Error('no key ' + ${JSON.stringify(t)}); b.click(); })()`);
 export const mkdir = (p, name, root = 'card', path = '') => p.ev(`api('POST', '/api/mkdir', { root: '${root}', path: '${path}', name: '${name}' }).then(() => 1)`);

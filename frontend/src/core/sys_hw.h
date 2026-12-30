@@ -41,6 +41,7 @@ typedef struct {
     int side_fn;      /* side switch on: core/side_switch.h SIDE_FN_* (0 = silent, default) */
     int side_invert;  /* 1 = the other switch position is "on" (default: raw level 1 = on) */
     int game_rewind;  /* 1 = rewind in NES, SNES, Mega Drive, GB, GBC and GBA games (modifier + left; default on, games_rewind.h) */
+    int turbo_key;    /* turbo in games: 0 = F1, 1 = F2, 2 = off (domains/games/games_turbo.h) */
     int game_ff_speed;/* fast forward speed in games: 2, 3 (default) or 4 times (domains/games/games_ff.h) */
     int ui_mode;      /* interface: 0 = console ui (Roomy, default), 1 = modern ui (Keybed); core/ui.h */
     int ui_text;      /* console ui text size: 0 standard, 1 large, 2 extra large */

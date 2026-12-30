@@ -9,6 +9,9 @@
 #define HEAVY      0.97   /* a drawn frame needs this much of a vblank: it cannot keep up */
 #define LATE_RUN   4      /* late turns in a row = the game is too heavy, not a hiccup */
 #define SPANS      3
+#define UNEVEN     1.4    /* the heavy frames cost this much more than the average */
+#define PAIR_FILL  0.95
+#define LONGEST    50000.0   /* us: a stop for loading says nothing about the next frames */
 #define SLOWER_BY  1.25   /* fewer pictures a second must buy at least this much speed */
 
 void ra_plan_reset(ra_plan_t *p) { memset(p, 0, sizeof(*p)); }
@@ -16,7 +19,10 @@ void ra_plan_reset(ra_plan_t *p) { memset(p, 0, sizeof(*p)); }
 /* Up quickly, down slowly: plan for the heavy frames of a scene, not the average. */
 static void track(double *avg, double v) { *avg = *avg <= 0 ? v : *avg + (v - *avg) * (v > *avg ? 0.3 : 0.05); }
 
-void ra_plan_cost(ra_plan_t *p, int n, double hidden_us, double shown_us) {
+void ra_plan_cost(ra_plan_t *p, int n, double hidden_us, double shown_us, int even) {
+    double each = (hidden_us + shown_us) / (n + 1);
+    if (each > LONGEST) each = LONGEST;
+    p->each_us = !even ? 0 : p->each_us > 0 ? p->each_us + (each - p->each_us) * 0.05 : each;
     track(&p->shown_us, shown_us);
     p->mean_us += (shown_us - p->mean_us) * (p->mean_us > 0 ? 0.03 : 1.0);
     if (n > 0) track(&p->hidden_us, hidden_us / n);
@@ -32,6 +38,10 @@ static double hidden_cost(const ra_plan_t *p) {
 static int fit(const ra_plan_t *p, int span, int ff, double period_us) {
     double left = period_us * (span - 1 + FILL) - p->shown_us - p->draw_us;
     int n = left > 0 ? 1 + (int)(left / hidden_cost(p)) : 1;
+    if (ff > 1 && p->each_us > 0) {   /* one heavy frame, then empty ones: by the heavy one alone nothing would ever fit */
+        n = (int)((period_us * (span - 1 + FILL) - p->draw_us) / (p->each_us < 50 ? 50 : p->each_us));
+        if (n < 1) n = 1;
+    }
     return n > ff * span ? ff * span : n;
 }
 
@@ -45,6 +55,13 @@ static int fast(ra_plan_t *p, int ff, double period_us) {
     }
     p->span = best;
     return n - 1;
+}
+
+/* Gpu cores. A 30 fps game has one heavy frame and then an empty one: the heavy one misses its vblank, and
+ * waiting for the next one after each of them would play it at 75 %. Together they fit in two. */
+int ra_plan_pair(const ra_plan_t *p, int due, double period_us) {
+    double top = p->shown_us > p->hidden_us ? p->shown_us : p->hidden_us;
+    return due > 1 && p->each_us > 0 && top > p->each_us * UNEVEN && p->each_us + p->draw_us < period_us * PAIR_FILL;
 }
 
 int ra_plan_hidden(ra_plan_t *p, int due, int ff, double period_us, int audio_low) {

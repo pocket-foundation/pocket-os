@@ -5,6 +5,8 @@
 #include "domains/games/retroarch.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/games_pause.h"
+#include "domains/games/games_turbo.h"
+#include "domains/games/retroarch_turbo.h"
 #include "domains/media/media_session.h"
 #include "core/clock.h"
 #include "core/fun.h"
@@ -87,7 +89,7 @@ SDL_Rect gp_status_rect(void) { return ui_m()->console ? (SDL_Rect){548, 0, 448,
 unsigned gp_status_sig(void) {
     int batt = -1, chg = 0;
     sys_hw_get_battery(&batt, &chg);
-    return (unsigned)(clock_now() / 60) * 1024u + (unsigned)(batt + 1) * 4u + (chg ? 2u : 0u) + (prefs_get()->time_24h ? 1u : 0u);
+    return (unsigned)(clock_now() / 60) * 1024u + (unsigned)(batt + 1) * 4u + (chg ? 2u : 0u) + (prefs_get()->time_24h ? 1u : 0u) + (ra_turbo_on() ? 1u << 31 : 0u);
 }
 
 static void status(app_ctx_t *ctx, SDL_Renderer *r) {
@@ -105,6 +107,13 @@ static void status(app_ctx_t *ctx, SDL_Renderer *r) {
     }
     clock_hm(t, sizeof(t), prefs_get()->time_24h);
     font_draw_tnum_right(f, r, t, rx, kb_ty(cy, px), px, FONT_SEMIBOLD, th->display_ink);
+    if (ra_turbo_on()) {   /* over the picture's left end, only while it is on */
+        const char *k = games_turbo_key_name();   /* a smaller key than the hint bar's: this strip is 40 px */
+        int kw = font_measure(f, k, 18, FONT_SEMIBOLD) + 20;
+        draw_rrect(r, b.x, cy - 14, kw, 28, 8, th->control);
+        font_draw(f, r, k, b.x + 10, kb_ty(cy, 18), 18, FONT_SEMIBOLD, th->display_ink);
+        font_draw(f, r, "Stop turbo", b.x + kw + 10, kb_ty(cy, 20), 20, FONT_MEDIUM, th->display_ink);
+    }
 }
 
 void gp_frame(app_ctx_t *ctx, SDL_Renderer *r, int live) {

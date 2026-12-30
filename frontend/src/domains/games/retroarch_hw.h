@@ -27,6 +27,7 @@ typedef struct { unsigned tex, w, h, tw, th; int bottom_up, page; } ra_hw_pic_t;
 int  ra_hw_kept(ra_hw_pic_t *pic);           /* 0 = none */
 /* The core draws into this texture next (as large as ra_hw_size() says), 0 = into a picture of our own again. 0 = ok. */
 int  ra_hw_into(unsigned tex);
+int  ra_hw_top_down(void);                   /* the core's first row is the top one: only then may it draw into a page */
 void ra_hw_size(int *w, int *h);             /* the largest picture of the core, 0 = none yet */
 const uint32_t *ra_hw_read_kept(void);       /* that frame's pixels after all (waits for them) */
 /* Run fn(arg) on the thread with the second context (it shares textures and programs, not framebuffer

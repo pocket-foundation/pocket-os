@@ -1,0 +1,28 @@
+The vector code of the Cortex-A53, on 64 bit too (the ARM sound assembler is 32 bit only).
+Signed-off-by: PocketOS
+
+--- a/Makefile	2026-12-30 18:29:29
++++ b/Makefile	2026-12-30 18:29:29
+@@ -639,7 +639,7 @@
+ 
+ ifeq ($(HAVE_NEON), 1)
+    COREFLAGS += -DHAVE_NEON -D__ARM_NEON__ -D__NEON_OPT -ftree-vectorize -funsafe-math-optimizations -fno-finite-math-only -DUSE_SSE2NEON
+-   ifeq (,$(filter $(platform),ios-arm64 tvos-arm64))
++   ifeq (,$(filter $(platform),ios-arm64 tvos-arm64 arm64_cortex_a53_gles3))
+       COREFLAGS += -mvectorize-with-neon-quad -ftree-vectorizer-verbose=2
+    endif
+ endif
+--- a/Makefile.common	2026-12-30 18:29:29
++++ b/Makefile.common	2026-12-30 18:29:29
+@@ -477,9 +477,11 @@
+ 	SOURCES_CXX   += $(VIDEODIR_GLIDEN64)/src/Neon/3DMathNeon.cpp \
+ 						  $(VIDEODIR_GLIDEN64)/src/Neon/gSPNeon.cpp
+ 
++ifeq (,$(findstring arm64,$(platform)))
+ 	SOURCES_ASM += $(LIBRETRO_COMM_DIR)/audio/conversion/float_to_s16_neon.S \
+ 						$(LIBRETRO_COMM_DIR)/audio/conversion/s16_to_float_neon.S \
+ 						$(LIBRETRO_COMM_DIR)/audio/resampler/drivers/sinc_resampler_neon.S
++endif
+ else
+ 	SOURCES_CXX   += $(VIDEODIR_GLIDEN64)/src/3DMath.cpp
+ endif

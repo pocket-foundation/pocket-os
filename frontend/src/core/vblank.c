@@ -18,6 +18,7 @@ static int    g_samples;
 /* UI thread only */
 static Uint64 g_seen, g_cur;   /* landings at the last frame start; the current frame's vblank */
 static int    g_pace;
+static SDL_atomic_t g_beat;
 
 Uint64 vblank_now_us(void) {
     struct timespec ts;
@@ -57,6 +58,8 @@ static void sleep_us(Uint64 us) {
     while (nanosleep(&ts, &ts) != 0) {}
 }
 
+static void sleep_to(Uint64 t, Uint64 now) { if (t > now && t - now < MAX_SLEEP) sleep_us(t - now); }
+
 void vblank_frame_begin(int queued) {
     SDL_AtomicLock(&g_lk);
     Uint64 notes = g_notes, lt = g_last_t, ln = g_last_n;
@@ -65,14 +68,20 @@ void vblank_frame_begin(int queued) {
     if (!notes) { ++g_cur; return; }   /* no clock (desktop): count frames */
     Uint64 now = vblank_now_us();
     Uint64 idx = ln + (now > lt ? (Uint64)((double)(now - lt) / p) : 0);
+    int beat = SDL_AtomicGet(&g_beat);
+    if (g_pace && beat) {
+        g_seen = notes;
+        if (idx <= g_cur) sleep_to(lt + (Uint64)((double)(g_cur + 1 - ln) * p), now);
+        g_cur = idx > g_cur ? idx : g_cur + 1;
+        return;
+    }
     if (notes != g_seen || queued) {   /* a pan landed since the last frame began: a real vblank. Or it will. */
         g_seen = notes;
         g_cur = idx > g_cur + 1 ? idx : g_cur + 1;
         return;
     }
     if (g_pace && idx <= g_cur) {   /* nothing was shown: wait for the next vblank by the clock */
-        Uint64 t = lt + (Uint64)((double)(idx + 1 - ln) * p);
-        if (t > now && t - now < MAX_SLEEP) sleep_us(t - now);
+        sleep_to(lt + (Uint64)((double)(idx + 1 - ln) * p), now);
         ++g_cur;   /* one vblank on for the game, whatever the index says */
         return;
     }
@@ -80,4 +89,13 @@ void vblank_frame_begin(int queued) {
 }
 
 Uint64 vblank_index(void) { return g_cur; }
-void   vblank_pace(int on) { g_pace = on ? 1 : 0; }
+void   vblank_pace(int on) { g_pace = on ? 1 : 0; if (!on) vblank_beat(0); }
+void   vblank_beat(int vblanks) { SDL_AtomicSet(&g_beat, vblanks); }
+void   vblank_hold(void) {
+    int beat = SDL_AtomicGet(&g_beat);
+    if (beat < 2) return;
+    SDL_AtomicLock(&g_lk);
+    Uint64 lt = g_last_t; double p = g_period;
+    SDL_AtomicUnlock(&g_lk);
+    sleep_to(lt + (Uint64)((beat - 0.6) * p), vblank_now_us());   /* the pan then lands at the vblank after */
+}

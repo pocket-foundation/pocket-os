@@ -33,6 +33,7 @@
 | `docs/games-dashboard-mock.html` | **Live** | Clickable preview of Play Time at 1024 × 768, both interfaces |
 | `docs/ux/web-companion-v2.md` | **Live** | The new web companion: minimalist, dark only, one shared player with a choice of output (spec; approved and built 2026-12-26) |
 | `docs/web-companion-v2-mock.html` | **Live** | Clickable preview of the new web companion, phone / tablet / computer |
+| `docs/web-storage-mock.html` | **Approved** | Preview: free space in the companion's Files, uploads that do not fit (built 2026-12-30, `docs/ux/web-companion-v2.md` §7) |
 | `docs/save-states-mock.html` | **Live** | Preview of the save states app (built 2026-12-26) |
 | `docs/covers-app-mock.html` | **Live** | Preview of the Covers app (built 2026-12-26) |
 | `docs/releases-repo/README.md` | **Live** | The front page of the public repo: user guide, pictures and the one-line installer (published with 1.0.0) |

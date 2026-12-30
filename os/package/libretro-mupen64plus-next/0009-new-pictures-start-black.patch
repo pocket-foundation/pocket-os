@@ -1,0 +1,14 @@
+A new picture buffer starts black, not with what was in the memory before.
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/FrameBuffer.cpp	2026-12-30 19:26:09
++++ b/GLideN64/src/FrameBuffer.cpp	2026-12-30 19:26:09
+@@ -183,7 +183,7 @@
+ 	} else
+ 		_setAndAttachTexture(m_FBO, m_pTexture, 0, false);
+ 
+-//	gfxContext.clearColorBuffer(0.0f, 0.0f, 0.0f, 0.0f);
++	gfxContext.clearColorBuffer(0.0f, 0.0f, 0.0f, 0.0f);	// PocketOS: or it shows what was in the memory before
+ }
+ 
+ void FrameBuffer::updateEndAddress()

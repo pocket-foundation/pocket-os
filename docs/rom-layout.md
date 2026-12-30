@@ -28,6 +28,8 @@ Extensions are ES-DE's list for the system, filtered to what the core can load. 
 | `psx` | `pcsx_rearmed_libretro` | cue chd pbp iso img mdf ccd m3u toc cbn bin |
 | `psp` | `ppsspp_libretro` (draws with the GPU) | iso cso chd pbp elf prx |
 | `dreamcast` (also `dc`) | `flycast_libretro` (draws with the GPU) | chd gdi cdi cue m3u elf |
+| `n64` | `mupen64plus_next_libretro` (draws with the GPU) | z64 n64 v64 zip |
+| `pico8` | `fake08_libretro`, or the user's own PICO-8: `pico8_64` and `pico8.dat` from its Raspberry Pi version in `bios` (`docs/libretro-cores.md`) | p8, png (only carts) |
 | `ngp` / `ngpc` | `mednafen_ngp_libretro` | ngp ngc ngpc npc zip |
 | `wonderswan` / `wonderswancolor` | `mednafen_wswan_libretro` | ws wsc pc2 zip |
 | `atari2600` | `stella2014_libretro` | a26 bin zip |
@@ -40,7 +42,7 @@ Extensions are ES-DE's list for the system, filtered to what the core can load. 
 | `cps1` / `cps2` / `cps3` | `fbneo_libretro` (Capcom boards as their own systems; sort the romsets yourself, user decision 2026-12-12) | zip 7z |
 | `ports` | none (PortMaster, launched via the supervisor handoff, `docs/portmaster-integration.md` §10; needs the GPU SDL driver) | sh (top level only) |
 
-Not offered: `n64`, `nds` and other systems without a core package. The in-process libretro host can run cores that draw with OpenGL ES (`retroarch_hw.c`, since 2026-12-24 for `psp`, then `dreamcast`), not Vulkan or desktop OpenGL ones.
+Not offered: `nds` and other systems without a core package. The in-process libretro host can run cores that draw with OpenGL ES (`retroarch_hw.c`, since 2026-12-24 for `psp`, then `dreamcast`), not Vulkan or desktop OpenGL ones.
 
 ## Scanning rules
 

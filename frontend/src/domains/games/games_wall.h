@@ -28,7 +28,7 @@ void        games_wall_rebuild_tabs(void);
 int         games_wall_tab_count(void);
 /* WALL_TAB_REC, _FAV, _TIME, _SAVES, _COVERS or the system index shown by `tab`. */
 int         games_wall_tab_con(int tab);
-/* A tab value's full name ("Recents", "Favorites", "Game Boy Advance", "PortMaster"). */
+/* A tab value's full name ("Recents", "Favorites", "Game Boy Advance", "Ports"). */
 const char *games_wall_label(int tab_con);
 /* The same when it must be narrower ("GB Advance"); the full name when it has no short form. */
 const char *games_wall_label_short(int tab_con);

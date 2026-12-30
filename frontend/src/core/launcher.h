@@ -16,7 +16,8 @@
  *      launch file and restarts pocketos-ui with POCKET_RESUME=1.
  *   4. The UI reads <run>/resume (launcher_resume_get) and deletes it (launcher_resume_done).
  *
- * <run> is $POCKET_RUN_DIR, default /run/pocketos. Snapshot mode never writes anything. */
+ * <run> is $POCKET_RUN_DIR, default /run/pocketos. Snapshot mode never writes anything, unless a
+ * test gives it a folder of its own (POCKETOS_SNAPSHOT_RUN). */
 
 #define LAUNCHER_EXIT_HANDOFF 86
 

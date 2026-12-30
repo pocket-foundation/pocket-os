@@ -12,6 +12,8 @@
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/game_overlay_screen.h"
 #include "domains/games/games_time.h"
+#include "domains/games/games_turbo.h"
+#include "domains/games/retroarch_turbo.h"
 #include "domains/games/games_ui.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/games_ff.h"
@@ -22,6 +24,7 @@
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_disk.h"
 #include "domains/media/media_session.h"
+#include "core/draw.h"
 #include "core/ui.h"
 #include "core/icons.h"
 #include "core/sprite.h"
@@ -55,18 +58,18 @@ static int boxes(const lm_t *L, SDL_Rect *b) {
     return y - L->gap;
 }
 
-static int opens(int row) { return row == R_OPTIONS || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE || row == R_ACHV) && !gp_row_dead(row)); }
+static int opens(int row) { return row == R_OPTIONS || row == R_TURBO || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE || row == R_ACHV) && !gp_row_dead(row)); }
 
 static const char *title_of(int row) {
     static const char *const t[MAIN_LEFT] = {"Resume", "Save state", "Load state", "Change disc", "Fast forward", "Game options", "Switch game", "Reset game", "Quit game",
-        "Game volume", "Display & sound", "Cheats", "Core options", "Achievements", "Mark as finished"};
+        "Game volume", "Display & sound", "Cheats", "Core options", "Turbo", "Achievements", "Mark as finished"};
     if (row == R_DONE && game_overlay_done()) return "Finished";
     return t[row];
 }
 
 static int icon_of(int row) {
     static const int ic[MAIN_LEFT] = {-1, ICON_SD, ICON_RECENT, ICON_REPEAT, -1, ICON_SETTINGS, -1, ICON_RESTART, ICON_POWER,
-        ICON_VOL, ICON_SUN, ICON_STAR, ICON_CTRL, -1, -1};
+        ICON_VOL, ICON_SUN, ICON_STAR, ICON_CTRL, -1, -1, -1};
     return ic[row];
 }
 
@@ -85,6 +88,7 @@ static void value_of(int row, char *v, size_t cap, int *accent) {
     case R_CHEATS:    snprintf(v, cap, "%s", gp_cheats_value(accent)); break;
     case R_CORE:      snprintf(v, cap, "%s", retroarch_opt_count() > 0 ? gp_core_name() : "None");
                       if ((n = gp_opts_changed()) > 0) { snprintf(v, cap, "%d changed", n); *accent = 1; } break;
+    case R_TURBO:     *accent = ra_turbo_on() != 0; games_turbo_names(v, cap); if (!*accent) snprintf(v, cap, "Off"); break;
     case R_ACHV:      snprintf(v, cap, "%s", achv_why_value()); break;
     case R_DONE:      if (game_overlay_done()) games_day_text((time_t)game_overlay_done()->when, v, cap);
                       break;
@@ -96,6 +100,7 @@ static void icon(SDL_Renderer *r, const lm_t *L, int row, int cx, int cy, SDL_Co
     if (row == R_FF) sprite_glyph(r, GLYPH_FF, L->ic, cx, cy, c);
     else if (row == R_SWITCH) games_icon_draw(r, GICON_SWITCH, L->ic, cx - L->ic / 2, cy - L->ic / 2, c);
     else if (row == R_ACHV) achv_cup(r, L->ic, cx, cy, c);
+    else if (row == R_TURBO) for (int i = -1; i <= 1; ++i) draw_rrect(r, cx + i * 8 - 2, cy - 9, 4, 18, 2, c);
     else if (row == R_DONE) kb_check(r, cx, cy, L->ic, c);
     else sprite_icon(r, icon_of(row), L->ic, cx, cy, c);
 }

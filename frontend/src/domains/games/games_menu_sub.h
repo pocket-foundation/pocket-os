@@ -9,6 +9,7 @@ typedef enum {
     GMENU_DISPLAY,
     GMENU_CHEATS,
     GMENU_CORE_OPTS,
+    GMENU_TURBO,   /* turbo buttons (games_turbo_page.c) */
     GMENU_ACHV,    /* achievements (achv_list.h), full screen, routed by games_pause.c */
     GMENU_STATES,  /* save-state slot grid (games_slots.c), routed by games_pause.c */
     GMENU_SWITCH,  /* "Switch game" (games_reel.h), routed by games_pause.c */

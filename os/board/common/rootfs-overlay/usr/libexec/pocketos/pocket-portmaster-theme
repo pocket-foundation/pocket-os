@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Gives PortMaster's own app the look of PocketOS (docs/portmaster-integration.md §14).
+#   pocket-portmaster-theme <PortMaster folder>     called by pocket-port-run before PortMaster starts
+# The theme is copied when it is missing or not ours of today. It is chosen ONCE: only while PortMaster still has its own
+# standard theme. Who picks another theme in PortMaster afterwards keeps it. Anything that goes wrong here leaves
+# PortMaster as it was: it must always start.
+SHARE="${POCKET_PM_SHARE:-/usr/share/pocketos/portmaster}"
+PM="$1"; SRC="$SHARE/theme/pocketos"; DST="$PM/themes/pocketos"; CFG="$PM/config/config.json"; MARK="$PM/config/.pocketos-theme"
+[ -n "$PM" ] && [ -d "$PM/pylibs" ] && [ -f "$SRC/theme.json" ] || exit 0
+
+if ! cmp -s "$SRC/theme.json" "$DST/theme.json"; then
+    rm -rf "$PM/themes/.pocketos-new"
+    mkdir -p "$PM/themes" && cp -R "$SRC" "$PM/themes/.pocketos-new" || { rm -rf "$PM/themes/.pocketos-new"; exit 0; }
+    rm -rf "$DST"; mv "$PM/themes/.pocketos-new" "$DST" || exit 0
+fi
+[ -e "$MARK" ] && exit 0
+mkdir -p "$PM/config" || exit 0
+python3 - "$CFG" <<'P' && : > "$MARK"
+import json, os, sys
+p = sys.argv[1]
+try:
+    with open(p) as f: d = json.load(f)
+except FileNotFoundError: d = {}
+except ValueError: sys.exit(1)          # broken: PortMaster repairs it, we try again next time
+if not isinstance(d, dict): sys.exit(1)
+if d.get("theme", "default_theme") == "default_theme":
+    d["theme"] = "pocketos"
+    d.pop("theme-scheme", None); d.pop("theme-layout", None)   # those belong to the other theme
+    with open(p + ".new", "w") as f:
+        json.dump(d, f, indent=4); f.flush(); os.fsync(f.fileno())
+    os.replace(p + ".new", p)
+P
+exit 0

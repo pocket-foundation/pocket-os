@@ -1,0 +1,35 @@
+Keep d8 to d15 over a task switch: the caller owns them, and lost its numbers (AAPCS64).
+Signed-off-by: PocketOS
+
+--- a/libretro-common/libco/aarch64.c	2026-12-30 18:51:43
++++ b/libretro-common/libco/aarch64.c	2026-12-30 18:51:43
+@@ -39,6 +39,10 @@
+       "  stp x28, x29, [x1, #144]\n"
+       "  mov x16, sp\n"
+       "  stp x16, x30, [x1, #160]\n"
++      "  stp d8,  d9,  [x1, #176]\n"
++      "  stp d10, d11, [x1, #192]\n"
++      "  stp d12, d13, [x1, #208]\n"
++      "  stp d14, d15, [x1, #224]\n"
+ 
+       "  ldp x8,  x9,  [x0]\n"
+       "  ldp x10, x11, [x0, #16]\n"
+@@ -51,6 +55,10 @@
+       "  ldp x26, x27, [x0, #128]\n"
+       "  ldp x28, x29, [x0, #144]\n"
+       "  ldp x16, x17, [x0, #160]\n"
++      "  ldp d8,  d9,  [x0, #176]\n"
++      "  ldp d10, d11, [x0, #192]\n"
++      "  ldp d12, d13, [x0, #208]\n"
++      "  ldp d14, d15, [x0, #224]\n"
+       "  mov sp, x16\n"
+       "  br x17\n"
+     );
+@@ -102,6 +110,7 @@
+    ptr[18] = 0; /* x28 */
+    ptr[20] = (uintptr_t)ptr + size + 512 - 16; /* x30, stack pointer */
+    ptr[19] = ptr[20]; /* x29, frame pointer */
++   for (int i = 22; i < 30; ++i) ptr[i] = 0; /* d8 to d15 */
+    ptr[21] = (uintptr_t)entrypoint; /* PC (link register x31 gets saved here). */
+    return handle;
+ }

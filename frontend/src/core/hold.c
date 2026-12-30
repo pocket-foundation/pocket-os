@@ -20,3 +20,7 @@ int hold_pad_button(int btn) {
     }
     return -1;
 }
+
+static unsigned g_fkeys;
+void hold_fkeys_busy_set(unsigned mask) { g_fkeys = mask; }
+unsigned hold_fkeys_busy(void) { return g_fkeys; }

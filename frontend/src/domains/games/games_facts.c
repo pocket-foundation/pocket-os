@@ -20,7 +20,7 @@
 
 #define REST_MS 140
 
-static int is_port(int con) { return games_lib_console(con)->launch == GAME_LAUNCH_PORT; }
+static int is_port(int con) { return games_own_program(con); }
 
 const char *games_sys_block(int con) {
     if (con < 0) return NULL;

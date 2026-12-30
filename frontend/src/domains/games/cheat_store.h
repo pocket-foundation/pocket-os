@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #pragma once
+#include <stdbool.h>
 /* Cheats of the running game (docs/ux/cheats.md §8): one list built from
  *   1. a user .cht on the SD card (<base>/cheats/<sys>/<stem>.cht ... chain), else
  *      the built-in libretro file matched by title (cheat_db.c), and
@@ -64,3 +65,4 @@ int   cheat_store_add_mine(const char *desc, const char *code, int on);
 int   cheat_store_edit_mine(int i, const char *desc, const char *code);   /* code NULL: stays */
 int   cheat_store_delete_mine(int i);
 void  cheat_store_save_state(void);      /* only when something changed */
+void cheat_store_give(void (*set)(unsigned, bool, const char *));   /* every cheat that is on, in list order, to the core */

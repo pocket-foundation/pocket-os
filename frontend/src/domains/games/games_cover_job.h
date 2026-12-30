@@ -4,7 +4,8 @@
  * (stb_image PNG/JPEG) and box-scales art to COVER_W x COVER_H ARGB, newest request
  * first, and wakes the main loop (core/wake.h) when one lands. The UI thread turns
  * the pixels into a texture (cheap). When no cover waits it makes the one sharp
- * picture of the focused game. The worker sleeps on a condition variable. */
+ * picture of the focused game. The worker sleeps on a condition variable.
+ * A path may name a second file of the same folder after a newline: it is taken when the first can't be read. */
 #include <SDL.h>
 #include <stdint.h>
 
@@ -30,7 +31,10 @@ void cover_job_decode(const char *path, cover_art_t *out);
 
 /* The sharp picture, w x h ARGB: a new request replaces the one before it. */
 int       cover_job_sharp_post(unsigned serial, const char *path, int w, int h);   /* -1 = no worker */
+int       cover_job_fit_post(unsigned serial, const char *path, int w, int h);     /* the same, in its own shape inside w x h */
 /* 1 = finished: *px (the caller frees it; NULL = it could not be read), tagged *serial. */
 int       cover_job_sharp_take(unsigned *serial, int *w, int *h, uint32_t **px);
 int       cover_job_sharp_busy(void);   /* queued, being made, or waiting to be taken */
 uint32_t *cover_job_sharp_decode(const char *path, int w, int h);
+uint32_t *cover_job_fit_decode(const char *path, int *w, int *h);   /* in: the box, out: the size it got */
+void      cover_job_fit(int iw, int ih, int bw, int bh, int *w, int *h);   /* iw x ih whole in bw x bh */

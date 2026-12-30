@@ -135,12 +135,14 @@ static int reap(int block) {   /* 1 = no helper running */
     return 1;
 }
 
+static int g_blink;   /* leds_blink */
+
 static void run_state(void) {
     if (!helper_ok()) return;
     if (!reap(0)) { g_pending = 1; return; }
     g_pending = 0;
-    static const char *const BATT[3] = {"ok", "low", "critical"};
-    const char *argv[] = {LED_BIN, "state", g_screen_off ? "off" : "on", BATT[g_batt], NULL};
+    static const char *const BATT[3] = {"ok", "low", "critical"}, *const BLINK[3] = {"0", "f1", "f2"};
+    const char *argv[] = {LED_BIN, "state", g_screen_off ? "off" : "on", BATT[g_batt], BLINK[g_blink], NULL};
     g_pid = spawn(argv);
 }
 
@@ -158,6 +160,12 @@ void leds_set_dark(int on) {
 }
 
 int leds_dark(void) { return g_dark; }
+
+void leds_blink(int fkey) {
+    if (fkey == g_blink) return;
+    g_blink = fkey;
+    run_state();
+}
 
 void leds_preview(int idx) {
     if (!helper_ok()) return;

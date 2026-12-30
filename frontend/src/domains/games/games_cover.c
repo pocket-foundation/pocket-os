@@ -46,6 +46,7 @@ void games_cover_flush(void) {
     }
     g_r = NULL;
     ++g_gen;
+    games_cover_port_flush();
     cover_job_cancel_all();   /* queued requests and untaken results go too */
 }
 
@@ -59,8 +60,10 @@ void games_cover_cancel(void) {
 static const char *const KINDS[] = {"covers", "3dboxes", "miximages", "screenshots", "titlescreens"};
 static const char *const LOCAL[] = {"%s/media/covers", "%s/media/3dboxes", "%s/media/miximages", "%s/images", "%s/covers"};
 
-static int readable(const char *p) {
+static int readable(const char *path) {
     struct stat st;
+    char p[640];
+    snprintf(p, sizeof(p), "%.*s", (int)strcspn(path, "\n"), path);   /* a second name may follow (games_cover_job.h) */
     return stat(p, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= MAX_FILE;
 }
 
@@ -244,6 +247,12 @@ cover_state_t games_cover_look(SDL_Renderer *r, const game_rom_t *rom, int ask, 
 }
 
 int games_cover_file(const game_rom_t *rom, char *out, size_t cap) { return find_art(rom, out, cap); }
+
+int games_cover_shot(const game_rom_t *rom, char *out, size_t cap) {
+    char tile[640];
+    if (strcmp(games_lib_console(rom->con)->folder, "ports") != 0 || !games_cover_port_shot(rom->path, out, cap)) return 0;
+    return !find_art(rom, tile, sizeof(tile)) || strcmp(tile, out) != 0;
+}
 
 SDL_Texture *games_cover_get(SDL_Renderer *r, const game_rom_t *rom) { return games_cover_get_src(r, rom, NULL); }
 

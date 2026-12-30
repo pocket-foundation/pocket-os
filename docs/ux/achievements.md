@@ -44,7 +44,7 @@ Built 2026-12-28 after `docs/achievements-offline-mock.html`. **Games › Emulat
 
 ## Systems
 
-NES, SNES, Mega Drive, GB, GBC, GBA, PlayStation, PSP, Dreamcast. Each was proven on the handheld with its real emulator and a test game of our own (2026-12-28): right fingerprint, right place in memory, exactly one unlock. A new system goes into `SYS[]` in `achv.c` only after the same proof.
+NES, SNES, Mega Drive, GB, GBC, GBA, PlayStation, PSP, Dreamcast, and Nintendo 64 (2026-12-30, .z64 and .zip; .n64 and .v64 give the same fingerprint). Each was proven on the handheld with its real emulator and a test game of our own (2026-12-28): right fingerprint, right place in memory, exactly one unlock. A new system goes into `SYS[]` in `achv.c` only after the same proof.
 
 Discs: `.cue` / `.bin`, `.gdi`, `.iso`, `.cso`, `.chd` (any track, `achv_chd.c`) and `.m3u` (its first disc). **Not PlayStation `.pbp` or Dreamcast `.cdi`**: no fingerprint, so no achievements; the game itself plays as before.
 

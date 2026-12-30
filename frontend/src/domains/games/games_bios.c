@@ -54,6 +54,8 @@ static const bios_group_t GROUPS[] = {
      * <system>/mame2003-plus/samples). A name ending in "/" is a folder: present or not, never
      * blocking (Neo Geo and CPS1-3 use none). */
     {"fbneo|arcade", NULL, BIOS_OPTIONAL, 1, 0, {{"fbneo/samples/", 0, {NULL, NULL}}}},
+    /* the user's own PICO-8 (games_pico8.c): no fixed version, so existence only. */
+    {"pico8", NULL, BIOS_OPTIONAL, 1, 0, {{"pico8_64", 0, {NULL, NULL}}, {"pico8.dat", 0, {NULL, NULL}}}},
     {"mame", NULL, BIOS_OPTIONAL, 1, 0, {{"mame2003-plus/samples/", 0, {NULL, NULL}}}},
 };
 #define NGROUPS ((int)(sizeof(GROUPS) / sizeof(GROUPS[0])))

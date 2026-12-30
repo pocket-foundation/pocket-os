@@ -365,3 +365,11 @@ int cheat_store_delete_mine(int i) {
     cs_write_mine();
     return 0;
 }
+
+void cheat_store_give(void (*set)(unsigned, bool, const char *)) {   /* docs/ux/cheats.md §7 */
+    unsigned idx = 0;
+    for (int i = 0; i < cheat_store_count(); ++i) {
+        const cs_entry_t *c = cheat_store_get(i);
+        if (c->on && c->kind == CS_CHEAT && c->code[0]) set(idx++, true, c->code);
+    }
+}

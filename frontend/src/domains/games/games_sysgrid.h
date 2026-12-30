@@ -20,7 +20,7 @@ void games_sysgrid_show(int on);
 enum { SG_NONE = 0, SG_OPEN, SG_LEAVE, SG_MOVED, SG_X };
 /* D-pad moves *tab across the cartridges; A = SG_OPEN, B = SG_LEAVE, X = SG_X. */
 int  games_sysgrid_on_action(input_action_t act, int *tab);
-/* 1 when X on this tab opens PortMaster (the ports cartridge). */
+/* 1 when X on this tab opens PortMaster (the Ports tile). */
 int  games_sysgrid_x_ports(int tab);
 /* Hint bar copy of the shelf. */
 const char *games_sysgrid_hint(int tab);

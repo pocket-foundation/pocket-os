@@ -76,11 +76,23 @@ static int family(const uint32_t *px, const SDL_Rect *b) {
     return best;
 }
 
-/* RGBA pixels of a picture of a sane size, else NULL. */
-static unsigned char *load(const char *path, int *w, int *h) {
+static unsigned char *load_one(const char *path, int *w, int *h) {
     int comp = 0;
     if (!stbi_info(path, w, h, &comp) || *w < 1 || *h < 1 || *w > 4096 || *h > 4096) return NULL;
     return stbi_load(path, w, h, &comp, 4);
+}
+
+/* RGBA pixels of a picture of a sane size, or of the one named after it, else NULL. */
+static unsigned char *load(const char *path, int *w, int *h) {
+    const char *nl = strchr(path, '\n');
+    if (!nl) return load_one(path, w, h);
+    char p[640];
+    snprintf(p, sizeof(p), "%.*s", (int)(nl - path), path);
+    unsigned char *img = load_one(p, w, h);
+    char *sl = img ? NULL : strrchr(p, '/');
+    if (!sl) return img;
+    snprintf(sl + 1, sizeof(p) - (size_t)(sl + 1 - p), "%s", nl + 1);
+    return load_one(p, w, h);
 }
 
 /* Fitted whole ("contain") into COVER_W x COVER_H. */
@@ -106,15 +118,37 @@ void cover_job_decode(const char *path, cover_art_t *o) {
     stbi_image_free(img);
 }
 
-uint32_t *cover_job_sharp_decode(const char *path, int dw, int dh) {
-    int w = 0, h = 0;
-    unsigned char *img = load(path, &w, &h);
+void cover_job_fit(int iw, int ih, int bw, int bh, int *w, int *h) {
+    float sc = (float)bw / iw;
+    if ((float)bh / ih < sc) sc = (float)bh / ih;
+    *w = (int)(iw * sc + 0.5f); *h = (int)(ih * sc + 0.5f);
+    if (*w > bw) *w = bw;
+    if (*h > bh) *h = bh;
+    if (*w < 1) *w = 1;
+    if (*h < 1) *h = 1;
+}
+
+/* Scaled to dw x dh; frees img. */
+static uint32_t *sharp(unsigned char *img, int w, int h, int dw, int dh) {
     if (!img) return NULL;
     uint32_t *px = calloc((size_t)dw * (size_t)dh, sizeof(uint32_t));
     if (px && w < dw) enlarge_to(px, dw, dh, img, w, h);
     else if (px) scale_to(px, dw, dw, dh, img, w, h);
     stbi_image_free(img);
     return px;
+}
+
+uint32_t *cover_job_sharp_decode(const char *path, int dw, int dh) {
+    int w = 0, h = 0;
+    unsigned char *img = load(path, &w, &h);
+    return sharp(img, w, h, dw, dh);
+}
+
+uint32_t *cover_job_fit_decode(const char *path, int *dw, int *dh) {
+    int w = 0, h = 0;
+    unsigned char *img = load(path, &w, &h);
+    if (img) cover_job_fit(w, h, *dw, *dh, dw, dh);
+    return sharp(img, w, h, *dw, *dh);
 }
 
 typedef struct { unsigned serial, seq; int want; char path[640]; } job_t;
@@ -128,21 +162,22 @@ static job_t       g_job[COVER_JOB_SLOTS];
 static res_t       g_res[COVER_JOB_SLOTS];
 static int         g_nres;
 static unsigned    g_seq;
-static struct { int st; unsigned serial; int w, h; char path[640]; uint32_t *px; } g_sharp;   /* the focused game's */
+static struct { int st, fit; unsigned serial; int w, h; char path[640]; uint32_t *px; } g_sharp;   /* the focused game's */
 static unsigned    g_gen;   /* cover_job_cancel_all() count: older decodes are dropped */
 
 /* Locked on entry and exit. */
 static void do_sharp(void) {
     char path[sizeof(g_sharp.path)];
     unsigned serial = g_sharp.serial;
-    int w = g_sharp.w, h = g_sharp.h;
+    int w = g_sharp.w, h = g_sharp.h, fit = g_sharp.fit;
     memcpy(path, g_sharp.path, sizeof(path));
     g_sharp.st = S_RUN;
     SDL_UnlockMutex(g_mx);
-    uint32_t *px = cover_job_sharp_decode(path, w, h);
+    uint32_t *px = fit ? cover_job_fit_decode(path, &w, &h) : cover_job_sharp_decode(path, w, h);
     SDL_LockMutex(g_mx);
     if (g_sharp.st != S_RUN || g_sharp.serial != serial) { free(px); return; }   /* cancelled, or another game's by now */
     g_sharp.st = S_DONE;
+    g_sharp.w = w; g_sharp.h = h;
     g_sharp.px = px;
     wake_signal();
 }
@@ -154,7 +189,7 @@ static int worker(void *arg) {
         int pick = -1;
         for (int i = 0; i < COVER_JOB_SLOTS; ++i)   /* newest request first: the rows on screen now */
             if (g_job[i].want && (pick < 0 || g_job[i].seq > g_job[pick].seq)) pick = i;
-        if (pick < 0 && g_sharp.st == S_WANT) { do_sharp(); continue; }
+        if (g_sharp.st == S_WANT && (pick < 0 || g_sharp.fit)) { do_sharp(); continue; }   /* a port's screenshot comes before the wall */
         if (pick < 0 || g_nres == COVER_JOB_SLOTS) { SDL_CondWait(g_cv, g_mx); continue; }
         job_t j = g_job[pick];
         unsigned gen = g_gen;
@@ -219,18 +254,21 @@ int cover_job_take(int *slot, unsigned *serial, cover_art_t *out) {
     return got;
 }
 
-int cover_job_sharp_post(unsigned serial, const char *path, int w, int h) {
+static int post(unsigned serial, const char *path, int w, int h, int fit) {
     if (!path || w < 1 || h < 1 || start() != 0) return -1;
     SDL_LockMutex(g_mx);
     free(g_sharp.px);
     g_sharp.px = NULL;
     g_sharp.st = S_WANT;
-    g_sharp.serial = serial; g_sharp.w = w; g_sharp.h = h;
+    g_sharp.serial = serial; g_sharp.fit = fit; g_sharp.w = w; g_sharp.h = h;
     snprintf(g_sharp.path, sizeof(g_sharp.path), "%s", path);
     SDL_CondSignal(g_cv);
     SDL_UnlockMutex(g_mx);
     return 0;
 }
+
+int cover_job_sharp_post(unsigned serial, const char *path, int w, int h) { return post(serial, path, w, h, 0); }
+int cover_job_fit_post(unsigned serial, const char *path, int w, int h) { return post(serial, path, w, h, 1); }
 
 int cover_job_sharp_take(unsigned *serial, int *w, int *h, uint32_t **px) {
     if (!g_mx) return 0;

@@ -146,7 +146,12 @@ put() {   # put <file> <name>
     if ! curl -fsSL "${URL%/*}/$2" -o "${WORK}/back" 2>/dev/null; then
         [ "$1" -ef "${WORK}/$2" ] || cp "$1" "${WORK}/$2"
         gh release upload "v${VERSION}" "${WORK}/$2" -R "${RELEASES_REPO}"   # never replaces: a version's package is final
-        curl -fsSL "${URL%/*}/$2" -o "${WORK}/back"
+        # GitHub can answer 404 for a moment after an upload (1.0.3 stopped here, 2026-12-28)
+        local n=0
+        until curl -fsSL "${URL%/*}/$2" -o "${WORK}/back"; do
+            n=$((n + 1)); [ "$n" -lt 6 ] || die "$2 is uploaded but can't be downloaded yet: run this again. ${DEVICE} still gets the release before"
+            sleep 5
+        done
     fi
     cmp -s "${WORK}/back" "$1" || die "the published $2 differs from this one: use a new version number. ${DEVICE} still gets the release before"
 }

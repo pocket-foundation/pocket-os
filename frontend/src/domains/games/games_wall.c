@@ -14,7 +14,6 @@
 #include "domains/games/games_jump.h"
 #include "domains/games/games_letters.h"
 #include "domains/games/games_look.h"
-#include "domains/games/games_port_meta.h"
 #include "domains/games/games_ports.h"
 #include "domains/games/games_rail.h"
 #include "domains/games/games_rows.h"
@@ -36,7 +35,6 @@ static signed char g_core[GAMES_CON_COUNT];
 void games_wall_rebuild_tabs(void) {
     games_bios_invalidate();   /* new files: everything worked out from them is looked up again */
     games_jump_invalidate();
-    games_port_meta_invalidate();
     games_saves_invalidate();
     games_view_invalidate();
     g_ntabs = 0;
@@ -80,7 +78,7 @@ const char *games_wall_label(int con) {
     if (con == WALL_TAB_SAVES) return "Emulation settings";
     if (con == WALL_TAB_COVERS) return "Covers";
     if (con < 0) return "Games";
-    return con == games_ports_con() ? "PortMaster" : games_lib_console(con)->full_name;
+    return games_lib_console(con)->full_name;
 }
 
 const char *games_wall_label_short(int con) {
@@ -96,7 +94,7 @@ const char *games_wall_label_short(int con) {
 
 const char *games_wall_tab_short(int tab) {
     int c = games_wall_tab_con(tab);
-    return c == WALL_TAB_ALL ? "" : c == WALL_TAB_FAV ? "Favs" : c == WALL_TAB_TIME ? "Play time" : c == WALL_TAB_SAVES ? "Emulation" : c == WALL_TAB_COVERS ? "Covers" : games_lib_console(c)->tag;
+    return c == WALL_TAB_ALL ? "" : c == WALL_TAB_FAV ? "Favs" : c == WALL_TAB_TIME ? "Play time" : c == WALL_TAB_SAVES ? "Emulation" : c == WALL_TAB_COVERS ? "Covers" : c == games_ports_con() ? "Ports" : games_lib_console(c)->tag;
 }
 
 int games_wall_collect(int tab, wall_ref_t *out, int cap) {
@@ -175,7 +173,7 @@ void games_wall_render(app_ctx_t *ctx, SDL_Renderer *r, int tab, const wall_ref_
     else if (tab != WALL_TAB_ALONE) games_wall_chips(r, f, th, tab);
     if (v == GV_PORTS && games_ports_panel_wanted(n)) { games_ports_render_panel(ctx, r, 32, GW_TOP, 960, bot - 14 - GW_TOP); return; }
     if (n <= 0) { games_wall_empty(r, f, th, con, 32, GW_TOP, 960, bot - 14 - GW_TOP); return; }
-    if (v != GV_PORTS) games_wall_detail(r, f, th, games_wall_rom(&refs[sel]), con < 0, rest);
+    games_wall_detail(r, f, th, games_wall_rom(&refs[sel]), con < 0, rest);
     if (v == GV_LIST || v == GV_RECENTS) games_rows_render(r, f, th, v, con, refs, n, sel);
     else games_wall_big_render(r, f, th, tab, refs, n, sel);
 }

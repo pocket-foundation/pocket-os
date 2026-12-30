@@ -14,7 +14,7 @@
 #include <string.h>
 
 /* Colour family, pattern and box shape per system folder (docs/ux/02 §1.1b).
- * Shapes: wide 1.4:1 (snes boxes), tall 0.7:1 (mega drive / nes boxes, arcade
+ * Shapes: ports 4:3 (their screenshots), wide 1.4:1 (snes boxes), tall 0.7:1 (mega drive / nes boxes, arcade
  * flyers), square (handheld boxes, cd jewel cases), slim 0.57:1 (psp cases). */
 static const struct { const char *folder; signed char fam, pat; short ratio; } LOOK[] = {
     {"gba", FAM_GREEN, GPAT_STRIPES, 100}, {"gbc", FAM_YELLOW, GPAT_DOTS, 100}, {"gb", FAM_GREY, GPAT_STRIPES, 100},
@@ -32,9 +32,15 @@ static const struct { const char *folder; signed char fam, pat; short ratio; } L
     {"arcade", FAM_RED, GPAT_DOTS, 70}, {"mame", FAM_GREY, GPAT_STRIPES, 70}, {"fbneo", FAM_RED, GPAT_STRIPES, 70},
     {"neogeo", FAM_BLUE, GPAT_STRIPES, 70}, {"cps1", FAM_GREEN, GPAT_STRIPES, 70},
     {"cps2", FAM_BLUE, GPAT_DOTS, 70}, {"cps3", FAM_GREY, GPAT_DOTS, 70},
-    {"ports", FAM_YELLOW, GPAT_DOTS, 57},
+    {"pico8", FAM_RED, GPAT_DOTS, 78}, {"ports", FAM_GREY, GPAT_DOTS, 133},
 };
 #define NLOOK ((int)(sizeof(LOOK) / sizeof(LOOK[0])))
+
+static SDL_Color mixc(SDL_Color a, SDL_Color b, float t) {
+    SDL_Color c = {(Uint8)(a.r + (b.r - a.r) * t + 0.5f), (Uint8)(a.g + (b.g - a.g) * t + 0.5f),
+                   (Uint8)(a.b + (b.b - a.b) * t + 0.5f), 255};
+    return c;
+}
 
 static int look_of(int con) {
     if (con < 0 || con >= GAMES_CON_COUNT) return -1;
@@ -49,6 +55,12 @@ int glook_fam(int con) {
     return i < 0 ? FAM_GREY : LOOK[i].fam;
 }
 
+SDL_Color glook_plain(const theme_t *th) {
+    SDL_Color c = mixc(th->bg, th->surface, th->surface.a / 255.0f);
+    c.a = 255;
+    return c;
+}
+
 int glook_pat(int con) {
     int i = look_of(con);
     return i < 0 ? GPAT_DOTS : LOOK[i].pat;
@@ -57,12 +69,6 @@ int glook_pat(int con) {
 int glook_ratio(int con) {
     int i = look_of(con);
     return i < 0 ? 100 : LOOK[i].ratio;
-}
-
-static SDL_Color mixc(SDL_Color a, SDL_Color b, float t) {
-    SDL_Color c = {(Uint8)(a.r + (b.r - a.r) * t + 0.5f), (Uint8)(a.g + (b.g - a.g) * t + 0.5f),
-                   (Uint8)(a.b + (b.b - a.b) * t + 0.5f), 255};
-    return c;
 }
 
 SDL_Color glook_ink(const theme_t *th, int fam) {

@@ -13,10 +13,12 @@
 #include "domains/games/retroarch_hw.h"
 #include "domains/games/games_code.h"
 #include "domains/games/retroarch_input.h"
+#include "domains/games/retroarch_turbo.h"
 #include "domains/games/retroarch_opt.h"
 #include "domains/games/retroarch_pace.h"
 #include "domains/games/retroarch_perf.h"
 #include "domains/games/retroarch_pix.h"
+#include "domains/games/retroarch_even.h"
 #include "domains/games/retroarch_plan.h"
 #include "domains/games/retroarch_show.h"
 #include "domains/games/retroarch_view.h"
@@ -36,13 +38,13 @@
 static struct {
     void *dl;
     int   active, pix_fmt, fx_dirty, last_soft;
-    int   own_pace;              /* ra_aud_ahead() */
+    int   own_pace, ran;         /* ra_aud_ahead(); it has run a frame */
     int   slim;                  /* loading a state of before 1.0.1: GET_AUDIO_VIDEO_ENABLE gets no answer */
     int   gave_up;               /* the core asked to stop: it could not start this game */
     unsigned hw_w, hw_h;         /* a gpu frame not read back yet */
     int   hidden, got_pic;       /* running a frame nobody sees; the core sent a picture */
     int   always_draw, repeats;  /* this core repeats frames after a hidden one: let it draw them all */
-    ra_plan_t plan;
+    ra_plan_t plan; ra_even_t even;
     float aspect;
     double fps;
     void   (*init)(void);
@@ -238,7 +240,7 @@ static int start(const char *core_so, const char *con_tag, const char *system, c
     if (!g.init || !g.set_env || !g.load_game || !g.run) { dlclose(g.dl); memset(&g, 0, sizeof(g)); if (err_out) snprintf(err_out, err_cap, "Invalid libretro core"); return -1; }
     g.pix_fmt = RETRO_PIXEL_FORMAT_0RGB1555; ra_disk_reset(); ra_opt_begin(core_so); games_code_begin(system);
     g.set_env(cb_env); g.set_vid(cb_video); g.set_aud(ra_aud_sample); g.set_aud_batch(ra_aud_batch);
-    ra_in_begin(con_tag); g.set_in_poll(ra_in_poll); g.set_in_state(ra_in_state); g.init();
+    ra_in_begin(system); g.set_in_poll(ra_in_poll); g.set_in_state(ra_in_state); g.init();
     ra_disk_begin(g.own_dir, g.save_dir, g.rom_stem);   /* the last disc, before load_game */
 
     struct retro_system_info si = {0}; if (g.get_sys_info) g.get_sys_info(&si);
@@ -302,10 +304,14 @@ int  retroarch_gave_up(void) { return g.active && g.gave_up; }
 const uint32_t *retroarch_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return (g.active && g.fb && g.fb_w && g.fb_h) ? g.fb : NULL; }
 void retroarch_mark_fx_dirty(void) { g.fx_dirty = 1; ra_opt_touch(); }   /* a look may ask for a core option */
 
-static void run_one(void) { g.run(); achv_frame(); ra_aud_frame_end(); }
-
-/* The frames before the shown one. A 30 fps game may repeat its picture (no data) in the
- * shown frame when the new one fell on a hidden frame: such a core draws every frame. */
+static double period_us(void) { double hz = vblank_hz(); return 1e6 / (hz > 0 ? hz : 60.0); }
+static void run_one(void) {
+    int had = g.got_pic; Uint64 t = vblank_now_us();
+    g.ran = 1; g.got_pic = 0; ra_turbo_tick(); g.run();
+    ra_even_ran(&g.even, g.got_pic, (double)(vblank_now_us() - t), period_us());
+    g.got_pic |= had; achv_frame(); ra_aud_frame_end();
+}
+/* Before the shown one. A 30 fps game may repeat its picture in that one, the new one hidden: such a core draws every frame. */
 static void run_hidden(int n) {
     g.hidden = 1;
     for (int i = 0; i < n; ++i) run_one();
@@ -318,25 +324,26 @@ void retroarch_tick(int paused) {   /* vsync or wall-clock pacing: retroarch_pac
     if (paused || !g.active) { games_clock_release(1); ra_perf_pause(); ra_in_stopped(); }
     if (!g.active || due <= 0 || !g.run) return;
     if (g.own_pace && ra_aud_ahead(g.fps)) return;
-    ra_aud_skew(skew);
+    int ff = ra_fx_cfg()->ff_mult, beat = 0; if (ff < 1) ff = 1; else if (ff > FF_MAX) ff = FF_MAX;
+    if (ff > 1 || !ra_hw_on() || g.own_pace) ra_even_reset(&g.even);
+    else if ((beat = ra_even_turn(&g.even, due)) < 0) return;
+    vblank_beat(ra_even_stay(&g.even)); ra_aud_skew(skew);
     games_clock_play(ra_hw_on());
     SDL_PumpEvents();   /* input as late as possible: the core polls it in its frame */
-    int ff = ra_fx_cfg()->ff_mult; if (ff < 1) ff = 1; else if (ff > FF_MAX) ff = FF_MAX;
-    double hz = vblank_hz(), period = 1e6 / (hz > 0 ? hz : 60.0);
-    /* A gpu core works as hard for a hidden frame: catching up would only cost pictures. */
-    int n = ff == 1 && ra_hw_on() ? 0 : ra_plan_hidden(&g.plan, due, ff, period, ra_aud_low());
+    double period = period_us();
+    /* A gpu core works as hard for a hidden frame: catching up would cost pictures, unless it is an empty one. */
+    int n = beat ? 0 : ff == 1 && ra_hw_on() ? ra_plan_pair(&g.plan, due, period) : ra_plan_hidden(&g.plan, due, ff, period, ra_aud_low());
     Uint64 t0 = vblank_now_us();
-    g.got_pic = 0;
-    run_hidden(n);
+    g.got_pic = 0; run_hidden(n);
     int drew_hidden = g.got_pic;
     Uint64 t1 = vblank_now_us();
-    g.got_pic = 0;
-    run_one();
+    g.got_pic = 0; run_one();
+    while (n + 1 < beat && !g.got_pic) { run_one(); ++n; }
     Uint64 t2 = vblank_now_us();
-    if (n && !g.got_pic && !drew_hidden && ++g.repeats >= 2) g.always_draw = 1;
-    ra_plan_cost(&g.plan, n, (double)(t1 - t0), (double)(t2 - t1));
+    if (n && !beat && !g.got_pic && !drew_hidden && ++g.repeats >= 2) g.always_draw = 1;
+    ra_plan_cost(&g.plan, n, (double)(t1 - t0), (double)(t2 - t1), ra_hw_on());
     ra_perf_core(n + 1, t2 - t0);
-    ra_perf_shown(n, ff > 1, g.fps);
+    ra_perf_shown(beat ? 0 : n, ff > 1, g.fps);   /* on the beat: no picture is lost */
     if (ff == 1) games_clock_turn(((double)(t2 - t0) + g.plan.draw_us) / period, due > 1);
     else games_clock_turn(1.0, 0);   /* fast forward uses all the clock there is */
 }
@@ -380,7 +387,8 @@ int retroarch_unserialize(const void *buf, size_t n) {
     if (!g.active || !g.unserialize || !buf || !n) return -1;
     /* Up to 1.0.0 FBNeo states were saved in the other layout: the size tells (a mix-up crashes the core). */
     if (!ra_hw_on() && g.serialize_size && g.serialize_size() != n) { g.slim = 1; g.slim = g.serialize_size() == n; }
-    int ok = g.unserialize(buf, n) ? 0 : -1;
+    int early = g.ran ? 0 : 30, ok;   /* N64 takes no state before its first frames */
+    while ((ok = g.unserialize(buf, n) ? 0 : -1) != 0 && early-- > 0) run_hidden(1);
     if (g.slim) { g.slim = 0; g.serialize_size(); } g.fx_dirty = 1;   /* asking again ends its online play */
     return ok;
 }
@@ -389,12 +397,4 @@ int retroarch_gpu_ok(void) { return g.active && !(g.rot & 3) && ra_show_can(); }
 const uint32_t *retroarch_peek_frame(unsigned *w, unsigned *h, float *ar) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); return (g.active && g.fb && g.fb_w && g.fb_h) ? g.fb : NULL; }
 const char *retroarch_rom_stem(void) { return g.rom_stem; }
 
-void retroarch_apply_cheats(void) {   /* every on cheat, in list order (docs/ux/cheats.md §7) */
-    if (!g.active || !g.cheat_reset || !g.cheat_set) return;
-    g.cheat_reset();
-    unsigned idx = 0;
-    for (int i = 0; i < cheat_store_count(); ++i) {
-        const cs_entry_t *c = cheat_store_get(i);
-        if (c->on && c->kind == CS_CHEAT && c->code[0]) g.cheat_set(idx++, true, c->code);
-    }
-}
+void retroarch_apply_cheats(void) { if (g.active && g.cheat_reset && g.cheat_set) { g.cheat_reset(); cheat_store_give(g.cheat_set); } }

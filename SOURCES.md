@@ -1,4 +1,4 @@
-# The open-source projects in PocketOS 1.0.0 to 1.0.3
+# The open-source projects in PocketOS 1.0.0 to 1.0.4
 
 PocketOS stands on the work of these projects. Thank you.
 
@@ -15,6 +15,13 @@ Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per
 | fbneo | 20b552525a | FBNeo non-commercial licence | [pocket-foundation/FBNeo](https://github.com/pocket-foundation/FBNeo) | https://github.com/libretro/FBNeo |
 | flycast | v2.7 | GPL-2.0 | [pocket-foundation/flycast](https://github.com/pocket-foundation/flycast) | https://github.com/flyinghead/flycast |
 | ppsspp | 2.0.2 | GPL-2.0+ | [pocket-foundation/ppsspp](https://github.com/pocket-foundation/ppsspp) | https://github.com/hrydgard/ppsspp |
+
+New in 1.0.4 (get their source at the original address, it is not in the copy above). Our changes to these two are patch files in this repository, applied in the order of their numbers to the version named here:
+
+| Project | Version | Licence | Our changes | Original |
+| :--- | :--- | :--- | :--- | :--- |
+| mupen64plus-next (Nintendo 64) | 8623e490a8 | GPL-2.0 | [os/package/libretro-mupen64plus-next](os/package/libretro-mupen64plus-next) | https://github.com/libretro/mupen64plus-libretro-nx |
+| fake-08 (PICO-8) | 814991a257 | MIT | [os/package/libretro-fake08](os/package/libretro-fake08) | https://github.com/jtothebell/fake-08 |
 
 ## Inside PocketOS's own code
 

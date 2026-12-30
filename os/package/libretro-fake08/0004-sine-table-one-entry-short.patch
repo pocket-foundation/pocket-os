@@ -1,0 +1,17 @@
+sin() and cos() at quarter turns read past the end of the table
+
+sin_helper() uses index 0 to 4096, the table had 4096 entries: cos(0), sin(0.25) and so on returned 1 plus whatever
+came next in memory (1.43 in our ARM build). A car driving straight on in Whiplash Taxi Co doubled its speed in every
+step until the numbers overflowed and the cart hung.
+
+--- a/libs/z8lua/trigtables.h
++++ b/libs/z8lua/trigtables.h
+@@ -15,7 +15,7 @@
+ 
+ // This table was generated using the following PICO-8 code:
+ //   for i = 0,0.25,0x.0004 do x = i * -4 - sin(i) printh('0x'..sub(tostr(x,1),8,11)..', ') end
+-static uint16_t sintable[] =
++static uint16_t sintable[4097] =   // the last one, sin(0.25), is 0
+ {
+     0x0000, 0x0009, 0x0012, 0x001b, 0x0025, 0x002e, 0x0037, 0x0040, 0x0049, 0x0052, 0x005b, 0x0064, 0x006e, 0x0077, 0x0080, 0x0089,
+     0x0092, 0x009b, 0x00a4, 0x00ae, 0x00b7, 0x00c0, 0x00c9, 0x00d2, 0x00db, 0x00e4, 0x00ed, 0x00f7, 0x0100, 0x0109, 0x0112, 0x011b,

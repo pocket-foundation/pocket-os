@@ -521,3 +521,11 @@ All in `pocket-inputd` (the UI is not running) and the runner; the numbers and w
 | 32-bit ports | no armhf libraries | muOS has none on TrimUI either; leave it |
 | Upstream | PortMaster knows us only through our mod file | a pull request to PortMaster-GUI |
 | Rumble in our own games | the libretro rumble call is not answered | `retroarch*.c`, then a switch in the settings |
+
+## 14. PortMaster in the look of PocketOS (2026-12-30, for 1.0.4)
+
+- **What:** a theme for PortMaster's own app, approved by the owner (`docs/portmaster-mock.html`): our type, colours, keys and one picture per page. No fork; PortMaster's words stay its own.
+- **Files:** `usr/share/pocketos/portmaster/theme/pocketos/` in the image, made by `scripts/gen-portmaster-theme.py` (change it there, never the JSON).
+- **How it gets on the card:** `pocket-port-run` calls `pocket-portmaster-theme` before PortMaster starts. It copies the theme to `PortMaster/themes/pocketos` when it is missing or older than ours, and chooses it once, only while the standard theme is set (marker `config/.pocketos-theme`). Another theme picked in PortMaster stays. PortMaster falls back to its standard theme automatically when ours can't be loaded.
+- **Checked on the computer:** 28 pages drawn by the real PortMaster 2026.11.17, `scripts/test-port-run.sh` (new, older, another theme, broken settings file). Not seen on the handheld yet.
+- **Only with a fork:** other words in PortMaster's rows, an Update key, no question on leaving.

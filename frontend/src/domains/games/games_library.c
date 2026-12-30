@@ -67,6 +67,7 @@ static void clean_title(const char *filename, char *out, size_t cap) {
     snprintf(stem, sizeof(stem), "%s", filename);
     char *dot = strrchr(stem, '.');
     if (dot && dot != stem) *dot = '\0';
+    if ((dot = strrchr(stem, '.')) && dot != stem && !strcasecmp(dot, ".p8")) *dot = '\0';   /* "game.p8.png" */
     size_t o = 0;
     int depth = 0;
     char open = 0;
@@ -134,11 +135,14 @@ static void walk(int con, const char *dir, int depth, int root) {
         char ext[8];
         if (!S_ISREG(st.st_mode) || is_bios_set(de->d_name) || !match_ext(de->d_name, sys->exts, ext, sizeof(ext))) continue;
         if (strlen(full) >= sizeof(((game_rom_t *)0)->path)) continue;
+        int cart = !strcmp(ext, "PNG");   /* PICO-8: the picture is the game */
+        if (cart && !games_pico8_cart(full)) continue;
         game_rom_t *r = rom_slot(con);
         if (!r) break;
         clean_title(de->d_name, r->title, sizeof(r->title));
         snprintf(r->path, sizeof(r->path), "%.383s", full);
-        snprintf(r->ext, sizeof(r->ext), "%s", ext);
+        snprintf(r->ext, sizeof(r->ext), "%s", cart ? "P8" : ext);
+        if (cart) r->image = strdup(full);
         fmt_size(st.st_size, r->size_str, sizeof(r->size_str));
         r->con = (unsigned short)con;
         r->root = (unsigned short)root;

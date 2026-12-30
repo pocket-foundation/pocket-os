@@ -71,6 +71,7 @@ const char *wallp_hint(void);
 
 /* settings_hotkeys.c */
 void        hotkeys_open(void);
+void        hotkeys_start(void);   /* at the start of the UI: which F keys are taken */
 int         hotkeys_on_action(app_ctx_t *ctx, input_action_t act);
 void        hotkeys_render(app_ctx_t *ctx, SDL_Renderer *r);
 const char *hotkeys_hint(void);

@@ -1,0 +1,77 @@
+Wrap colours without mod(): the PowerVR GE8300 compiler makes white out of a constant black.
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderCommon.cpp	2026-12-30 19:26:09
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderCommon.cpp	2026-12-30 19:26:09
+@@ -14,6 +14,10 @@
+ using namespace glsl;
+ 
+ /*---------------ShaderParts-------------*/
++
++// PocketOS: colours only ever leave the range by one turn, so no mod(). The PowerVR GE8300 compiler folds
++// mod() of a constant black into white in low precision: Mario Tennis had white shadows.
++static const char * s_colorWrap = "#define CWRAP(x, low, high) ((x) + 2.0 * (1.0-step(low,x)) - 2.0 * step(high,x)) \n";
+ 
+ class VertexShaderHeader : public ShaderPart
+ {
+@@ -422,7 +426,7 @@
+ 	ShaderClamp()
+ 	{
+ 		m_part =
+-			"  lowp vec4 wrappedColor = WRAP(cmbRes, -0.51, 1.51); \n"
++			"  lowp vec4 wrappedColor = CWRAP(cmbRes, -0.51, 1.51); \n"
+ 			"  lowp vec4 clampedColor = clamp(wrappedColor, 0.0, 1.0); \n"
+ 			;
+ 	}
+@@ -441,7 +445,7 @@
+ 	ShaderSignExtendColorC()
+ 	{
+ 		m_part =
+-			" color1 = WRAP(color1, -1.01, 1.01); \n"
++			" color1 = CWRAP(color1, -1.01, 1.01); \n"
+ 			;
+ 	}
+ };
+@@ -452,7 +456,7 @@
+ 	ShaderSignExtendAlphaC()
+ 	{
+ 		m_part =
+-			" alpha1 = WRAP(alpha1, -1.01, 1.01); \n"
++			" alpha1 = CWRAP(alpha1, -1.01, 1.01); \n"
+ 			;
+ 	}
+ };
+@@ -473,7 +477,7 @@
+ 	ShaderSignExtendColorABD()
+ 	{
+ 		m_part =
+-			" color1 = WRAP(color1, -0.51, 1.51); \n"
++			" color1 = CWRAP(color1, -0.51, 1.51); \n"
+ 			;
+ 	}
+ };
+@@ -484,7 +488,7 @@
+ 	ShaderSignExtendAlphaABD()
+ 	{
+ 		m_part =
+-			"  alpha1 = WRAP(alpha1, -0.51,1.51); \n"
++			"  alpha1 = CWRAP(alpha1, -0.51,1.51); \n"
+ 			;
+ 	}
+ };
+@@ -835,6 +839,7 @@
+ 			;
+ 
+ 		m_part += "#define WRAP(x, low, high) (mod((x)-(low), (high)-(low)) + (low)) \n"; // Return wrapped value of x in interval [low, high)
++		m_part += s_colorWrap;
+ 		// m_part += "#define WRAP(x, low, high) (x) - ((high)-(low)) * floor(((x)-(low))/((high)-(low)))  \n"; // Perhaps more compatible?
+ 		// m_part += "#define WRAP(x, low, high) (x) + ((high)-(low)) * (1.0-step(low,x)) - ((high)-(low)) * step(high,x) \n"; // Step based version. Only wraps correctly if input is in the range [low-(high-low), high + (high-low)). Similar to old code.
+ 	}
+@@ -870,6 +875,7 @@
+ 			;
+ 
+ 		m_part += "#define WRAP(x, low, high) mod((x)-(low), (high)-(low)) + (low) \n"; // Return wrapped value of x in interval [low, high)
++		m_part += s_colorWrap;
+ 		// m_part += "#define WRAP(x, low, high) (x) - ((high)-(low)) * floor(((x)-(low))/((high)-(low)))  \n"; // Perhaps more compatible?
+ 		// m_part += "#define WRAP(x, low, high) (x) + (2.0) * (1.0-step(low,x)) - (2.0) * step(high,x) \n"; // Step based version. Only wraps correctly if input is in the range [low-(high-low), high + (high-low)). Similar to old code.
+ 	}

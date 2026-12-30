@@ -241,10 +241,10 @@ SRCS = \
 	src/domains/games/retroarch_audio.c \
 	src/domains/games/retroarch_tone.c src/domains/games/retroarch_stretch.c \
 	src/domains/games/retroarch_drc.c \
-	src/domains/games/retroarch_pace.c src/domains/games/retroarch_perf.c src/domains/games/retroarch_plan.c src/domains/games/retroarch_pix.c src/domains/games/games_clock.c \
+	src/domains/games/retroarch_pace.c src/domains/games/retroarch_perf.c src/domains/games/retroarch_plan.c src/domains/games/retroarch_even.c src/domains/games/retroarch_pix.c src/domains/games/games_clock.c \
 	src/domains/games/retroarch_input.c \
 	src/domains/games/games_cover_port.c \
-	src/domains/games/games_ports.c \
+	src/domains/games/games_pico8.c src/domains/games/games_turbo.c src/domains/games/games_turbo_page.c src/domains/games/retroarch_turbo.c src/domains/games/games_ports.c src/domains/games/games_ports_page.c \
 	src/domains/games/games_direct.c \
 	src/domains/games/games_pm_install.c \
 	src/domains/games/games_art.c \
@@ -275,7 +275,6 @@ SRCS = \
 	src/domains/games/games_look.c \
 	src/domains/games/games_look_bake.c \
 	src/domains/games/games_jump.c \
-	src/domains/games/games_port_meta.c \
 	src/domains/games/games_wall_detail.c \
 	src/domains/games/games_bios_sheet.c \
 	src/domains/games/games_bios_all.c \

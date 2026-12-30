@@ -13,6 +13,7 @@
 #include "domains/games/games_reel.h"
 #include "domains/games/games_slots.h"
 #include "domains/games/games_state.h"
+#include "domains/games/games_turbo.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/retroarch_disk.h"
 #include "domains/games/retroarch_fx.h"
@@ -36,7 +37,7 @@ static int          g_quick;     /* Switch game was opened from the game itself,
 static int          g_pending;   /* slot stats + cheat match: after the first drawer frame (GM-15) */
 
 const gp_state_t *gp_state(void) { static gp_state_t st; st.sel = gp_nav_sel(); st.confirm_row = g_confirm_row; st.disc_pick = g_disc_pick; return &st; }
-int gp_row_on(int row) { return !(row == R_SWITCH && games_direct_on()) && (row >= R_PAGE2) == gp_nav_page() && (row != R_DISC || ra_disk_count() > 1) && (row != R_ACHV || achv_why() != ACHV_NO_SYSTEM); }
+int gp_row_on(int row) { return !(row == R_SWITCH && games_direct_on()) && (row >= R_PAGE2) == gp_nav_page() && (row != R_DISC || ra_disk_count() > 1) && (row != R_TURBO || games_turbo_key()) && (row != R_ACHV || achv_why() != ACHV_NO_SYSTEM); }
 int gp_row_step(int row) { return row == R_DISC || row == R_FF || row == R_AUDIO; }
 
 /* Which cheats are on, as one number: a resume toasts "3 cheats on" only when it changed. */
@@ -61,7 +62,7 @@ int gp_row_dead(int row) {
     return 0;
 }
 static const char *dead_why(int row) {
-    return row == R_ACHV ? achv_why_say() : row == R_SWITCH ? "No other game played yet" : row == R_LOAD ? "Nothing saved yet" : row == R_CHEATS ? "This emulator can't use cheats" : "This emulator has no options to change";
+    return row == R_ACHV ? achv_why_say() : row == R_SWITCH ? "No other game to switch to" : row == R_LOAD ? "Nothing saved yet" : row == R_CHEATS ? "This emulator can't use cheats" : "This emulator has no options to change";
 }
 int gp_pending(void) { return g_pending; }
 const char *gp_cheats_value(int *accent) { *accent = g_cheat_acc; return g_cheat_val; }
@@ -111,6 +112,7 @@ static int resume(app_ctx_t *ctx) {
 
 int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
     if (g_view != GMENU_SWITCH) finish_open();   /* a press before the second frame: the values it acts on are needed now */
+    if (g_view != GMENU_SWITCH && games_turbo_action(ctx, act)) return 0;
     if (act == ACT_QUICK && g_view != GMENU_CHEATS) {   /* MENU: back to the game from any sub-view (GM-13) */
         if (g_view == GMENU_STATES) games_slots_close();
         achv_list_close();
@@ -192,6 +194,7 @@ int games_pause_on_action(app_ctx_t *ctx, input_action_t act) {
     if (sel == R_DISPLAY) { g_view = GMENU_DISPLAY;   games_sub_reset(g_view); return 0; }
     if (sel == R_CHEATS)  { g_view = GMENU_CHEATS;    games_cheats_open(g_title, g_core); return 0; }
     if (sel == R_CORE)    { g_view = GMENU_CORE_OPTS; games_sub_reset(g_view); return 0; }
+    if (sel == R_TURBO)   { g_view = GMENU_TURBO;     games_sub_reset(g_view); return 0; }
     if (sel == R_ACHV) { if (achv_list_open(achv_running_key(), g_title)) g_view = GMENU_ACHV; return 0; }
     if (sel == R_DONE) { game_overlay_toggle_done(ctx); return 0; }
     if (sel == R_RESET) {
@@ -212,7 +215,7 @@ void games_pause_set_core(const char *core_so) {
         {"fbneo", "FinalBurn Neo"}, {"mame2003_plus", "MAME 2003-Plus"}, {"mednafen_pce_fast", "Beetle PCE Fast"},
         {"mednafen_ngp", "Beetle NeoPop"}, {"mednafen_wswan", "Beetle Cygne"}, {"stella2014", "Stella 2014"},
         {"prosystem", "ProSystem"}, {"handy", "Handy"},
-        {"flycast", "Flycast"}, {"ppsspp", "PPSSPP"},
+        {"flycast", "Flycast"}, {"ppsspp", "PPSSPP"}, {"mupen64plus_next", "Mupen64Plus-Next"}, {"fake08", "FAKE-08"},
     };
     char stem[40] = "";
     if (core_so) snprintf(stem, sizeof(stem), "%.39s", core_so);

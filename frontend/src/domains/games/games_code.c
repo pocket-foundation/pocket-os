@@ -57,6 +57,7 @@ void games_code_line(const char *line) {
 
 static void core_log(int level, const char *fmt, ...) {
     char b[512];
+    if (level < LOG_WARN && !is("psx") && !is("dreamcast")) return;   /* only these two say the code of the disc */
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(b, sizeof(b), fmt, ap);
@@ -65,13 +66,11 @@ static void core_log(int level, const char *fmt, ...) {
     if (level >= LOG_WARN) fputs(b, stderr);
 }
 
-/* Only these two are asked to talk: the others write to the log themselves, as before. They are told
- * "none" in so many words: Handy (Lynx) never looks at the answer and calls whatever is in there. */
+/* Every core gets a log: some call it without having looked at the answer (Mupen64Plus-Next and Handy crash without). */
 int games_code_env(unsigned cmd, void *data) {
     if (cmd != ENV_LOG || !data) return 0;
-    int talk = is("psx") || is("dreamcast");
-    ((struct log_cb *)data)->log = talk ? core_log : NULL;
-    return talk;
+    ((struct log_cb *)data)->log = core_log;
+    return 1;
 }
 
 static int get(FILE *f, long at, char *out, size_t n) { return fseek(f, at, SEEK_SET) == 0 && fread(out, 1, n, f) == n; }

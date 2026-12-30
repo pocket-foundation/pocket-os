@@ -31,7 +31,7 @@ static void file_path(char *out, size_t cap) {
 void games_fx_sys_defaults(void) {
     static const struct { const char *folder; ra_shader_t s; } own[] = {
         {"gb", RA_SHADER_GENTLE}, {"gbc", RA_SHADER_GENTLE}, {"gba", RA_SHADER_GENTLE},
-        {"psp", RA_SHADER_SOFT},
+        {"psp", RA_SHADER_SOFT}, {"n64", RA_SHADER_SOFT},   /* 3D: hard pixels look rough */
     };
     ra_fx_cfg_t *fx = ra_fx_cfg();
     fx->shader = RA_SHADER_SHARP;

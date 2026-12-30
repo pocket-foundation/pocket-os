@@ -125,6 +125,22 @@ def menu():
     assert [k for k, _ in did if k != "start"][:2] == ["save", "reset"], did
 
 
+def turbo():
+    """the turbo speed is kept for its game, the buttons that repeat are not; back at normal there is no line"""
+    c, page = Card("turbo"), ["fn-b", "down", "down", "down", "a", "down", "down", "down", "down", "a"]
+    f = c.dir + "/.pocketos/turbo.tsv"
+    os.makedirs(c.dir + "/.pocketos", exist_ok=True)
+    open(f, "w").write("nes\tCounter.gba\t0\ngba\tOther.gba\t2\n")
+    keep = open(f).read()
+    read = lambda: open(f).read()
+    c.play(page + ["right", "down", "a"] + SOME)
+    assert read() == keep + "gba\tCounter.gba\t2\n", read()
+    c.play(page + ["right"] + SOME)            # fast was read at the start: one further is slow
+    assert read() == keep + "gba\tCounter.gba\t0\n", read()
+    c.play(page + ["a"] + SOME)
+    assert read() == keep, read()
+
+
 def stateless():
     """a game without save states resets at once; one whose saving fails only the second time"""
     c = Card("stateless")
@@ -234,7 +250,7 @@ def slim():
     assert "load" in [k for k, _ in did] and "slimload" not in [k for k, _ in did], did
 
 
-CASES = [slim, accident, twelve, newest, once, twice, menu, stateless, full, cut, here, bios]
+CASES = [slim, accident, twelve, newest, once, twice, menu, turbo, stateless, full, cut, here, bios]
 
 
 def run(f):

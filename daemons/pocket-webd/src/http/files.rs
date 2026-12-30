@@ -15,8 +15,35 @@ use std::time::UNIX_EPOCH;
 
 const MAX_ENTRIES: usize = 10_000;
 
-/// (available bytes for unprivileged writers, total bytes) of the filesystem holding `p`.
-pub fn statvfs(p: &Path) -> Option<(u64, u64)> {
+/// What the filesystem that holds a path says about itself.
+#[derive(Clone, Copy, Debug)]
+pub struct Space {
+    /// Bytes free for unprivileged writers.
+    pub free: u64,
+    pub total: u64,
+    /// Mounted read only (the mount itself, not the permissions of a folder).
+    pub read_only: bool,
+}
+
+impl Space {
+    /// `room` = what uploads may still take: free without the reserve.
+    fn json(&self, reserve: u64) -> serde_json::Value {
+        json!({ "free": self.free, "total": self.total, "room": self.free.saturating_sub(reserve) })
+    }
+}
+
+/// Refuses what surely can't be written: a read only card, or more bytes than fit beside the reserve.
+/// A card that does not tell its size is not refused; a full one then ends the write itself.
+pub fn check_space(dir: &Path, need: u64, reserve: u64) -> ApiResult<()> {
+    match statvfs(dir) {
+        Some(s) if s.read_only => Err(ApiError::new(StatusCode::FORBIDDEN, "read_only")),
+        Some(s) if s.free < need.saturating_add(reserve) => Err(ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "no_space")),
+        _ => Ok(()),
+    }
+}
+
+/// `None` when the filesystem does not say (an error, or a size of 0).
+pub fn statvfs(p: &Path) -> Option<Space> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     // SAFETY: zeroed statvfs is a valid out-parameter; c is NUL-terminated.
@@ -25,12 +52,18 @@ pub fn statvfs(p: &Path) -> Option<(u64, u64)> {
         if libc::statvfs(c.as_ptr(), &mut s) != 0 {
             return None;
         }
+        if s.f_blocks == 0 {
+            return None;
+        }
         let f = s.f_frsize as u64;
-        Some((s.f_bavail as u64 * f, s.f_blocks as u64 * f))
+        Some(Space { free: s.f_bavail as u64 * f, total: s.f_blocks as u64 * f, read_only: s.f_flag & libc::ST_RDONLY != 0 })
     }
 }
 
 fn io_err(e: std::io::Error) -> ApiError {
+    if e.raw_os_error() == Some(libc::EROFS) {
+        return ApiError::new(StatusCode::FORBIDDEN, "read_only");
+    }
     match e.kind() {
         std::io::ErrorKind::AlreadyExists => ApiError::new(StatusCode::CONFLICT, "exists"),
         std::io::ErrorKind::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not_found"),
@@ -53,8 +86,12 @@ pub async fn roots(State(ctx): State<Ctx>) -> Json<serde_json::Value> {
         .ids()
         .map(|(id, _)| match ctx.app.roots.root(id) {
             Ok(p) => {
-                let (free, total) = statvfs(&p).unwrap_or((0, 0));
-                json!({ "id": id, "available": true, "free": free, "total": total })
+                let s = statvfs(&p);
+                let mut v = s.map_or_else(|| json!({ "free": 0, "total": 0 }), |s| s.json(ctx.app.cfg.free_reserve));
+                v["id"] = json!(id);
+                v["available"] = json!(true);
+                v["read_only"] = json!(s.map_or(false, |s| s.read_only));
+                v
             }
             Err(_) => json!({ "id": id, "available": false, "free": 0, "total": 0 }),
         })
@@ -110,10 +147,13 @@ pub async fn list(State(ctx): State<Ctx>, Query(q): Query<Loc>) -> ApiResult<Jso
             entries.push(EntryView { name, dir: m.is_dir(), size: if m.is_dir() { 0 } else { m.len() }, mtime, link });
         }
         entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| name_cmp(&a.name, &b.name)));
-        let writable = !std::fs::metadata(&dir).map(|m| m.permissions().readonly()).unwrap_or(true);
+        let space = statvfs(&dir);
+        let read_only = space.map_or(false, |s| s.read_only);
+        let writable = !read_only && !std::fs::metadata(&dir).map(|m| m.permissions().readonly()).unwrap_or(true);
         Ok(Json(json!({
             "root": q.root, "path": rel_of(&root, &dir), "entries": entries,
             "sort": (["name", "newest", "size"][order as usize]), "truncated": truncated, "skipped": skipped, "writable": writable,
+            "read_only": read_only, "space": space.map(|s| s.json(app.cfg.free_reserve)),
         })))
     })
     .await
@@ -263,9 +303,8 @@ async fn transfer(ctx: Ctx, r: TransferReq, moving: bool) -> ApiResult<Json<serd
         }
         let total: u64 = slow.iter().map(|i| crate::jobs::size_of(&i.src)).sum();
         if let Some(it) = slow.first() {
-            let free = it.dst.parent().and_then(statvfs).map_or(0, |f| f.0);
-            if free < total.saturating_add(app.cfg.free_reserve) {
-                return Err(ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "no_space"));
+            if let Some(dir) = it.dst.parent() {
+                check_space(dir, total, app.cfg.free_reserve)?;
             }
         }
         Ok((slow, total, done))
@@ -409,5 +448,24 @@ mod tests {
         assert_eq!(inline_type("x.PNG"), Some("image/png"));
         assert_eq!(inline_type("x.svg"), None);
         assert_eq!(inline_type("x.html"), None);
+    }
+
+    #[test]
+    fn space_is_checked_with_the_reserve() {
+        let d = std::env::temp_dir();
+        let s = statvfs(&d).expect("the temp folder has a size");
+        assert!(s.free <= s.total && !s.read_only);
+        assert!(check_space(&d, 0, 0).is_ok());
+        assert_eq!(check_space(&d, s.total, s.total).unwrap_err().code, "no_space");
+        assert_eq!(check_space(&d, u64::MAX, 1).unwrap_err().code, "no_space");
+        // A read only mount, where this machine has one with a size (the build container does).
+        let ro = Path::new("/proc/scsi");
+        if statvfs(ro).map_or(false, |s| s.read_only) {
+            assert_eq!(check_space(ro, 0, 0).unwrap_err().code, "read_only");
+        }
+        // Not known is not "full": the write itself finds out.
+        assert!(check_space(Path::new("/no/such/folder"), u64::MAX, 1).is_ok());
+        assert_eq!(Space { free: 100, total: 1000, read_only: false }.json(64)["room"], 36);
+        assert_eq!(Space { free: 10, total: 1000, read_only: false }.json(64)["room"], 0);
     }
 }

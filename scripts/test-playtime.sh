@@ -93,6 +93,7 @@ void companion_tell_game(const char *f, const char *r) { (void)f; (void)r; }
 static Uint32 T = 5000; static time_t NOW;
 Uint32 fake_ticks(void) { return T; }
 int recents_paused(void) { return 0; }
+int games_pico8_cart(const char *p) { (void)p; return 1; }
 int dev_snapshot_active(void) { return 0; }
 time_t clock_now(void) { return NOW; }
 int clock_valid(void) { return NOW >= CLOCK_VALID_EPOCH; }

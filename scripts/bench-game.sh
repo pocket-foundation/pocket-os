@@ -13,15 +13,17 @@
 #   STATE=<f>   a save state on the handheld to go on from
 #   UI=<f>      another pocketos-ui on the handheld. It has to be called pocketos-ui: /etc/powervr.ini goes by program name
 #   CORES=<d>   another folder of cores
+#   OPTS=<k=v,k=v>  core options to compare
+#   CACHE=<d>   a folder kept between runs for what a core keeps (N64 shaders)
 # "shown" counts pictures put on the screen, repeated ones too. Compare builds in turn, at the same second of the
 # same scene, and start each run below 60 C: from 70 C on the CPU is slowed down (docs/psp-performance.md).
 set -euo pipefail
-[ $# -ge 3 ] || { sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -ge 3 ] || { sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 IP="$1"; CORE="$2"; GAME="$3"; SECS="${4:-25}"; LOOK="${LOOK:-0}"; FROM="${FROM:-9}"
 for n in "$SECS" "$LOOK" "$FROM"; do case "$n" in ''|*[!0-9]*) echo "not a number: $n" >&2; exit 2;; esac; done
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }   # for the shell on the other side
 
-ssh -o ConnectTimeout=5 "root@${IP}" "CORE=$(q "$CORE") GAME=$(q "$GAME") SECS=$SECS LOOK=$LOOK STATE=$(q "${STATE:-}") UI=$(q "${UI:-/usr/bin/pocketos-ui}") CORES=$(q "${CORES:-/usr/lib/libretro}") sh -s" <<'EOS' | awk -v from="$FROM" '
+ssh -o ConnectTimeout=5 "root@${IP}" "CORE=$(q "$CORE") GAME=$(q "$GAME") SECS=$SECS LOOK=$LOOK STATE=$(q "${STATE:-}") UI=$(q "${UI:-/usr/bin/pocketos-ui}") CORES=$(q "${CORES:-/usr/lib/libretro}") OPTS=$(q "${OPTS:+$OPTS,}") CACHE=$(q "${CACHE:-}") sh -s" <<'EOS' | awk -v from="$FROM" '
 /^#/ { print; next }
 /second:/ {
     n++; sp = sh = co = mx = "?"
@@ -42,12 +44,13 @@ done_() { trap - EXIT; [ -z "$U" ] || { kill "$U"; wait "$U"; } 2> /dev/null; rm
 trap done_ EXIT; trap 'exit 1' HUP INT TERM
 rm -rf /tmp/pocket-bench; mkdir -p $D/run $D/roms $D/states/ports
 printf 'ports\t%s\t0\t1\t0\n' "$LOOK" > $D/game-display.tsv
-printf 'ui_mode=0\ngame_resume=1\n' > $D/settings.conf; echo 1 > $D/setup-done   # no first-boot question; go on from STATE
+printf 'ui_mode=0\ngame_resume=1\nscreen_off=0\n' > $D/settings.conf; echo 1 > $D/setup-done   # no first-boot question; go on from STATE
+[ -z "$CACHE" ] || { mkdir -p "$CACHE" $D/.pocketos; ln -s "$CACHE" $D/.pocketos/cache; }
 printf 'domain=games\n' > $D/run/resume                  # the games screen starts POCKET_DIRECT_CORE
 b=${GAME##*/}; [ -z "$STATE" ] || cp "$STATE" "$D/states/ports/${b%.*}.state.auto"
 echo "# $(md5sum "$UI" | cut -c1-8) ui, $(md5sum "$CORES/$CORE" | cut -c1-8) core, look $LOOK, start at $(temp) C"
 service stop; sleep 1
-env POCKETOS_GAME_STATS=1 POCKET_RESUME=1 POCKET_DIRECT_CORE="$CORE" POCKET_DIRECT_CONTENT="$GAME" POCKET_LIBRETRO_CORES="$CORES" POCKET_FILES_ROOT=$D POCKET_ROMS_DIR=$D/roms \
+env POCKETOS_GAME_STATS=1 POCKETOS_CORE_OPTS="$OPTS" POCKET_RESUME=1 POCKET_DIRECT_CORE="$CORE" POCKET_DIRECT_CONTENT="$GAME" POCKET_LIBRETRO_CORES="$CORES" POCKET_FILES_ROOT=$D POCKET_ROMS_DIR=$D/roms \
     POCKET_SD2_ROOT=$D/none POCKET_RUN_DIR=$D/run POCKETOS_PREFS=$D/settings.conf POCKETOS_RECENTS=$D/recents.tsv POCKET_MUSIC_SOCK=/run/pocket-musicd.sock HOME=/root "$UI" > $D/log 2>&1 < /dev/null &
 U=$!; i=0
 while [ "$(grep -c 'second:' $D/log)" -lt "$SECS" ] && [ $i -lt $((SECS + 20)) ] && kill -0 $U 2> /dev/null; do sleep 1; i=$((i + 1)); done

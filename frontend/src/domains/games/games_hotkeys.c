@@ -6,6 +6,7 @@
 #include "domains/games/games_ff.h"
 #include "domains/games/games_rewind.h"
 #include "domains/games/games_state.h"
+#include "domains/games/games_turbo.h"
 #include "domains/games/retroarch.h"
 #include "core/hold.h"
 
@@ -19,7 +20,7 @@ static int g_ff_held;                  /* fast forward by the shortcut */
 static unsigned g_ff_rel;              /* hold_releases() at the press: fast forward lasts while held */
 
 /* Quit: fast forward ends, held or left on: the next game starts at normal speed (GM-7). */
-void games_hk_session_end(void) { g_reset_wait = 0; g_reset_bare = 0; g_saved_at = 0; g_since_reset = SPOT_FRAMES; g_ff_held = 0; games_ff_set_on(NULL, 0); games_ff_frame(0, 0); games_rw_end(); }
+void games_hk_session_end(void) { g_reset_wait = 0; g_reset_bare = 0; g_saved_at = 0; g_since_reset = SPOT_FRAMES; g_ff_held = 0; games_ff_set_on(NULL, 0); games_ff_frame(0, 0); games_turbo_end(); games_rw_end(); }
 
 /* The game went back to an earlier moment: the next quick save is a new one. */
 void games_hk_rewound(void) { g_saved_at = 0; }
@@ -49,6 +50,7 @@ int games_hk_frame(int playing) {
 static void reset_now(app_ctx_t *ctx, const char *say) {
     g_reset_wait = 0; g_reset_bare = 0; g_saved_at = 0; g_since_reset = 0;
     retroarch_reset();
+    games_turbo_end();
     shell_toast(ctx, say, 0);
 }
 

@@ -1,0 +1,76 @@
+Clear the depth buffer once, not for every small rectangle a game clears it with.
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp	2026-12-30 18:51:43
++++ b/GLideN64/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp	2026-12-30 18:51:43
+@@ -28,6 +28,8 @@
+ 
+ using namespace opengl;
+ 
++static bool s_depthClean = false;	// cleared, and nothing drawn or bound since
++
+ ContextImpl::ContextImpl()
+ 	: m_clampMode(graphics::ClampMode::ClippingEnabled)
+ {
+@@ -40,6 +42,7 @@
+ 
+ void ContextImpl::init()
+ {
++	s_depthClean = false;
+ 	m_clampMode = graphics::ClampMode::ClippingEnabled;
+ 	m_glInfo.init();
+ 
+@@ -202,6 +205,11 @@
+ 
+ void ContextImpl::clearDepthBuffer()
+ {
++	// PocketOS: Mario Tennis clears the depth image in 200 small rectangles, each of them a clear of everything here
++	if (s_depthClean)
++		return;
++	s_depthClean = true;
++
+ 	CachedEnable * enableScissor = m_cachedFunctions->getCachedEnable(graphics::enable::SCISSOR_TEST);
+ 	CachedDepthMask * depthMask = m_cachedFunctions->getCachedDepthMask();
+ 	enableScissor->enable(false);
+@@ -336,6 +344,7 @@
+ 
+ void ContextImpl::bindFramebuffer(graphics::BufferTargetParam _target, graphics::ObjectHandle _name)
+ {
++	s_depthClean = false;
+ 	if (m_glInfo.renderer == Renderer::VideoCore) {
+ 		CachedDepthMask * depthMask = m_cachedFunctions->getCachedDepthMask();
+ 		depthMask->setDepthMask(true);
+@@ -356,11 +365,13 @@
+ 
+ void ContextImpl::addFrameBufferRenderTarget(const graphics::Context::FrameBufferRenderTarget & _params)
+ {
++	s_depthClean = false;
+ 	m_addFramebufferRenderTarget->addFrameBufferRenderTarget(_params);
+ }
+ 
+ bool ContextImpl::blitFramebuffers(const graphics::Context::BlitFramebuffersParams & _params)
+ {
++	s_depthClean = false;
+ 	return m_blitFramebuffers->blitFramebuffers(_params);
+ }
+ 
+@@ -494,16 +505,19 @@
+ 
+ void ContextImpl::drawTriangles(const graphics::Context::DrawTriangleParameters & _params)
+ {
++	s_depthClean = false;
+ 	m_graphicsDrawer->drawTriangles(_params);
+ }
+ 
+ void ContextImpl::drawRects(const graphics::Context::DrawRectParameters & _params)
+ {
++	s_depthClean = false;
+ 	m_graphicsDrawer->drawRects(_params);
+ }
+ 
+ void ContextImpl::drawLine(f32 _width, SPVertex * _vertices)
+ {
++	s_depthClean = false;
+ 	m_graphicsDrawer->drawLine(_width, _vertices);
+ }
+ 

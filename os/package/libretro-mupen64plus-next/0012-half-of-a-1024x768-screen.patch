@@ -1,0 +1,13 @@
+Offer 512x384: half of a 1024x768 screen, so every pixel becomes 2 x 2 on it.
+The size is parsed from the value; it only has to be on the list.
+
+--- a/libretro/libretro_core_options.h
++++ b/libretro/libretro_core_options.h
+@@ -92,6 +92,7 @@
+         "gliden64",
+         {
+             {"320x240", NULL},
++            {"512x384", NULL},
+             {"640x480", NULL},
+             {"960x720", NULL},
+             {"1280x960", NULL},

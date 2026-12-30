@@ -73,6 +73,7 @@ const I = {
   zip: '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M11 5v2M11 9v2M11 13v2"/>',
   eyeoff: '<path d="M4 4l16 16M9.5 5.4A9.6 9.6 0 0 1 12 5c5 0 8.500 4.500 9 7-.2 1-1 2.500-2.300 3.800M6.300 7.300C4.500 8.600 3.300 10.500 3 12c.5 2.500 4 7 9 7 1.300 0 2.500-.3 3.600-.8"/>',
   minus: '<path d="M5 12h14"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 function ic(name, cls) {
   const t = document.createElement('template');
@@ -87,6 +88,8 @@ const more = (what, items) => ibtn('More for ' + what, 'more', 'quiet', (e) => {
 const link = (label, cls, icon, href, attrs) => h('a', { class: 'btn ' + (cls || ''), href, ...attrs }, icon ? ic(icon) : null, h('span', null, label));
 
 const fmtB = (b) => { if (b == null) return ''; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (b >= 1000 && i < 4) { b /= 1024; i++; } return (i && b < 10 ? b.toFixed(1).replace('.0', '') : Math.round(b)) + ' ' + u[i]; };
+// Never rounded to somebody's favour: free space down, needed space up.
+const fmtS = (b, up) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; b = Math.max(0, b); while (b >= 1000 && i < 4) { b /= 1024; i++; } const k = i && b < 10 ? 10 : 1; return Math[up ? 'ceil' : 'floor'](b * k) / k + ' ' + u[i]; };
 const fmtT = (s) => { s = Math.max(0, Math.floor(s || 0)); const hh = (s / 3600) | 0, m = ((s % 3600) / 60) | 0, x = String(s % 60).padStart(2, '0'); return hh ? hh + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
 // Play time, as on the handheld (games_dash).
 const fmtM = (secs) => { const m = Math.floor((secs || 0) / 60), hh = Math.floor(m / 60); return !m ? (secs > 0 ? 'Under a minute' : '0 min') : !hh ? m + ' min' : hh + ' h' + (m % 60 && hh < 100 ? ' ' + (m % 60) + ' min' : ''); };
@@ -117,7 +120,7 @@ const store = { get: (k, d) => { try { const v = localStorage.getItem('pos.' + k
   // from the list): then null, and the handheld's counts. No clocks are compared.
   own(k, place) { const was = this.get('seen.' + k, null); if (place != null) this.set('seen.' + k, place); return was != null && place != null && was !== place ? null : this.get(k, null); } };
 const wide = () => innerWidth >= 700;
-const CARD = { card: 'SD card 1', sd2: 'SD card 2' };
+const CARD = { card: 'SD1', sd2: 'SD2' };
 
 const ERR = {
   bad_pin: 'That PIN is not right.', exists: 'That name is taken.', is_folder: 'A folder there has the same name', file_changed: 'The file was moved or changed on this computer. Choose it again', stalled: 'The connection was lost', too_many_uploads: 'Another browser is uploading', read_only: 'The card is read only', io_error: "The card can't be read or written", sync_failed: "PocketOS couldn't write it", bad_name: 'That name is not allowed.', no_space: 'Not enough room on ', too_large: 'Too large (over 8 GB)',
@@ -501,7 +504,7 @@ const SSE = {
       let d; try { d = JSON.parse(e.data); } catch (_) { return; }
       fn(d);
     });
-    on('music', (m) => { alive(); PL.take(m); }); on('device', device); on('power', power); on('news', news); on('ping', () => {});
+    on('music', (m) => { if (!P.asleep || P.fails) alive(); PL.take(m); }); /* the music stops right before it sleeps: that is no waking up */ on('device', device); on('power', power); on('news', news); on('ping', () => {});
     es.onerror = () => { if (this.es !== es) return; if (es.readyState === 2) { this.close(); P.next = Date.now() + 1500; } if (!P.asleep) setTimeout(() => { if (this.es !== es || es.readyState !== 1) tick(); }, 300); };
   },
   close() { if (this.es) { this.es.close(); this.es = null; } },
@@ -515,7 +518,7 @@ function news(n) {
   UP.srv = n.jobs || []; UP.seen();
   PL.paint(); if (PL.repaint) PL.repaint();
 }
-function device(d) { alive(); if (d.power) power(d.power); S.device = d; navs(); if (d.music) PL.take(d.music); }
+function device(d) { if (d.power) power(d.power); else alive(); S.device = d; navs(); if (d.music) PL.take(d.music); }
 function retryNow() { P.next = 0; SSE.close(); SSE.open(); tick(); }
 // Every second: the next try, the countdown, and a stream that went quiet without an error (it pings after 12 s).
 function beat() {

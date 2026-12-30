@@ -19,8 +19,8 @@ static Uint32 g_armed_at;   /* handoff armed: the "starting …" toast gets to s
 static char g_run[256];
 
 const char *launcher_run_dir(void) {
-    if (dev_snapshot_active()) return NULL;
-    const char *env = getenv("POCKET_RUN_DIR");
+    const char *env = getenv(dev_snapshot_active() ? "POCKETOS_SNAPSHOT_RUN" : "POCKET_RUN_DIR");
+    if (dev_snapshot_active() && (!env || !env[0])) return NULL;
     snprintf(g_run, sizeof(g_run), "%s", (env && env[0]) ? env : "/run/pocketos");
     if (mkdir(g_run, 0755) != 0 && errno != EEXIST) return NULL;
     if (access(g_run, W_OK) != 0) return NULL;

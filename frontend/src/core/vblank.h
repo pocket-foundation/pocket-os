@@ -27,3 +27,8 @@ void   vblank_frame_begin(int queued);
 Uint64 vblank_index(void);
 /* Game playing with vblank-locked pacing (1) or not (0, the default). */
 void   vblank_pace(int on);
+/* A game whose pictures each stay for this many vblanks (retroarch_even.h; 0 = no such game):
+ * frames begin at the vblank by the clock, and vblank_hold(), called by the pan thread with a
+ * finished picture, waits until the one on the panel has had its time. */
+void   vblank_beat(int vblanks);
+void   vblank_hold(void);

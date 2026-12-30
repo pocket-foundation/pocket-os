@@ -25,6 +25,11 @@ static const struct { const char *key, *val; } OWN[] = {
     {"ppsspp_texture_mipmaps", "enabled"},                  /* the GE8300 has little memory bandwidth (ours, in the package) */
     {"ppsspp_analog_is_circular", "enabled"},               /* our stick gives a circle (0.7 / 0.7 at a full diagonal), */
                                                             /* games expect a square and would walk, not run */
+    {"mupen64plus-43screensize", "512x384"},                /* half the screen, patch 0012; nearly as fast as 320x240, 640x480 is not */
+    {"mupen64plus-ThreadedRenderer", "True"},               /* the drawing gets a CPU core of its own */
+    {"mupen64plus-MaxTxCacheSize", "1500"},                 /* the default is most of our memory */
+    {"mupen64plus-EnableCopyColorToRDRAM", "Off"},          /* each picture back to the console's memory: more than half of */
+    {"mupen64plus-EnableCopyDepthToRDRAM", "Off"},          /* the time. The core's own list turns it on for games that need it */
     {"fbneo-hiscores", "disabled"},                         /* they would sit in the save states with addresses of this run */
     {"reicast_per_content_vmus", "VMU A1"},                 /* a memory card per game, with the other saves */
     {"reicast_anisotropic_filtering", "off"},               /* like the psp one */
@@ -37,6 +42,10 @@ static int hidden(const char *key) {
         "ppsspp_backend", "ppsspp_software_rendering", "ppsspp_mulitsample_level", "ppsspp_texture_shader", "ppsspp_vr_mode",
         "ppsspp_enable_wlan", "ppsspp_change_", "ppsspp_wlan_", "ppsspp_enable_builtin_", "ppsspp_pro_ad_hoc_", "ppsspp_enable_upnp",
         "ppsspp_upnp_", "ppsspp_port_offset", "ppsspp_minimum_timeout", "ppsspp_forced_first_connect", "ppsspp_memstick_inserted",
+        "mupen64plus-parallel-rdp-", "mupen64plus-angrylion-", "mupen64plus-rdp-plugin", "mupen64plus-169screensize", "mupen64plus-Overscan",
+        "mupen64plus-EnableOverscan", "mupen64plus-txHires", "mupen64plus-EnableHiRes", "mupen64plus-EnableEnhancedHighRes", "mupen64plus-MaxHiRes",
+        "mupen64plus-txCache", "mupen64plus-pak2", "mupen64plus-pak3", "mupen64plus-pak4", "mupen64plus-astick-deadzone", "mupen64plus-EnableShadersStorage",
+        "mupen64plus-EnableTextureCache", "mupen64plus-GLideN64Ini", "mupen64plus-IgnoreTLB", "mupen64plus-Dithering", "mupen64plus-RDRAMImage",
         "reicast_emulate_bba", "reicast_upnp", "reicast_dcnet", "reicast_network_output", "reicast_oit_", "reicast_lightgun", "reicast_show_",
         "reicast_vmu1_", "reicast_vmu2_", "reicast_vmu3_", "reicast_vmu4_", "reicast_device_port", "reicast_linked_vmu", "reicast_dump_",
         "reicast_force_freeplay", "reicast_coin_limit", "reicast_screen_rotation", "reicast_texupscale",
@@ -49,6 +58,12 @@ static void own_default(ra_core_opt_t *o) {
     for (size_t i = 0; i < sizeof(OWN) / sizeof(OWN[0]); ++i)
         for (int v = 0; !strcmp(o->key, OWN[i].key) && v < o->val_cnt; ++v)
             if (!strcmp(o->vals[v], OWN[i].val)) o->cur = o->def = v;
+    const char *dev = getenv("POCKETOS_CORE_OPTS");   /* "key=value,key=value": scripts/bench-game.sh compares them */
+    for (int v = 0; dev && v < o->val_cnt; ++v) {
+        char kv[140];
+        snprintf(kv, sizeof(kv), "%s=%s,", o->key, o->vals[v]);
+        if (strstr(dev, kv)) o->cur = v;
+    }
 }
 
 void ra_opt_begin(const char *core_so) {
@@ -91,7 +106,10 @@ static void parse_variables(const struct retro_variable *vars) {
     }
 }
 
+static bool no_waits(unsigned cmd, void *data) { (void)cmd; (void)data; return true; }   /* nothing of ours keeps a core waiting */
+
 int ra_opt_env(unsigned cmd, void *data) {
+    if (cmd == RETRO_ENVIRONMENT_GET_CLEAR_ALL_THREAD_WAITS_CB) { if (data) *(retro_environment_t *)data = no_waits; return data != NULL; }
     if (cmd == RETRO_ENVIRONMENT_SET_VARIABLES)       { parse_variables(data); return 1; }
     if (cmd == RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE) { if (data) { *(bool *)data = g_dirty != 0; g_dirty = 0; } return 1; }
     if (cmd != RETRO_ENVIRONMENT_GET_VARIABLE || !data) return -1;
@@ -103,6 +121,7 @@ int ra_opt_env(unsigned cmd, void *data) {
         v->value = look ? look : g_opt[i].vals[g_opt[i].cur];
         return 1;
     }
+    if (v->key && !strcmp(v->key, "mupen64plus-EnableShadersStorage")) { v->value = "True"; return 1; }   /* not offered, but not off */
     return 0;
 }
 

@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_FAKE08
+	bool "libretro-fake08"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  libretro core: PICO-8 carts (FAKE-08, a free player).
+	  Installs /usr/lib/libretro/fake08_libretro.so for the PocketOS
+	  in-process libretro host. Systems: pico8.
+
+	  https://github.com/jtothebell/fake-08
+
+comment "libretro-fake08 needs a toolchain w/ C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

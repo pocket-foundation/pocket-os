@@ -23,7 +23,7 @@
 
 ## Pick a game. Keep your place.
 
-More than 25 systems, from Game Boy to PSP and Dreamcast, plus PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
+More than 25 systems, from Game Boy to Nintendo 64, PSP and Dreamcast, plus PICO-8 and PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
 
 <p>
   <img src="images/games.webp" width="100%" alt="Left: a wall of game covers with details of the chosen game. Right: the play time page, with the last 7 days as bars and the most played games.">
@@ -31,10 +31,11 @@ More than 25 systems, from Game Boy to PSP and Dreamcast, plus PortMaster. Pocke
 
 - **Made a mistake?** In many classic systems you can rewind and pick a moment from the last minutes.
 - **Slow part?** Hold `MENU` and `Right` to fast forward.
+- **Tired thumb?** Hold `F1` and press a button: it repeats automatically until you press `F1` again.
 - **Save any time.** Every quick save is a new one. It never replaces an older save.
 - **Play Time** shows how long you played today, this week and in total. Mark a game as finished when you are done.
 - **Cheats and screen effects** are in the game menu.
-- **RetroAchievements** on nine systems, if you like: sign in with your own account under **Settings › Games & apps**. Get the achievements of your games once, then they also count without Wi-Fi.
+- **RetroAchievements** on ten systems, Nintendo 64 included, if you like: sign in with your own account under **Settings › Games & apps**. Get the achievements of your games once, then they also count without Wi-Fi.
 
 ## Your music comes along
 
@@ -124,6 +125,7 @@ Start PocketOS once before you copy anything: it makes the folders for you. Then
 | Game Boy, Color, Advance | `gb`, `gbc`, `gba` |
 | NES, Famicom Disk System | `nes`, `fds` |
 | Super Nintendo, Super Famicom | `snes` |
+| Nintendo 64 | `n64` |
 | Master System, Game Gear, SG-1000 | `mastersystem`, `gamegear`, `sg-1000` |
 | Mega Drive, Genesis | `megadrive`, `genesis` |
 | Sega CD, 32X | `segacd`, `sega32x` |
@@ -134,9 +136,10 @@ Start PocketOS once before you copy anything: it makes the folders for you. Then
 | WonderSwan, Color | `wonderswan`, `wonderswancolor` |
 | Atari 2600, 7800, Lynx | `atari2600`, `atari7800`, `atarilynx` |
 | Arcade | `arcade`, `fbneo`, `mame`, `neogeo`, `cps1`, `cps2`, `cps3` |
+| PICO-8 | `pico8` |
 | PortMaster | `ports` |
 
-PSP and Dreamcast are the hardest to run. Many games play well, some are too heavy for this handheld.
+Nintendo 64, PSP and Dreamcast are the hardest to run. Many games play well, some are too heavy for this handheld.
 
 </details>
 
@@ -154,6 +157,8 @@ Most systems work without one. These need a file in `bios`:
 | Neo Geo | `neogeo.zip` |
 
 PlayStation works without one, but more games run well with, for example, `scph5501.bin`.
+
+**Bought PICO-8?** Put `pico8_64` and `pico8.dat` from its Raspberry Pi version in `bios`, and your PICO-8 games run in it. Save states and Switch game do not work there. Without these files PocketOS plays PICO-8 games with FAKE-08.
 
 </details>
 
@@ -184,6 +189,8 @@ Hold `MENU` and press:
 | `R1` | play or pause the music |
 | `L2` / `R2` | previous / next song |
 | `START` | save your place and quit |
+
+Turbo: hold `F1` and press a button. To stop turbo, press `F1`. The speed is in the in-game menu: Game options, Turbo.
 
 </details>
 

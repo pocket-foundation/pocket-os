@@ -1,0 +1,78 @@
+Do not build a picture again when the game shows the same one for another interrupt.
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/VI.cpp	2026-12-30 19:26:09
++++ b/GLideN64/src/VI.cpp	2026-12-30 19:26:09
+@@ -1,3 +1,4 @@
++#include <cstring>
+ #include "GLideN64.h"
+ #include <math.h>
+ #include "Types.h"
+@@ -242,6 +243,18 @@
+ 	*/
+ }
+ 
++bool n64_same_picture = false;
++
++// PocketOS: most games draw 30 or 20 pictures a second, and every interrupt in between built the same one again.
++static bool samePicture(const FrameBuffer * _pBuffer, bool _bCFB)
++{
++	static u32 last[8];
++	const u32 now[8] = { *REG.VI_ORIGIN, *REG.VI_WIDTH, *REG.VI_STATUS, *REG.VI_X_SCALE, *REG.VI_Y_SCALE, *REG.VI_H_START, *REG.VI_V_START, *REG.VI_V_SYNC };
++	const bool same = memcmp(last, now, sizeof(now)) == 0;
++	memcpy(last, now, sizeof(now));
++	return same && _pBuffer != nullptr && !_pBuffer->m_changed && !_bCFB;
++}
++
+ void VI_UpdateScreen()
+ {
+ 	if (VI.lastOrigin == -1) // Workaround for Mupen64Plus issue with initialization
+@@ -285,6 +298,12 @@
+ 		}
+ 
+ 		const bool bCFB = (gDP.changed&CHANGED_CPU_FB_WRITE) == CHANGED_CPU_FB_WRITE;
++		if (samePicture(pBuffer, bCFB)) {
++			n64_same_picture = true;
++			wnd.swapBuffers();
++			n64_same_picture = false;
++			return;
++		}
+ 		bool bNeedSwap = false;
+ 		switch (config.frameBufferEmulation.bufferSwapMode) {
+ 		case Config::bsOnVerticalInterrupt:
+--- a/GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_WrappedFunctions.h	2026-12-30 19:26:09
++++ b/GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_WrappedFunctions.h	2026-12-30 19:26:09
+@@ -34,6 +34,8 @@
+ #include <glsm/glsm_state_ctl.h>
+ #endif
+ 
++extern bool n64_same_picture;	// VI.cpp: nothing new to show in this vertical interrupt
++
+ namespace opengl {
+ 
+ class GlBlendFuncCommand : public OpenGlCommand
+@@ -5274,6 +5276,7 @@
+ 		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+ 		auto ptr = getFromPool<CoreVideoGLSwapBuffersCommand>(poolId);
+ 		ptr->set(swapBuffersCallback);
++		ptr->m_same = n64_same_picture;
+ 		return ptr;
+ 	}
+ 
+@@ -5282,7 +5285,7 @@
+ #ifndef __LIBRETRO__
+ 		::CoreVideo_GL_SwapBuffers();
+ #else
+-		libretro_swap_buffer = true;
++		libretro_swap_buffer = !m_same;	// the frontend keeps the picture it has
+ 		if(EnableThreadedRenderer)
+ 		{
+ 			co_switch(retro_thread);
+@@ -5292,6 +5295,7 @@
+ 	}
+ 
+ private:
++	bool m_same = false;
+ 	void set(std::function<void()> swapBuffersCallback)
+ 	{
+ 		m_swapBuffersCallback = swapBuffersCallback;

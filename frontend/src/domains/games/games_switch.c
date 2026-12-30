@@ -7,6 +7,7 @@
 #include "domains/games/games_facts.h"
 #include "domains/games/games_jump.h"
 #include "domains/games/games_look.h"
+#include "domains/games/games_ports.h"
 
 #define SWITCH_MAX 64
 
@@ -22,6 +23,9 @@ void games_reel_switch_fresh(void) { g_on = 0; }
 static void collect(void) {
     wall_ref_t v[SWITCH_MAX], own;
     int n = games_jump_recent(v, SWITCH_MAX), known = 0;
+    int all = n;
+    n = 0;   /* no PortMaster games: one is a program of its own, nothing leads back from it (user decision 2026-12-29) */
+    for (int i = 0; i < all; ++i) if (!games_own_program(v[i].con)) v[n++] = v[i];
     g_n = g_own = 0;
     if (!game_overlay_ref(&own)) return;
     Uint32 me = id_of(&own), id[SWITCH_MAX];

@@ -84,6 +84,7 @@ static const pref_key_t KEYS[] = {
     K("side_fn", side_fn, 0, 0, 6),
     K("side_invert", side_invert, 0, 0, 1),
     K("rewind_strip", game_rewind, 1, 0, 1),   /* new name on 2026-12-26: on for everyone; "game_rewind" was off by default */
+    K("turbo_key", turbo_key, 0, 0, 2),
     K("game_ff_speed", game_ff_speed, 3, 2, 4),
     K("ui_mode", ui_mode, 0, 0, 0),   /* Console UI only (user decision 2026-12-27): a saved 1 (Modern) loads as 0 */
     K("ui_text", ui_text, 0, 0, 2),

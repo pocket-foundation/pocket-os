@@ -70,6 +70,11 @@ void games_bios_sheet_open(int con, const char *rom_path) {
         while (nf < BIOS_MAX_FILES && g->files[nf].name) ++nf;
         int folder = nf > 0 && g->files[0].name[strlen(g->files[0].name) - 1] == '/';   /* samples */
         if (folder) { add(ROW_LABEL, "Optional: sound samples", 0); g_samples = 1; }
+        else if (!strcmp(g->systems, "pico8")) {   /* a buyer can download several */
+            add(ROW_LABEL, "Optional: play in the PICO-8 you bought", 0);
+            add(ROW_LABEL, "Save states and Switch game won't work in it", 0);
+            add(ROW_LABEL, "Take both files from its Raspberry Pi version", 0);
+        }
         else if (g->need == BIOS_OPTIONAL) add(ROW_LABEL, "Optional: the built-in BIOS runs most games", 0);
         else if (g->exts) add(ROW_LABEL, strstr(g->exts, ".fds") ? "Only for .fds files:" : "For CD games:", 0);
         if (g->need == BIOS_ANY && nf > 1) add(ROW_LABEL, "Any one of these:", 0);

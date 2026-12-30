@@ -9,9 +9,9 @@
 MNT="/mnt/SD1"
 ROMS="$MNT/roms"
 
-SYSTEMS="gba gbc gb nes fds snes mastersystem sg-1000 megadrive genesis gamegear \
+SYSTEMS="gba gbc gb nes fds snes n64 mastersystem sg-1000 megadrive genesis gamegear \
 sega32x segacd pcengine pcenginecd psx psp dreamcast ngp ngpc wonderswan wonderswancolor \
-atari2600 atari7800 atarilynx arcade mame fbneo neogeo cps1 cps2 cps3 ports"
+atari2600 atari7800 atarilynx arcade mame fbneo neogeo cps1 cps2 cps3 pico8 ports"
 
 write_readme() {
     [ -e "$ROMS/README.txt" ] && return 0
@@ -24,7 +24,8 @@ Put games in the folder named after the system, e.g.
   arcade/ mame/ fbneo/ neogeo/     ports/  PortMaster ports (.sh)
   cps1/ cps2/ cps3/  Capcom CPS boards (FBNeo romsets)
   pcengine/ pcenginecd/  PC Engine   wonderswan/ wonderswancolor/  WonderSwan
-  ngp/ ngpc/  Neo Geo Pocket       atari2600/ atari7800/ atarilynx/  Atari
+  ngp/ ngpc/  Neo Geo Pocket       n64/  Nintendo 64       pico8/  PICO-8 (.p8.png)
+  atari2600/ atari7800/ atarilynx/  Atari
 Every folder here has its emulator in PocketOS: there is nothing to install.
 The list: Games > Emulation settings > Systems.
 Folder names are the ES-DE system names (lowercase). A system tab appears

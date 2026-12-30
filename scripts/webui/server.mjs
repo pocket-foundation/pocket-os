@@ -79,6 +79,8 @@ export function fakeServer(assets) {
   const device = () => ({ hostname: 'pocketos', version: 'test', uptime: 7300, battery: { percent: 76, status: 'discharging', charging: false }, storage: { free: 41e9, total: 128e9 },
     network: { iface: 'wlan0', ip: '192.0.2.10', port: 8080 }, sessions: 2, uploads_active: 0, music: music(), power });
   const roots = [['card', 41e9, 128e9], ...['roms', 'musics', 'videos', 'books', 'photos', 'bios', 'saves'].map((id) => [id, 41e9, 128e9]), ['sd2', 9e9, 32e9]].map(([id, free, total]) => ({ id, available: true, free, total }));
+  // M.cards = { card: {free, total, room, read_only}, sd2: ... }: what a card says instead; {gone: true} = not there; M.older = a PocketOS that does not say it with the folder.
+  const said = () => roots.map((r) => { const c = M.cards && M.cards[r.id]; return c ? (c.gone ? { id: r.id, available: false, free: 0, total: 0 } : { ...r, ...c }) : r; });
 
   const srv = http.createServer((q, r) => {
     if (M.down) { q.socket.destroy(); return undefined; }
@@ -123,10 +125,12 @@ export function fakeServer(assets) {
       if (/^\/api\/games\/g\d+$/.test(p)) { const g = GAMES[+p.slice(12)]; if (q.method === 'POST') { if ('finished' in body) g.finished = body.finished ? { when: NOW, day: DAY, secs: g.secs } : null; if ('favorite' in body) g.favorite = body.favorite; return json({ ok: true }); } return json({ ...g, week: 8000, days: [], file: g.gone ? null : { root: 'card', path: 'roms/gba/' + g.title + '.gba' } }); }
       if (/\/cover$/.test(p)) return +p.split('/')[3].slice(1) % 3 ? send(200, PICS[+p.split('/')[3].slice(1) % 4], 'image/png') : fail(404, 'no_cover');
       if (p === '/api/files') {
+        const c = said().find((x) => x.id === arg('root')); if (c && !c.available) return fail(503, 'root_unavailable');
+        const more = M.older ? {} : { space: c && c.total ? { free: c.free, total: c.total, room: c.room ?? Math.max(0, c.free - 67108864) } : null, read_only: !!c?.read_only, writable: !c?.read_only };
         const key = ({ card: arg('path'), sd2: arg('path') || 'roms' })[arg('root')] ?? [arg('root'), arg('path')].filter(Boolean).join('/');
         const up = M.uploads.filter((x) => x.root === arg('root') && x.path === arg('path')).map((x) => x.name);
         return FILES[key] || up.length ? json({ root: arg('root'), path: arg('path'), truncated: false, skipped: 0, writable: true,
-          entries: [...(FILES[key] || []), ...up].map((n, i) => ({ name: n.replace(/\/$/, ''), dir: n.endsWith('/'), size: n.endsWith('/') ? 0 : 1e6 * (i + 1), mtime: NOW - i * 86400, link: false })) }) : json({ root: arg('root'), path: arg('path'), entries: [], writable: true });
+          entries: [...(FILES[key] || []), ...up].map((n, i) => ({ name: n.replace(/\/$/, ''), dir: n.endsWith('/'), size: n.endsWith('/') ? 0 : 1e6 * (i + 1), mtime: NOW - i * 86400, link: false })), ...more }) : json({ root: arg('root'), path: arg('path'), entries: [], writable: true, ...more });
       }
       if (p === '/api/upload') { M.uploads.push({ root: arg('root'), path: arg('path'), name: arg('name') }); return json({ ok: true }, 201); }
       if (p === '/api/stream') {
@@ -138,7 +142,7 @@ export function fakeServer(assets) {
         return fail(415, 'not_streamable');
       }
       if (p === '/api/music/art') return +arg('idx') % 8 ? fail(404, 'no_art') : send(200, PICS[(+arg('idx') / 8) % 4], 'image/png');
-      const plain = { '/api/device': device(), '/api/roots': { roots }, '/api/recents': { items: RECENTS }, '/api/videos': { root: 'videos', videos: VIDEOS }, '/api/books': { root: 'books', books: BOOKS },
+      const plain = { '/api/device': device(), '/api/roots': { roots: said() }, '/api/recents': { items: RECENTS }, '/api/videos': { root: 'videos', videos: VIDEOS }, '/api/books': { root: 'books', books: BOOKS },
         '/api/music/library': { gen: 3, tracks: TRACKS }, '/api/music/tracks': { qrev: M.qrev, tracks: queue() }, '/api/music/playlists': { gen: 3, playlists: PLAYLISTS },
         '/api/sessions': { sessions: [{ id: 'a', label: 'Test browser', ip: '192.0.2.20', created: NOW, last_seen: NOW, current: true }, { id: 'b', label: LONG, ip: '192.0.2.21', created: NOW, last_seen: NOW, current: false, open: true }] } }[p];
       if (plain) return json(plain);

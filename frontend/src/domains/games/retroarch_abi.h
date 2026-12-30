@@ -22,6 +22,8 @@
 #define RETRO_ENVIRONMENT_SET_HW_RENDER          14
 #define RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO     32
 #define RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER 56
+#define RETRO_ENVIRONMENT_GET_CLEAR_ALL_THREAD_WAITS_CB (3 | 0x800000)
+typedef bool (*retro_environment_t)(unsigned cmd, void *data);
 
 /* Cores that draw with the gpu (retroarch_hw.c). */
 #define RETRO_HW_FRAME_BUFFER_VALID ((const void *)-1)

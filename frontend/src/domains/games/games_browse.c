@@ -205,7 +205,7 @@ static void on_shelf(app_ctx_t *ctx, input_action_t act) {   /* console ui: the 
     else if (a == SG_OPEN && own_screen() != DOMAIN_GAMES) shell_push(ctx, own_screen());
     else if (a == SG_OPEN) { games_sysgrid_show(0); go_tab(g_tab); refresh(); scan_bios(); }
     else if (a == SG_X && games_sysgrid_x_ports(g_tab)) {   /* X: portmaster; not there yet: its panel explains */
-        if (games_ports_on_action(ctx, ACT_CTX, 0, 0) == 2) { games_sysgrid_show(0); refresh(); }
+        if (games_ports_open_pm(ctx) == 2) { games_sysgrid_show(0); refresh(); }
     }
     else if (a == SG_X && j->ok) game_overlay_launch(ctx, &(wall_ref_t){(short)j->con, (short)j->idx}, 0);   /* the last game */
     else if (act == ACT_SEC) games_opts_open(tab_con(), NULL);
@@ -276,7 +276,7 @@ void games_browse_action(app_ctx_t *ctx, input_action_t act) {
     if (act == ACT_SEC || act == ACT_CTX) games_marks_poll();   /* a browser may have changed a mark */
     refresh();
     if (act == ACT_SEC) { games_opts_open(tab_con(), focused_rom()); return; }
-    if (on_ports() && games_ports_on_action(ctx, act, g_n, *cur())) return;
+    if (on_ports() && act != ACT_CTX && games_ports_on_action(ctx, act, g_n, *cur())) return;
     if (g_n <= 0) { if (act == ACT_LEFT && !ui_console() && !games_browse_alone()) g_rail = 1; return; }
     if (act == ACT_CONFIRM) game_overlay_launch(ctx, &g_refs[*cur()], 0);
     else if (act == ACT_CTX) { if (!games_browse_full()) toggle_fav(ctx); }   /* in Y there */
@@ -290,6 +290,7 @@ void games_browse_render(app_ctx_t *ctx, SDL_Renderer *r, int sheet_open) {
     if (own_screen() != DOMAIN_GAMES) { g_rail = 1; games_sysgrid_show(1); }   /* nothing to stand in: its row or its tile */
     int sheet = sheet_open || games_browse_modal(), rail = in_rail(), rest;
     if (sheet) games_letters_hide();
+    else if (on_ports() && games_ports_take_done()) games_browse_rescan();   /* PortMaster is there now: its tile too */
     if (rail) {
         rest = games_rest((Uint32)g_tab + 1u);
         if (rest || g_shown >= games_wall_tab_count()) refresh();
@@ -336,10 +337,9 @@ const char *games_browse_hint(const app_ctx_t *ctx) {
         return shell_hint_home(ctx, h);
     }
     const char *sys = con || games_browse_alone() ? "" : "[L1 R1] System  ";
-    if (on_ports()) {
-        if (games_ports_panel_wanted(g_n)) return con ? games_ports_hint(g_n) : shell_hint_home(ctx, games_ports_hint(g_n));
-        snprintf(h, sizeof(h), "[A] %s  [X] PortMaster  [Y] Options  %s[B] Back", rom ? "Play" : "Open", sys);
-    } else if (!rom) snprintf(h, sizeof(h), "[Y] Options  %s[B] Back", sys);
+    if (on_ports() && games_ports_panel_wanted(g_n)) return con ? games_ports_hint() : shell_hint_home(ctx, games_ports_hint());
+    if (on_ports() && !rom) snprintf(h, sizeof(h), "[A] Open  [Y] Options  %s[B] Back", sys);   /* PortMaster itself */
+    else if (!rom) snprintf(h, sizeof(h), "[Y] Options  %s[B] Back", sys);
     else snprintf(h, sizeof(h), "[A] %s  [X] Favorite  [Y] Options  %s[B] Back",
                   games_block(rom) ? "Why" : games_will_continue(rom) ? "Continue" : "Play", sys);
     return con ? h : shell_hint_home(ctx, h);

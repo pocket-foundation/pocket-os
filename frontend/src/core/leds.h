@@ -40,6 +40,9 @@ void leds_refresh(void);
  * still shows (pocket-led checks the battery first). Not saved. */
 void leds_set_dark(int on);
 int  leds_dark(void);
+/* Turbo in a game: the light of F1 (1) or F2 (2) blinks in its own colour, 0 = steady again. The low-battery colour and
+ * "lights off" win. */
+void leds_blink(int fkey);
 /* Live preview of template idx in the picker (not saved); leds_refresh() restores. */
 void leds_preview(int idx);
 /* For a port, where pocket-inputd runs pocket-led: the same settings as two files in dir, leds-lit.conf and

@@ -21,18 +21,26 @@ int         games_ports_pm_installed(void);
  * pocket-musicd to RELEASE the PCM device, records Recent, writes the resume + launch files
  * and arms exit code 86. `tab_con` (wall tab: system index or WALL_TAB_*) and `sel` are the
  * cursor to restore. 0 on success, else -1 + reason. */
+/* 1 when the games of this system run as a program of their own, without our in-game menu: PortMaster's, and PICO-8's
+ * when the user's own PICO-8 is on the card (games_pico8.c). */
+int  games_own_program(int con);
+int  games_pico8_own(void);
 int  games_port_launch(const char *script_path, const char *title, int tab_con, int sel, char *err, size_t cap);
 
-/* Ports-tab input (called only while the ports tab is shown). Returns 1 if consumed, 2 for X
- * without PortMaster: the tab's panel is to be shown (it explains; A there downloads). B
- * first drops a pending cancel question, then that peeked panel. */
+/* X on the shelf's Ports tile: opens PortMaster. 2 = it is not there: open the tab, its page explains (A there downloads). */
+int  games_ports_open_pm(app_ctx_t *ctx);
+/* Buttons while the ports tab is shown, all but X and Y. Returns 1 if consumed: everything on the page below, nothing
+ * on the wall. B first drops a pending "stop the download?", then that page when there are ports behind it. */
 int  games_ports_on_action(app_ctx_t *ctx, input_action_t act, int n_ports, int sel);
-void games_ports_peek_off(void);   /* leaving the ports tab: no peeked panel, no question */
-/* Hint bar copy for the ports tab. */
-const char *games_ports_hint(int n_ports);
-/* 1 when the ports tab should show the PortMaster panel instead of the grid. */
+void games_ports_peek_off(void);   /* leaving the ports tab: no peeked page, no question */
+/* 1 when the tab shows the page about getting PortMaster instead of its wall. */
 int  games_ports_panel_wanted(int n_ports);
-/* Draws the PortMaster panel (empty state, download progress or error) inside the grid area. */
+const char *games_ports_hint(void);   /* hint bar copy of that page */
+int  games_ports_asks(void);          /* "stop the download?" is on it */
+int  games_ports_failed(void);        /* the last download failed (not: was stopped) */
+/* 1 once when PortMaster has just been installed: the wall is to be read again. */
+int  games_ports_take_done(void);
+/* Draws that page inside the grid area (games_ports_page.c). */
 void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int w, int h);
 /* Short status for a port cell ("port" or "needs gpu") and whether it is a warning. */
 const char *games_ports_cell_status(int *is_warning);

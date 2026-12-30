@@ -12,3 +12,6 @@ unsigned hold_releases(void);
  * 1 down / 0 up; -1 when there is no pocket-inputd pad (desktop, snapshot), so
  * the caller falls back to hold_releases(). */
 int      hold_pad_button(int btn);
+/* F1 (1) and F2 (2) that have a job of their own in Settings > Buttons > Shortcuts: turbo keeps off them. */
+void     hold_fkeys_busy_set(unsigned mask);
+unsigned hold_fkeys_busy(void);

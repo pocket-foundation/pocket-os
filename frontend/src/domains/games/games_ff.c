@@ -27,11 +27,9 @@ void games_ff_step(int dir) {
 int games_ff_on(void) { return g_on; }
 
 void games_ff_set_on(app_ctx_t *ctx, int on) {
-    char m[64];
     g_on = on;
     if (!ctx) return;
-    snprintf(m, sizeof(m), "Fast forward %dx \xC2\xB7 menu + right stops it", games_ff_speed());
-    shell_toast(ctx, on ? m : "Fast forward off", 0);
+    shell_toast(ctx, on ? "To stop fast forward, press MENU + Right" : "Fast forward off", 0);   /* the speed is in the mark */
 }
 
 /* What the mark says: a game that cannot reach the chosen speed shows the one it has. */
@@ -86,6 +84,8 @@ static mark_t mark_lay(void) {
     m.w += 12 - MK_S;
     return m;
 }
+
+int games_ff_mark_w(void) { return g_shown ? mark_lay().w : 0; }
 
 void games_ff_mark(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!g_shown) return;

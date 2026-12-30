@@ -24,15 +24,19 @@ const FX = {
     else dialog((close) => ({ title: "Can't open this here", body: h('p', { class: 'muted wrap' }, f.name + (f.size ? ' · ' + fmtB(f.size) : '')), foot: [cancel(close), btn('Download', 'pri', '', () => { close(); save(this.root, p); })] }));
   },
   menu(f) {
-    const p = this.at(f.name), k = kindOf(f.name);
-    return [f.dir ? null : ['Download', 'download', () => save(this.root, p)], f.dir || k === 'music' ? ['Add to playlist', 'plus', () => ML.addTo(null, { root: this.root, path: p })] : null, ['Rename', 'edit', () => this.rename(f)], ['Move', 'move', () => this.move('move', [f])], ['Copy', 'copy', () => this.move('copy', [f])], '-', ['Delete', 'trash', () => this.del([f]), 'bad']];
+    const p = this.at(f.name), k = kindOf(f.name), rw = !this.ro;
+    return [f.dir ? null : ['Download', 'download', () => save(this.root, p)], f.dir || k === 'music' ? ['Add to playlist', 'plus', () => ML.addTo(null, { root: this.root, path: p })] : null, rw ? ['Rename', 'edit', () => this.rename(f)] : null, rw ? ['Move', 'move', () => this.move('move', [f])] : null, ['Copy', 'copy', () => this.move('copy', [f])], ...(rw ? ['-', ['Delete', 'trash', () => this.del([f]), 'bad']] : [])];
   },
+  // Said where a key of the keyboard or a drop asks for what the card can't do.
+  no() { if (this.ro) toast(CARD[cardOf(this.root)] + ' is read only', { bad: true }); return this.ro; },
   rename(f) {
+    if (this.no()) return;
     askName('Rename', f.name, 'New name', 'Rename', async (n) => { if (n !== f.name) { await api('POST', '/api/rename', { root: this.root, path: this.at(f.name), name: n }); toast('Renamed'); this.load(); } },
       (n) => (n !== f.name && this.list.some((x) => x.name.toLowerCase() === n.toLowerCase() && x !== f) ? ERR.exists : ''));
   },
   mkdir(root, path, then) { askName('New folder', '', 'Name of the folder', 'Create', async (n) => { await api('POST', '/api/mkdir', { root, path, name: n }); then(n); }); },
   del(l) {
+    if (this.no()) return;
     confirm2(l.length === 1 ? 'Delete ' + l[0].name + '?' : 'Delete ' + l.length + ' items?', 'This cannot be undone.', 'Delete', async () => {
       const [root, path] = [this.root, this.path]; let n = 0, err = null;
       if (l.length > 5) toast('Deleting ' + l.length + ' items');
@@ -70,8 +74,36 @@ const FX = {
       const to = { root, path }, names = l.map((f) => f.name), did = (r) => {
         const done = r && (r.moved || r.copied) ? (r.moved || r.copied) : names;
         toast((op === 'move' ? 'Moved ' : 'Copied ') + things + ' to ' + this.where(to.root, to.path), op === 'move' ? { undo: async () => { try { const x = await api('POST', '/api/move', { root: to.root, paths: names.map((n) => join(to.path, n)), dest_root: from.root, dest_dir: from.path }); if (x.job) UP.tell(x.job, () => toast('Moved back')); else toast('Moved back'); this.load(); } catch (e) { oops(e); } } } : {}); this.load(); return done; };
-      try { const r = await api('POST', '/api/' + op, { root: from.root, paths: names.map((n) => join(from.path, n)), dest_root: to.root, dest_dir: to.path }); this.pick(null); if (r.job) { UP.tell(r.job, did); toast((op === 'move' ? 'Moving ' : 'Copying ') + things, { key: ['Show', () => UP.show()] }); this.load(); } else did(r); } catch (e) { if (e.message === 'exists') await clash(to, names); else oops(e); this.load(); }
+      try { const r = await api('POST', '/api/' + op, { root: from.root, paths: names.map((n) => join(from.path, n)), dest_root: to.root, dest_dir: to.path }); this.pick(null); if (r.job) { UP.tell(r.job, did); toast((op === 'move' ? 'Moving ' : 'Copying ') + things, { key: ['Show', () => UP.show()] }); this.load(); } else did(r); } catch (e) { if (e.message === 'exists') await clash(to, names); else if (e.message === 'no_space') toast(errText('no_space', CARD[to.root]), { bad: true }); else oops(e); this.load(); }
     };
+  },
+  // ---- how much is free: one line in a folder, the card switch at the top of two cards. The numbers come with the
+  // folder (load); between two loads only what this page has sent since is taken off, nothing asks for them.
+  sent: (j) => (/up|done/.test(j.st) ? j.sent : 0),
+  now(card, s) { return Math.max(0, s.free - UP.list.reduce((a, j) => a + (cardOf(j.root) === card ? this.sent(j) - (this.was.get(j) || 0) : 0), 0)); },
+  state(s, free) { return !s ? '' : s.room - (s.free - free) <= 0 ? 'full' : free < Math.min(2 * 2 ** 30, s.total / 10) ? 'low' : 'ok'; },
+  bar(s, free, due) { const used = Math.min(100, ((s.total - free) / s.total) * 100), i = (p, c) => h('i', { class: c, style: { width: p + '%' } }); return h('span', { class: 'bar', 'aria-hidden': 'true' }, i(used), due ? i(Math.min(100 - used, (due / s.total) * 100), 'new') : null); },
+  paintSpace() {
+    const el = this.place; if (!el || !el.isConnected || !this.was) return;
+    const me = cardOf(this.root), two = !this.path && this.cards.length > 1, ro = this.ro, all = two ? this.cards.map((c) => [c.id, c.id === me ? this.space : spaceOf(c)]) : [];
+    const line = (() => {
+      if (ro) return [h('span', { class: 'say' }, ic('lock'), h('span', null, h('b', null, 'Read only'), " · Files can't be added or changed"))];
+      const s = this.space; if (two || !s) return null;
+      const free = this.now(me, s), k = this.state(s, free), due = UP.due(me), t = fmtS(free) + ' free';
+      return [this.bar(s, free, k === 'ok' ? due : 0), h('span', { class: 'say' }, k === 'ok' ? null : ic('warn'), h('span', null, ...(k === 'full' ? [h('b', null, 'Full'), ' · Delete something to make room'] : k === 'low' ? [h('b', null, 'Almost full'), ' · ' + t] : [h('b', null, t), due ? ' · ' + fmtS(free - due) + ' after uploads' : ' of ' + fmtB(s.total)])))];
+    })();
+    let tabs = null;
+    if (two) {
+      const some = all.some(([, s]) => s);
+      tabs = seg('Card', all.map(([id, s]) => {
+        const free = s && this.now(id, s), k = this.state(s, free);
+        return [id, some ? [h('span', { class: 'l' }, CARD[id], k === 'low' || k === 'full' ? ic('warn') : null, s ? h('span', { class: 'num' }, k === 'full' ? 'Full' : fmtS(free) + ' free') : null), s ? this.bar(s, free) : null] : CARD[id], this.href(id, '')];
+      }), me);
+      if (some) { tabs.classList.add('cards'); all.forEach(([id, s], i) => { const a = tabs.children[i], free = s && this.now(id, s), k = this.state(s, free); if (k === 'low' || k === 'full') a.classList.add('low'); if (s) a.setAttribute('aria-label', CARD[id] + (k === 'full' ? ', full' : (k === 'low' ? ', almost full, ' : ', ') + fmtS(free) + ' free')); }); }
+    }
+    const low = line && !ro && this.state(this.space, this.now(me, this.space)) !== 'ok', box = h('div', null, tabs, line ? h('div', { class: 'space num' + (low ? ' low' : '') }, line) : null);
+    el.classList.remove('two'); if (el.k === box.innerHTML) return; el.k = box.innerHTML; // an upload draws often, this changes seldom
+    const at = [...el.querySelectorAll('a')].indexOf(document.activeElement); put(el, [...box.childNodes]); if (at >= 0 && el.querySelectorAll('a')[at]) el.querySelectorAll('a')[at].focus({ preventScroll: true });
   },
   // ---- select several
   got() { return this.sel ? this.list.filter((f) => this.sel.has(f.name)) : []; },
@@ -112,11 +144,11 @@ PAGES.files = async (v, parts) => {
   const root = parts[0] && parts[0] !== 'card' ? parts[0] : 'card', path = parts.slice(1).filter(Boolean).join('/');
   if (S.query.has('view')) return textPage(v, root, path);
   if (!FX.roots) FX.roots = (await api('GET', '/api/roots')).roots;
-  FX.cards = FX.roots.filter((r) => CARD[r.id] && r.available); Object.assign(FX, { root, path, sel: null, last: '', list: [] });
+  const known = () => { FX.cards = FX.roots.filter((r) => CARD[r.id] && r.available); }; known();
+  Object.assign(FX, { root, path, sel: null, last: '', list: [], ro: false, space: null, was: null, out: false, place: h('div', { class: 'place' + (!path && FX.cards.length > 1 ? ' two' : '') }) });
   const crumbs = [CARD[root] || root, ...(path ? path.split('/') : [])], L = vlist('files'), bot = h('div', { class: 'lay' }), none = h('div'), keys_ = h('div', { class: 'row-actions' });
   const files = h('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true', onchange: () => { UP.add([...files.files].map((file) => ({ file, dir: '' })), root, path); files.value = ''; } });
   const dirs = h('input', { type: 'file', multiple: true, webkitdirectory: true, hidden: true, 'aria-hidden': 'true', onchange: () => { UP.add([...dirs.files].map((file) => ({ file, dir: dirOf(file.webkitRelativePath || file.name) })), root, path); dirs.value = ''; } });
-  const free = h('span', { class: 'muted num' });
   const row = (i) => {
     const f = FX.list[i], on = !!FX.sel && FX.sel.has(f.name), now = !f.dir && PL.isFile(root, join(path, f.name)), info = [f.dir ? '' : fmtB(f.size), fmtDay(f.mtime)].filter(Boolean).join(' · '), k = f.dir ? 'folder' : FICON[kindOf(f.name)] || 'file';
     const r = h('li', { class: 'row' + (on ? ' sel' : '') + (now ? ' now' : ''), 'aria-current': now ? 'true' : null }, h('button', { class: 'cb', type: 'button', role: 'checkbox', 'aria-checked': String(on), 'aria-label': 'Select ' + f.name, onclick: (e) => FX.tick(i, e.shiftKey) }, h('i', null, ic('check'))),
@@ -127,23 +159,35 @@ PAGES.files = async (v, parts) => {
     r.addEventListener('keydown', (e) => { if (e.key === 'F2') { e.preventDefault(); FX.rename(f); } else if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) { e.preventDefault(); FX.del(FX.sel && FX.sel.size ? FX.got() : [f]); } else if (e.key === 'Escape' && FX.sel) FX.pick(null); });
     return r;
   };
-  const folderMenu = () => [canDir ? ['Upload a folder', 'upload', () => dirs.click()] : null, ['New folder', 'plus', () => FX.mkdir(root, path, () => { toast('Folder created'); FX.load(); })], '-', ...FSORT.map(([k, t]) => [t, FX.sort() === k ? 'check' : '', () => { store.set('fsort', k); FX.list = FX.order(FX.raw); FX.paint(); }])];
+  const folderMenu = () => [...(FX.ro ? [] : [canDir ? ['Upload a folder', 'upload', () => dirs.click()] : null, ['New folder', 'plus', () => FX.mkdir(root, path, () => { toast('Folder created'); FX.load(); })], '-']), ...FSORT.map(([k, t]) => [t, FX.sort() === k ? 'check' : '', () => { store.set('fsort', k); FX.list = FX.order(FX.raw); FX.paint(); }])];
   FX.paint = () => {
-    const s = FX.sel, at = document.activeElement, li = at && L.el.contains(at) ? at.closest('.row') : null, nth = li ? [...li.querySelectorAll('.cb,.name,.btn')].indexOf(at) : -1; put(keys_, s ? [btn(FX.all() ? 'Select none' : 'Select all', '', '', () => { FX.asked = true; FX.sel = new Set(FX.all() ? [] : FX.list.map((f) => f.name)); FX.paint(); }), btn('Done', '', '', () => FX.pick(null))] : [FX.list.length ? btn('Select', 'only-p', '', () => FX.pick(new Set())) : null, btn('Upload', 'pri', 'upload', () => files.click()), more('this folder', folderMenu)]);
+    const s = FX.sel, at = document.activeElement, li = at && L.el.contains(at) ? at.closest('.row') : null, nth = li ? [...li.querySelectorAll('.cb,.name,.btn')].indexOf(at) : -1; put(keys_, s ? [btn(FX.all() ? 'Select none' : 'Select all', '', '', () => { FX.asked = true; FX.sel = new Set(FX.all() ? [] : FX.list.map((f) => f.name)); FX.paint(); }), btn('Done', '', '', () => FX.pick(null))] : [FX.list.length ? btn('Select', 'only-p', '', () => FX.pick(new Set())) : null, btn('Upload', 'pri', 'upload', () => files.click(), { disabled: FX.ro }), more('this folder', folderMenu)]);
     L.el.classList.toggle('nosel', !s); document.body.classList.toggle('picking', !!s); L.set(FX.list.length, row); if (nth >= 0) for (const [i, x] of L.rows) if (FX.list[i].name === li.f) x.at(-1).querySelectorAll('.cb,.name,.btn')[nth].focus({ preventScroll: true });
-    put(none, FX.list.length ? null : empty('folder', 'This folder is empty', matchMedia('(hover: hover)').matches ? 'Drop files anywhere on this page.' : 'Upload puts files here.')); L.el.hidden = !FX.list.length;
+    put(none, FX.list.length ? null : empty('folder', 'This folder is empty', FX.ro ? '' : matchMedia('(hover: hover)').matches ? 'Drop files anywhere on this page.' : 'Upload puts files here.')); L.el.hidden = !FX.list.length;
     const got = () => FX.got(), n = s ? s.size : 0;
-    put(bot, s ? h('div', { class: 'selbar', role: 'toolbar', 'aria-label': n + ' selected' }, h('b', { class: 'num' }, n + ' selected'), [['Download', 'download', () => { const l = got().filter((f) => !f.dir); if (!l.length) toast('Folders can only be moved or copied'); l.forEach((f, k) => setTimeout(() => save(root, join(path, f.name)), k * 400)); }], ['Move', 'move', () => FX.move('move', got())], ['Copy', 'copy', () => FX.move('copy', got())], ['Delete', 'trash', () => FX.del(got())]].map(([t, i, fn]) => btn(t, '', i, fn, { disabled: !n, 'aria-label': t }))) : null);
+    put(bot, s ? h('div', { class: 'selbar', role: 'toolbar', 'aria-label': n + ' selected' }, h('b', { class: 'num' }, n + ' selected'), [['Download', 'download', () => { const l = got().filter((f) => !f.dir); if (!l.length) toast('Folders can only be moved or copied'); l.forEach((f, k) => setTimeout(() => save(root, join(path, f.name)), k * 400)); }], ['Move', 'move', () => FX.move('move', got())], ['Copy', 'copy', () => FX.move('copy', got())], ['Delete', 'trash', () => FX.del(got())]].map(([t, i, fn]) => btn(t, '', i, fn, { disabled: !n || (FX.ro && (t === 'Move' || t === 'Delete')), 'aria-label': t }))) : null);
   };
   FX.load = async () => {
     if (!v.isConnected) return; let d;
-    try { d = await api('GET', '/api/files?' + q({ root, path })); } catch (e) { if (e.message !== 'unauthorized' && v.isConnected) put(v, hd, failed("Couldn't open this folder", e, route)); return; }
-    if (!v.isConnected) return; const y = $('main').scrollTop;
+    // At the top of a card the switch shows both of them, so both are asked.
+    const cards = path && !FX.older ? null : api('GET', '/api/roots').then((r) => r.roots).catch(() => null);
+    try { d = await api('GET', '/api/files?' + q({ root, path })); } catch (e) {
+      if (e.message === 'unauthorized' || !v.isConnected) return;
+      // Only a refresh that did not get through (many uploads at once, Wi-Fi away): what is shown stays.
+      if (FX.was && !FX.out && /^(rate_limited|network_error)$/.test(e.message)) { if (e.message === 'rate_limited' && !due) due = setTimeout(fresh, 2000); return; }
+      FX.out = true; put(keys_); if (e.message !== 'root_unavailable' || root !== 'sd2') { put(v, hd, failed("Couldn't open this folder", e, route)); return; }
+      FX.roots = null; put(v, hd, empty('folder', 'SD2 is not inserted', 'Put it back in, or open the other card.', link('Open SD1', 'pri', '', FX.href('card', '')))); return;
+    }
+    const all = await cards; if (!v.isConnected) return; if (all) { FX.roots = all; known(); }
+    FX.older = d.space === undefined; if (FX.older && !all) FX.roots = await api('GET', '/api/roots').then((r) => r.roots).catch(() => FX.roots);
+    const own = (FX.roots || []).find((r) => r.id === root);
+    FX.ro = d.writable === false; FX.space = d.space === undefined ? spaceOf(own) : spaceOf(d.space); FX.was = new Map(UP.list.map((j) => [j, FX.sent(j)])); // an older PocketOS says it in the list of cards only
+    const y = $('main').scrollTop;
     FX.raw = d.entries; FX.list = FX.order(d.entries); if (FX.sel) FX.sel = new Set([...FX.sel].filter((x) => FX.list.some((f) => f.name === x)));
-    const c = FX.roots.find((r) => r.id === root); free.textContent = c && c.total ? fmtB(c.free) + ' free' : ''; put(tail, d.truncated ? 'Only the first ' + d.entries.length.toLocaleString('en') + ' are shown.' : ''); FX.paint(); $('main').scrollTop = y;
+    put(tail, d.truncated ? 'Only the first ' + d.entries.length.toLocaleString('en') + ' are shown.' : ''); FX.paint(); FX.paintSpace(); $('main').scrollTop = y;
   };
   const tail = h('p', { class: 'muted' }), hd = h('div', { class: 'head fhead' }, h('h1', { class: 'sr', tabindex: '-1' }, crumbs[crumbs.length - 1]), h('nav', { class: 'crumbs big', 'aria-label': 'Folder' }, crumbs.map((c, i) => [i ? ic('right') : null, h('a', { href: FX.href(root, crumbs.slice(1, i + 1).join('/')), 'aria-current': i === crumbs.length - 1 ? 'page' : null }, c)])), keys_);
-  put(v, hd, path ? null : h('div', { class: 'toolbar' }, FX.cards.length > 1 ? seg('Card', FX.cards.map((c) => [c.id, CARD[c.id], FX.href(c.id, '')]), root) : null, free), L.el, none, tail, bot, files, dirs);
+  put(v, hd, FX.place, L.el, none, tail, bot, files, dirs);
   const keys = (e) => {
     if (LAY.length || e.target.closest('input,textarea')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && FX.list.length) { e.preventDefault(); FX.sel = new Set(FX.list.map((f) => f.name)); FX.paint(); }
@@ -151,8 +195,9 @@ PAGES.files = async (v, parts) => {
     else if (e.key === 'Delete' && !e.defaultPrevented && FX.sel && FX.sel.size) { e.preventDefault(); FX.del(FX.got()); }
   };
   document.addEventListener('keydown', keys); S.leave.push(() => { document.removeEventListener('keydown', keys); document.body.classList.remove('picking'); });
-  await FX.load(); followNow(L); let due = 0; S.leave.push(() => clearTimeout(due));
-  const fresh = () => { due = 0; api('GET', '/api/roots').then((r) => { FX.roots = r.roots; }).catch(() => {}); FX.load(); };
+  UP.onDraw = () => FX.paintSpace(); S.leave.push(() => { UP.onDraw = null; });
+  let due = 0; const fresh = () => { due = 0; if (!FX.out) FX.load(); else if (!LAY.length) route(); };
+  await FX.load(); followNow(L); S.leave.push(() => clearTimeout(due));
   S.onNews = (w) => { if (w === 'files' && !due) due = setTimeout(fresh, UP.active ? 1500 : 150); }; // a big upload brings one after the other
   if (FX.view_) { const n = FX.view_; FX.view_ = ''; FX.view(n); }
 };
@@ -167,8 +212,8 @@ async function textPage(v, root, path) {
 { let deep = 0, zone = null;
   const show = (on) => { if (on && !zone) { zone = h('div', { class: 'drop' }, h('div', null, ic('upload'), 'Drop to upload to ' + FX.where(FX.root, FX.path))); $('layer').append(zone); } else if (!on && zone) { zone.remove(); zone = null; } };
   const ours = (e) => S.csrf && e.dataTransfer && [...e.dataTransfer.types].includes('Files') && !LAY.length && onPage('files') && !S.query.has('view');
-  document.addEventListener('dragenter', (e) => { if (ours(e)) { e.preventDefault(); deep++; show(true); } });
+  document.addEventListener('dragenter', (e) => { if (ours(e)) { e.preventDefault(); deep++; show(!FX.ro); } });
   document.addEventListener('dragleave', (e) => { if (ours(e) && --deep <= 0) { deep = 0; show(false); } });
   document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
-  document.addEventListener('drop', async (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); const mine = ours(e), root = FX.root, path = FX.path; deep = 0; show(false); if (mine) UP.add(await dropped(e.dataTransfer), root, path); });
+  document.addEventListener('drop', async (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); const mine = ours(e) && !FX.no(), root = FX.root, path = FX.path; deep = 0; show(false); if (mine) UP.add(await dropped(e.dataTransfer), root, path); });
 }

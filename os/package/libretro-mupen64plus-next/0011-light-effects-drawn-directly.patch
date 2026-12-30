@@ -1,0 +1,468 @@
+Light effects (sparks, fire) are blended straight onto the screen.
+Mario Tennis drew every spark into a helper picture and read the screen back for it:
+more than 20 copies and 40 target changes per picture. See DirectLight.cpp.
+Signed-off-by: PocketOS
+
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -297,6 +297,7 @@
+     $(VIDEODIR_GLIDEN64)/src/BufferCopy/ColorBufferToRDRAM.cpp                                    \
+     $(VIDEODIR_GLIDEN64)/src/BufferCopy/DepthBufferToRDRAM.cpp                                    \
+     $(VIDEODIR_GLIDEN64)/src/BufferCopy/RDRAMtoColorBuffer.cpp                                    \
++    $(VIDEODIR_GLIDEN64)/src/DirectLight.cpp                                                      \
+     $(VIDEODIR_GLIDEN64)/src/GraphicsDrawer.cpp                                                   \
+     $(VIDEODIR_GLIDEN64)/src/Graphics/Context.cpp                                                 \
+     $(VIDEODIR_GLIDEN64)/src/Graphics/ColorBufferReader.cpp                                       \
+--- /dev/null
++++ b/GLideN64/src/DirectLight.h
+@@ -0,0 +1,14 @@
++// PocketOS: light effects drawn straight onto the screen, see DirectLight.cpp.
++#pragma once
++#include "Types.h"
++
++namespace DirectLight {
++	// True when the texture rectangle was dealt with here.
++	bool rectangle(f32 _ulx, f32 _uly, f32 _lrx, f32 _lry, s32 _tile, s16 _s, s16 _t, f32 _dsdx, f32 _dtdy, bool _flip);
++	// Before a drawing: the helper picture gets its content when that drawing uses it.
++	void beforeDrawing();
++	// Before a drawing that may use any picture, and at the end of a list.
++	void finish();
++	// The rectangle being drawn is added as light: screen + colour * (1 - screen).
++	bool isActive();
++}
+--- /dev/null
++++ b/GLideN64/src/DirectLight.cpp
+@@ -0,0 +1,276 @@
++// PocketOS: light effects (sparks, fire) drawn straight onto the screen.
++//
++// The N64 could not add light to the screen while drawing, so games draw every
++// spark into a helper picture and then draw the helper picture onto the screen
++// with a formula that also reads the screen: screen + spark * (1 - screen).
++// Done literally that is, for each spark, two changes of the render target and
++// a copy of the screen, which a tile based GPU pays with loading and storing
++// whole pictures. The GPU can blend that formula itself. So the drawing into the
++// helper picture is held back, and when the formula follows, the spark is drawn
++// onto the screen with that blending. When anything else needs the helper
++// picture, the drawing that was held back is made up for first.
++#include "DirectLight.h"
++#include <string.h>
++#include "N64.h"
++#include "RSP.h"
++#include "gDP.h"
++#include "gSP.h"
++#include "Config.h"
++#include "FrameBuffer.h"
++#include "GraphicsDrawer.h"
++#include "DisplayWindow.h"
++
++namespace {
++
++struct Rect {
++	f32 ulx, uly, lrx, lry;
++	s32 tile;
++	s16 s, t;
++	f32 dsdx, dtdy;
++};
++
++struct Held {
++	bool valid = false;
++	bool used = false;
++	Rect rect;
++	gDPInfo dp;
++	u64 tmem[512];
++} held;
++
++gDPInfo savedDP;
++u64 savedTMEM[512];
++
++u32 helperAddress = 0; // where the game was seen to draw its sparks; 0 = not seen
++u32 misses = 0;        // held back for nothing in a row
++const u32 maxMisses = 8;
++const u32 firstPause = 30, longestPause = 480;
++u32 pause = firstPause; // after too many misses: so many formulas are left alone, then it is tried again
++u32 passed = 0;
++bool busy = false;
++bool light = false;
++
++const u32 allDP = CHANGED_RENDERMODE | CHANGED_CYCLETYPE | CHANGED_SCISSOR | CHANGED_TMEM | CHANGED_TILE |
++	CHANGED_COMBINE | CHANGED_ALPHACOMPARE | CHANGED_FOGCOLOR | CHANGED_BLENDCOLOR;
++const u32 allSP = CHANGED_VIEWPORT | CHANGED_TEXTURE | CHANGED_GEOMETRYMODE;
++
++bool possible()
++{
++	return !RSP.LLE && !dwnd().getDrawer().hasSpecialTexrect() &&
++		config.frameBufferEmulation.enable != 0 && config.frameBufferEmulation.copyAuxToRDRAM == 0 &&
++		config.video.multisampling == 0 &&
++		frameBufferList().getCurrent() != nullptr;
++}
++
++void swapIn()
++{
++	savedDP = gDP;
++	memcpy(savedTMEM, TMEM, sizeof(savedTMEM));
++	gDP = held.dp;
++	memcpy(TMEM, held.tmem, sizeof(savedTMEM));
++	gDP.changed |= allDP;
++	gSP.changed |= allSP;
++}
++
++void swapOut()
++{
++	gDP = savedDP;
++	memcpy(TMEM, savedTMEM, sizeof(savedTMEM));
++	gDP.changed |= allDP;
++	gSP.changed |= allSP;
++}
++
++void toBuffer(const gDPInfo & _dp)
++{
++	frameBufferList().saveBuffer(_dp.colorImage.address, static_cast<u16>(_dp.colorImage.format),
++		static_cast<u16>(_dp.colorImage.size), static_cast<u16>(_dp.colorImage.width), false);
++}
++
++// What was held back is drawn into the helper picture after all.
++void makeUp()
++{
++	if (!held.valid || busy)
++		return;
++	held.valid = false;
++	if (!held.used) {
++		++misses;
++		helperAddress = 0;
++	}
++	if (frameBufferList().getCurrent() == nullptr)
++		return;
++	busy = true;
++	GraphicsDrawer & drawer = dwnd().getDrawer();
++	drawer.flush();
++	swapIn();
++	toBuffer(held.dp);
++	const Rect & r = held.rect;
++	gDPTextureRectangle(r.ulx, r.uly, r.lrx, r.lry, r.tile, r.s, r.t, r.dsdx, r.dtdy, false);
++	drawer.flush();
++	swapOut();
++	toBuffer(gDP);
++	busy = false;
++}
++
++bool readsHelper(const gDPTile * _tile)
++{
++	return _tile != nullptr && _tile->textureMode != TEXTUREMODE_NORMAL && _tile->frameBufferAddress == held.dp.colorImage.address;
++}
++
++bool opaque()
++{
++	return (gDP.otherMode.l >> 16) == 0x0F0A && gDP.otherMode.depthCompare == 0 && gDP.otherMode.depthUpdate == 0;
++}
++
++// Tiles keep what was set for an earlier drawing, so look at what the formula takes.
++bool usesSecondTile()
++{
++	if (gDP.otherMode.cycleType == G_CYC_2CYCLE)
++		return true;
++	if (gDP.otherMode.cycleType != G_CYC_1CYCLE)
++		return false;
++	const gDPCombine & c = gDP.combine;
++	return c.saRGB0 == 2 || c.sbRGB0 == 2 || c.mRGB0 == 2 || c.mRGB0 == 9 || c.aRGB0 == 2 ||
++		c.saRGB1 == 2 || c.sbRGB1 == 2 || c.mRGB1 == 2 || c.mRGB1 == 9 || c.aRGB1 == 2 ||
++		c.saA0 == 2 || c.sbA0 == 2 || c.mA0 == 2 || c.aA0 == 2 ||
++		c.saA1 == 2 || c.sbA1 == 2 || c.mA1 == 2 || c.aA1 == 2;
++}
++
++// Does the tile show a picture one to one? Then (x, y) is where in the picture it starts.
++bool startOf(const gDPTile & _tile, f32 & _x, f32 & _y)
++{
++	if (_tile.textureMode != TEXTUREMODE_FRAMEBUFFER || _tile.shifts != 0 || _tile.shiftt != 0 ||
++		_tile.masks != 0 || _tile.maskt != 0 || _tile.fuls != 0.0f || _tile.fult != 0.0f)
++		return false;
++	const FrameBuffer * pBuffer = frameBufferList().findBuffer(_tile.frameBufferAddress);
++	if (pBuffer == nullptr || pBuffer->m_width == 0 || pBuffer->m_size < G_IM_SIZ_16b || _tile.imageAddress < pBuffer->m_startAddress)
++		return false;
++	const u32 shift = (_tile.imageAddress - pBuffer->m_startAddress) >> (pBuffer->m_size - 1);
++	u32 x = shift % pBuffer->m_width;
++	u32 y = shift / pBuffer->m_width;
++	if (pBuffer->m_loadType == LOADTYPE_TILE) {
++		x += pBuffer->m_loadTileOrigin.uls;
++		y += pBuffer->m_loadTileOrigin.ult;
++	}
++	_x = static_cast<f32>(x);
++	_y = static_cast<f32>(y);
++	return true;
++}
++
++// screen + helper * (1 - screen), in the two cycles of the colour combiner.
++// (x, y) is where the helper picture is read: large sparks come in strips.
++bool isLightFormula(const Rect & _r, f32 & _x, f32 & _y)
++{
++	const gDPCombine & c = gDP.combine;
++	const gDPTile & helper = gDP.tiles[_r.tile];
++	const gDPTile & screen = gDP.tiles[(_r.tile + 1) & 7];
++	f32 screenX, screenY;
++	return gDP.otherMode.cycleType == G_CYC_2CYCLE && opaque() &&
++		c.saRGB0 == 1 && c.sbRGB0 == 15 && c.mRGB0 == 10 && c.aRGB0 == 7 && // helper * primitive alpha
++		c.saRGB1 == 6 && c.sbRGB1 == 1 && c.mRGB1 == 0 && c.aRGB1 == 1 &&   // (1 - screen) * that + screen
++		gDP.primColor.a > 0.99f && _r.s == 0 && _r.t == 0 && _r.dsdx == 1.0f && _r.dtdy == 1.0f &&
++		screen.frameBufferAddress == gDP.colorImage.address && helper.frameBufferAddress != gDP.colorImage.address &&
++		startOf(helper, _x, _y) && startOf(screen, screenX, screenY) && screenX == _r.ulx && screenY == _r.uly;
++}
++
++bool canHold(const Rect & _r)
++{
++	return gDP.otherMode.cycleType == G_CYC_1CYCLE && opaque() && gDP.otherMode.alphaCompare == 0 &&
++		_r.ulx == 0.0f && _r.uly == 0.0f && _r.dsdx > 0.0f && _r.dtdy > 0.0f &&
++		gDP.scissor.ulx == 0.0f && gDP.scissor.uly == 0.0f && gDP.scissor.lrx >= _r.lrx && gDP.scissor.lry >= _r.lry &&
++		gDP.tiles[_r.tile].textureMode == TEXTUREMODE_NORMAL && !usesSecondTile();
++}
++
++void drawLight(const Rect & _r, f32 _x, f32 _y)
++{
++	GraphicsDrawer & drawer = dwnd().getDrawer();
++	drawer.flush();
++	busy = true;
++	swapIn();
++	gDP.colorImage = savedDP.colorImage;
++	gDP.depthImageAddress = savedDP.depthImageAddress;
++	gDP.scissor = savedDP.scissor;
++	if (gDP.otherMode.alphaCvgSel == 0 && gDP.otherMode.cvgXAlpha == 0) {
++		gDP.otherMode.alphaCompare = savedDP.otherMode.alphaCompare;
++		gDP.blendColor.a = savedDP.blendColor.a;
++	}
++	light = true;
++	const Rect & h = held.rect;
++	gDPTextureRectangle(_r.ulx, _r.uly, _r.lrx, _r.lry, h.tile,
++		static_cast<s16>(h.s + static_cast<s32>(_x * h.dsdx * 32.0f + 0.5f)),
++		static_cast<s16>(h.t + static_cast<s32>(_y * h.dtdy * 32.0f + 0.5f)), h.dsdx, h.dtdy, false);
++	light = false;
++	savedDP.colorImage = gDP.colorImage;
++	swapOut();
++	busy = false;
++}
++
++} // namespace
++
++bool DirectLight::isActive()
++{
++	return light;
++}
++
++void DirectLight::finish()
++{
++	makeUp();
++}
++
++void DirectLight::beforeDrawing()
++{
++	if (held.valid && !busy &&
++		(gDP.colorImage.address == held.dp.colorImage.address || readsHelper(gSP.textureTile[0]) || (usesSecondTile() && readsHelper(gSP.textureTile[1]))))
++		makeUp();
++}
++
++bool DirectLight::rectangle(f32 _ulx, f32 _uly, f32 _lrx, f32 _lry, s32 _tile, s16 _s, s16 _t, f32 _dsdx, f32 _dtdy, bool _flip)
++{
++	if (busy)
++		return false;
++	if (!possible()) {
++		makeUp();
++		return false;
++	}
++	const Rect r = { _ulx, _uly, _lrx, _lry, _tile, _s, _t, _dsdx, _dtdy };
++
++	f32 x = 0.0f, y = 0.0f;
++	if (!_flip && isLightFormula(r, x, y)) {
++		if (misses >= maxMisses) { // the start of a match may miss, the sparks after it do not
++			if (++passed < pause)
++				return false;
++			passed = 0;
++			misses = 0;
++			pause = pause * 2 > longestPause ? longestPause : pause * 2;
++		}
++		const u32 address = gDP.tiles[_tile].frameBufferAddress;
++		if (held.valid && held.dp.colorImage.address == address &&
++			x + _lrx - _ulx <= held.rect.lrx && y + _lry - _uly <= held.rect.lry) {
++			drawLight(r, x, y);
++			held.used = true;
++			misses = 0;
++			pause = firstPause;
++			return true;
++		}
++		makeUp();
++		helperAddress = address; // from the next one on
++		return false;
++	}
++
++	if (!_flip && helperAddress != 0 && gDP.colorImage.address == helperAddress && canHold(r)) {
++		if (held.valid && !held.used)
++			makeUp();
++		if (helperAddress != 0) {
++			held.valid = true;
++			held.used = false;
++			held.rect = r;
++			held.dp = gDP;
++			memcpy(held.tmem, TMEM, sizeof(held.tmem));
++			frameBufferList().setBufferChanged(_lry);
++			return true;
++		}
++	}
++
++	if (held.valid && (gDP.colorImage.address == held.dp.colorImage.address ||
++		readsHelper(&gDP.tiles[_tile]) || (usesSecondTile() && readsHelper(&gDP.tiles[(_tile + 1) & 7]))))
++		makeUp();
++	return false;
++}
+--- a/GLideN64/src/GraphicsDrawer.h
++++ b/GLideN64/src/GraphicsDrawer.h
+@@ -157,6 +157,8 @@
+ 
+ 	bool isTexrectDrawerMode() const { return !m_texrectDrawer.isEmpty(); }
+ 
++	bool hasSpecialTexrect() const;
++
+ 	void setBackgroundDrawingMode(bool _mode) { m_bBGMode = _mode; }
+ 
+ 	void setBlendMode(bool _forceLegacyBlending = false) const;
+--- a/GLideN64/src/GraphicsDrawer.cpp
++++ b/GLideN64/src/GraphicsDrawer.cpp
+@@ -8,6 +8,7 @@
+ #include "DisplayWindow.h"
+ #include "SoftwareRender.h"
+ #include "GraphicsDrawer.h"
++#include "DirectLight.h"
+ #include "Performance.h"
+ #include "TextureFilterHandler.h"
+ #include "PostProcessor.h"
+@@ -586,6 +587,12 @@
+ 
+ void GraphicsDrawer::setBlendMode(bool _forceLegacyBlending) const
+ {
++	if (DirectLight::isActive()) {
++		gfxContext.enable(enable::BLEND, true);
++		gfxContext.setBlending(blend::ONE_MINUS_DST_COLOR, blend::ONE);
++		return;
++	}
++
+ 	bool blastCorpsHack = (config.generalEmulation.hacks & hack_blastCorps) != 0 &&
+ 						  gSP.texture.on == 0 && gDP.otherMode.cycleType < G_CYC_COPY && currentCombiner()->usesTexture();
+ 
+@@ -848,6 +855,8 @@
+ 
+ void GraphicsDrawer::drawTriangles()
+ {
++	if (triangles.num != 0)
++		DirectLight::beforeDrawing();
+ 	if (triangles.num == 0 || !_canDraw()) {
+ 		triangles.num = 0;
+ 		triangles.maxElement = 0;
+@@ -892,6 +901,7 @@
+ 
+ void GraphicsDrawer::drawScreenSpaceTriangle(u32 _numVtx, graphics::DrawModeParam _mode)
+ {
++	DirectLight::beforeDrawing();
+ 	if (_numVtx == 0 || !_canDraw())
+ 		return;
+ 
+@@ -946,6 +956,7 @@
+ 
+ void GraphicsDrawer::drawDMATriangles(u32 _numVtx)
+ {
++	DirectLight::beforeDrawing();
+ 	if (_numVtx == 0 || !_canDraw())
+ 		return;
+ 	_prepareDrawTriangle(DrawingState::Triangle);
+@@ -1072,6 +1083,7 @@
+ 
+ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
+ {
++	DirectLight::beforeDrawing();
+ 	m_texrectDrawer.draw();
+ 	m_statistics.lines++;
+ 
+@@ -1108,6 +1120,7 @@
+ 
+ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
+ {
++	DirectLight::beforeDrawing();
+ 	m_texrectDrawer.draw();
+ 	m_statistics.fillRects++;
+ 
+@@ -1319,8 +1332,15 @@
+ // Return true if actuial rendering is not necessary
+ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _params) = nullptr;
+ 
++bool GraphicsDrawer::hasSpecialTexrect() const
++{
++	return texturedRectSpecial != nullptr;
++}
++
+ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+ {
++	if (!_params.texrectCmd)
++		DirectLight::finish(); // a background
+ 	gSP.changed &= ~CHANGED_GEOMETRYMODE; // Don't update cull mode
+ 	m_drawingState = DrawingState::TexRect;
+ 	m_statistics.texRects++;
+@@ -1362,7 +1382,7 @@
+ 			bUseHdTexture |= cache.current[i]->bHDTexture;
+ 		}
+ 	}
+-	const bool bUseTexrectDrawer = m_bBGMode || ((config.graphics2D.enableNativeResTexrects != 0)
++	const bool bUseTexrectDrawer = m_bBGMode || (!DirectLight::isActive() && (config.graphics2D.enableNativeResTexrects != 0)
+ 		&& bUseBilinear
+ 		&& pCurrentCombiner->usesTexture()
+ 		&& (pCurrentBuffer == nullptr || !pCurrentBuffer->m_cfb)
+--- a/GLideN64/src/gDP.cpp
++++ b/GLideN64/src/gDP.cpp
+@@ -7,6 +7,7 @@
+ #include "RSP.h"
+ #include "RDP.h"
+ #include "gDP.h"
++#include "DirectLight.h"
+ #include "gSP.h"
+ #include "Types.h"
+ #include "DebugDump.h"
+@@ -794,6 +795,7 @@
+ 
+ void gDPFillRectangle( s32 ulx, s32 uly, s32 lrx, s32 lry )
+ {
++	DirectLight::beforeDrawing();
+ 	GraphicsDrawer & drawer = dwnd().getDrawer();
+ 	if (gDP.otherMode.cycleType == G_CYC_FILL) {
+ 		++lrx;
+@@ -885,6 +887,9 @@
+ 
+ void gDPTextureRectangle(f32 ulx, f32 uly, f32 lrx, f32 lry, s32 tile, s16 s, s16 t, f32 dsdx, f32 dtdy , bool flip)
+ {
++	if (DirectLight::rectangle(ulx, uly, lrx, lry, tile, s, t, dsdx, dtdy, flip))
++		return;
++
+ 	if (gDP.otherMode.cycleType == G_CYC_COPY) {
+ 		dsdx /= 4.0f;
+ 		lrx += 1.0f;
+@@ -969,6 +974,8 @@
+ 		DPC_STATUS_START_VALID = 0x400,		// Bit 10: Start valid
+ 	};
+ 
++	DirectLight::finish();
++
+ 	if (config.frameBufferEmulation.copyAuxToRDRAM != 0) {
+ 		frameBufferList().copyAux();
+ 		frameBufferList().removeAux();
+--- a/GLideN64/src/Graphics/Parameters.h
++++ b/GLideN64/src/Graphics/Parameters.h
+@@ -118,6 +118,7 @@
+ 		extern BlendParam SRC_ALPHA;
+ 		extern BlendParam DST_ALPHA;
+ 		extern BlendParam ONE_MINUS_SRC_ALPHA;
++		extern BlendParam ONE_MINUS_DST_COLOR;
+ 		extern BlendParam CONSTANT_ALPHA;
+ 		extern BlendParam ONE_MINUS_CONSTANT_ALPHA;
+ 		extern BlendParam SRC1_COLOR;
+--- a/GLideN64/src/Graphics/OpenGLContext/opengl_Parameters.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/opengl_Parameters.cpp
+@@ -118,6 +118,7 @@
+ 		BlendParam SRC_ALPHA(GL_SRC_ALPHA);
+ 		BlendParam DST_ALPHA(GL_DST_ALPHA);
+ 		BlendParam ONE_MINUS_SRC_ALPHA(GL_ONE_MINUS_SRC_ALPHA);
++		BlendParam ONE_MINUS_DST_COLOR(GL_ONE_MINUS_DST_COLOR);
+ 		BlendParam CONSTANT_ALPHA(GL_CONSTANT_ALPHA);
+ 		BlendParam ONE_MINUS_CONSTANT_ALPHA(GL_ONE_MINUS_CONSTANT_ALPHA);
+ 		BlendParam SRC1_COLOR(GL_SRC1_COLOR);

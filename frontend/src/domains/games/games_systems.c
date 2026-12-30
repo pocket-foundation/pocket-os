@@ -25,6 +25,8 @@ static const game_console_t CONSOLES[GAMES_CON_COUNT] = {
      ".fds|.nes|.unf|.unif|.zip", GAME_LAUNCH_LIBRETRO, C(214, 96, 60)},
     {"snes", "SNES", "Super Nintendo", "SUPERNINTENDO", "Snes9x", "snes9x_libretro.so",
      ".sfc|.smc|.swc|.fig|.bs|.st|.zip", GAME_LAUNCH_LIBRETRO, C(124, 92, 230)},
+    {"n64", "N64", "Nintendo 64", "NINTENDO64", "Mupen64Plus-Next", "mupen64plus_next_libretro.so",
+     ".z64|.n64|.v64|.zip", GAME_LAUNCH_LIBRETRO, C(60, 150, 90)},
     {"mastersystem", "SMS", "Sega Master System", "SMS", "Genesis Plus GX", "genesis_plus_gx_libretro.so",
      ".sms|.sg|.bin|.zip", GAME_LAUNCH_LIBRETRO, C(30, 90, 200)},
     {"sg-1000", "SG1000", "Sega SG-1000", "SG1000", "Genesis Plus GX", "genesis_plus_gx_libretro.so",
@@ -79,6 +81,9 @@ static const game_console_t CONSOLES[GAMES_CON_COUNT] = {
      ".zip|.7z", GAME_LAUNCH_LIBRETRO, C(70, 140, 220)},
     {"cps3", "CPS3", "Capcom CPS-3", "CPS-3", "FBNeo", "fbneo_libretro.so",
      ".zip|.7z", GAME_LAUNCH_LIBRETRO, C(90, 90, 200)},
+    /* The user's own PICO-8 takes over when it is on the card (games_pico8.c). */
+    {"pico8", "PICO-8", "PICO-8", "PICO-8|P8", "FAKE-08", "fake08_libretro.so",
+     ".p8|.png", GAME_LAUNCH_LIBRETRO, C(220, 70, 110)},
     {"ports", "PORTS", "Ports", "PORTMASTER", "PortMaster", NULL,
      ".sh", GAME_LAUNCH_PORT, C(60, 160, 110)},
 };

@@ -1,0 +1,3 @@
+sha256=221e87051d4e790a9bf3d3201ab2c6bb76b4c82bbc01d4cb3ee301f8b4bb3e4c
+date=2026-12-31
+unchecked The owner asked "commit and release", said "looks good" to the last changes, and on 2026-12-31 "4 checks passed" with this exact file on the handheld: a game plays with sound and closes back to PocketOS; the picture can be seen at the lowest and highest brightness; the picture is back after 3 minutes with the screen off; the picture is back after a restart from the power menu. Seen over USB: the compressed package installed with the updater of 1.0.3 in 87 s, restarted into 1.0.4, confirmed itself, programs equal to the build, settings kept; back to 1.0.3 and forward again worked. Not checked with this file: installing from Settings over Wi-Fi, a new card from the image.

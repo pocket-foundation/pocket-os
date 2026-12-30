@@ -1,0 +1,15 @@
+Ask for the buttons when the drawing has a thread of its own: nobody did, and the controls were dead.
+Signed-off-by: PocketOS
+
+--- a/libretro/libretro.c	2026-12-30 19:45:30
++++ b/libretro/libretro.c	2026-12-30 19:45:30
+@@ -2061,6 +2061,9 @@
+           }
+        }
+        
++       if(EnableThreadedRenderer)
++          poll_cb();   /* PocketOS: main_check_inputs() leaves it to the frontend then, and ours waits to be asked */
++
+        glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
+     }
+ 

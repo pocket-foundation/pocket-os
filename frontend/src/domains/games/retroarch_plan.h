@@ -17,6 +17,7 @@
 typedef struct {
     double shown_us, hidden_us, draw_us;   /* running cost: a drawn frame, a hidden one, the copy to the panel */
     double mean_us;                        /* plain average of a drawn frame: is the game too heavy? */
+    double each_us;   /* gpu cores: average of all frames, hidden or not (they draw both); 0 = another core */
     int    late;                           /* turns in a row that missed a vblank */
     int    span;                           /* fast forward: vblanks per picture now */
 } ra_plan_t;
@@ -25,6 +26,7 @@ void ra_plan_reset(ra_plan_t *p);
 /* Hidden frames to run before the shown one. due: frames due by the clock (1 = on time),
  * ff: speed 1..4, period_us: one vblank, audio_low: the sound queue needs filling (-1 = no sound). */
 int  ra_plan_hidden(ra_plan_t *p, int due, int ff, double period_us, int audio_low);
+int  ra_plan_pair(const ra_plan_t *p, int due, double period_us);   /* gpu cores at normal speed: 1 = run the empty frame with the next one */
 /* Costs of the turn just run (hidden_us: all n hidden frames together). */
-void ra_plan_cost(ra_plan_t *p, int n, double hidden_us, double shown_us);
+void ra_plan_cost(ra_plan_t *p, int n, double hidden_us, double shown_us, int even);
 void ra_plan_draw(ra_plan_t *p, double draw_us);
