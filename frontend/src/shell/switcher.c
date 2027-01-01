@@ -5,7 +5,7 @@
  * (app icon, name, one line of context: the paused game, the track, the book).
  * No thumbnails, nothing animates. D-pad + A jumps (Home stays under it for B),
  * B / HOME / MENU closes. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/kb.h"
 #include "core/ui.h"
 #include "core/recents.h"
@@ -114,10 +114,21 @@ static void context_line(int app, char *out, size_t cap) {
     if (t) snprintf(out, cap, "%s", t);
 }
 
+int switcher_row(int i, const char **name, char *sub, size_t cap, int *sel) {
+    if (i >= g_nshow) return -1;
+    *name = k_app[g_show[i]].name;
+    *sel = g_sel;
+    context_line(g_show[i], sub, cap);
+    if (sub[0] == 'p' && !strncmp(sub, "paused \xC2\xB7 ", 10)) { memmove(sub, sub + 10, strlen(sub + 10) + 1); }   /* the paused game says it with its name */
+    else if (!strcmp(sub, "paused") || !strcmp(sub, "library")) sub[0] = (char)(sub[0] - 32);
+    return g_show[i];
+}
+
 void switcher_render(app_ctx_t *ctx, SDL_Renderer *r) {
     static kb_sheet_t mo;   /* rises on open (MO_SHEET) */
     int dy = kb_sheet_dy(&mo, g_open);
     if (!g_open) return;
+    if (ui_dots()) { switcher_dots(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = ctx->font;
     const ui_metrics_t *m = ui_m();

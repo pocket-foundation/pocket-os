@@ -52,6 +52,11 @@ typedef struct {
 
 ui_mode_t           ui_mode(void);
 static inline int   ui_console(void) { return ui_mode() == UI_CONSOLE; }
+/* 1 = the new look: flat tiles on black, dot letters where the handheld speaks (core/dots.h, docs/console-ui-mock.html).
+ * Settings > look > interface; the same screens and menus as Console UI, so ui_console() stays 1. Tests: POCKETOS_UI_LOOK=dots. */
+int                 ui_dots(void);
+/* 1 = its light colours (settings > look > mode); dark is the default, also after an update. Tests: POCKETOS_UI_LIGHT=1. */
+int                 ui_light(void);
 /* 1 = the bottom button (B) confirms and A goes back, in PocketOS's own screens only (settings >
  * buttons > confirm with). Code keeps saying A for confirm and B for back: main_input.c swaps the
  * press, kb_keychip() the letter, ui_ab() the A and B standing alone in a sentence (four calls stay valid). */

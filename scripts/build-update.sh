@@ -68,6 +68,19 @@ else
     exit 1
 fi
 
+# The first start writes before S05pocket-slot has grown the image, and ext4 keeps 4096 blocks back
+# even from root: in a nearly full image /boot can't be made, and the update never confirms itself.
+if [ "${ROOTFS_IMG}" = rootfs.ext4 ]; then
+    python3 - "${IMAGES_DIR}/${ROOTFS_IMG}" <<'PY' || exit 1
+import struct, sys
+f = open(sys.argv[1], "rb"); f.seek(1024); b = f.read(100)
+if len(b) == 100 and struct.unpack_from("<H", b, 56)[0] == 0xEF53:
+    free = struct.unpack_from("<I", b, 12)[0] * (1024 << struct.unpack_from("<I", b, 24)[0]) >> 20
+    print("[PocketOS] Free in the system image: %d MB" % free)
+    if free < 16: sys.exit("[PocketOS] ERROR: less than 16 MB free in the system image: raise BR2_TARGET_ROOTFS_EXT2_SIZE in os/configs/common.config.")
+PY
+fi
+
 # The version the new system will report must be the package's: with two different ones a
 # handheld installs, says the update "didn't start" and is offered it again, for ever.
 SYS_VERSION="$(tr -d '[:space:]' 2>/dev/null < "${OUT_DIR}/target/etc/pocketos/version" || true)"

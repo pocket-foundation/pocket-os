@@ -18,7 +18,7 @@ static struct fb_var_screeninfo g_vi;
 static SDL_Thread *g_thr;
 static SDL_mutex  *g_mx;
 static SDL_cond   *g_cv;
-static struct { int page, w, h; void (*ready)(void *); void *arg; } g_req[FBPAN_QUEUE];   /* the next one first */
+static struct { int page, w, h; Uint64 asked; void (*ready)(void *); void *arg; } g_req[FBPAN_QUEUE];   /* the next one first */
 static int         g_reqs;   /* how many; the first stays here until it is on screen */
 static int         g_quit;
 
@@ -35,8 +35,20 @@ static void pan_to(int page, int w, int h) {
 #endif
 }
 
+/* The gpu was not done at the vblank a page was meant for, though the page was handed over in good time. Not in
+ * a game that shows a picture every second or third vblank: its pages wait on purpose (vblank_beat()). */
+#define VB_US 16667u
+static SDL_atomic_t g_gpu_late;
+static void gpu_done(Uint64 asked, Uint64 landed) {
+    Uint64 now = vblank_now_us();
+    if (landed && !vblank_beaten() && asked < landed + VB_US * 4 / 5 && now > landed + VB_US && now < landed + 4 * VB_US)
+        SDL_AtomicSet(&g_gpu_late, 1);
+}
+int fbpan_gpu_late(void) { return SDL_AtomicSet(&g_gpu_late, 0); }
+
 static int pan_thread(void *arg) {
     (void)arg;
+    Uint64 landed = 0;
     sys_hw_nice(-15);   /* a moment's work, but a missed vblank when it comes late */
     SDL_LockMutex(g_mx);
     for (;;) {
@@ -44,10 +56,12 @@ static int pan_thread(void *arg) {
         if (g_quit) break;
         int page = g_req[0].page, w = g_req[0].w, h = g_req[0].h;
         void (*ready)(void *) = g_req[0].ready, *ready_arg = g_req[0].arg;
+        Uint64 asked = g_req[0].asked;
         SDL_UnlockMutex(g_mx);
-        if (ready) ready(ready_arg);
+        if (ready) { ready(ready_arg); gpu_done(asked, landed); }
         vblank_hold();
         pan_to(page, w, h);        /* blocks until the vblank that shows it */
+        landed = vblank_now_us();
         SDL_LockMutex(g_mx);
         for (int i = 1; i < g_reqs; ++i) g_req[i - 1] = g_req[i];
         --g_reqs;
@@ -93,7 +107,7 @@ void fbpan_queue(int page, int w, int h, void (*ready)(void *), void *arg) {
     if (!g_thr) { if (ready) ready(arg); pan_to(page, w, h); return; }
     SDL_LockMutex(g_mx);
     g_req[g_reqs].page = page; g_req[g_reqs].w = w; g_req[g_reqs].h = h;
-    g_req[g_reqs].ready = ready; g_req[g_reqs].arg = arg;
+    g_req[g_reqs].ready = ready; g_req[g_reqs].arg = arg; g_req[g_reqs].asked = vblank_now_us();
     ++g_reqs;
     SDL_CondSignal(g_cv);
     SDL_UnlockMutex(g_mx);

@@ -36,6 +36,8 @@ int  em_mark_here(void);   /* bookmark on the page (comic / PDF: anywhere on scr
 /* Contents (ebook_menu_toc.c): entry count, entry being read (-1 none). */
 int  em_toc_n(void);
 int  em_toc_cur(void);
+void em_toc_get(int i, const char **label, int *target, int *depth);   /* label, chapter or page it opens, how deep */
+const char *em_chapter_label(int ch);   /* name of the chapter an EPUB part belongs to, or NULL */
 void eb_toc_enter(void);
 void eb_toc_action(app_ctx_t *ctx, input_action_t act);
 void eb_toc_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot);

@@ -24,6 +24,12 @@ void saves_draw(app_ctx_t *ctx, SDL_Renderer *r);
 void saves_bytes(long long b, char *out, size_t cap);           /* "720 KB", "4.4 MB", "24 MB", "1.2 GB" */
 void saves_count(int n, char *out, size_t cap);                 /* "1 save", "24 saves" */
 
+/* saves_dots.c: the new look */
+int  saves_dots_page(void);
+void saves_dots_draw(app_ctx_t *ctx, SDL_Renderer *r);
+typedef struct { const int *what; const char (*lab)[48], (*val)[32]; int n, y, armed; } saves_menu_t;
+void saves_dots_sheet(app_ctx_t *ctx, SDL_Renderer *r, const save_game_t *g, const saves_menu_t *m);
+
 /* saves_sheet.c: Y, play from here and the two clean-ups */
 enum { SV_NONE = 0, SV_PLAY, SV_KEEP10, SV_ALL };
 #define SAVES_KEEP 10

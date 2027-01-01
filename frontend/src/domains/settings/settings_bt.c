@@ -7,8 +7,10 @@
 #include "core/ui.h"
 #include "core/audio_out.h"
 #include "core/kb.h"
+#include "core/moves.h"
 #include "core/icon_data.h"
 #include "core/sprite.h"
+#include "domains/settings/settings_dots.h"
 #include "domains/settings/settings_ui.h"
 
 #include <stdio.h>
@@ -157,24 +159,29 @@ static int dev_icon(const bt_dev_t *d) {
 static void row_c(app_ctx_t *ctx, SDL_Renderer *r, const bt_row_t *b, int ry, int foc) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
-    int x = PNL_X + 16, w = PNL_W - 32, h = PNL_ROW_H, cy = ry + h / 2, rx = x + w - 24, t = ui_m()->icon_tile;
+    int in = ui_dots() ? 12 : 16, x = PNL_X + in, w = PNL_W - 2 * in, h = PNL_ROW_H, cy = ry + h / 2, rx = x + w - (ui_dots() ? 18 : 24), t = ui_m()->icon_tile;
     int lp = pn_label_px(), sp = pn_sub_px(), vp = pn_value_px(), inv = kb_row_focused(foc);
     SDL_Color fg = kb_row_fg(th, foc), mu = kb_row_muted(th, foc);
-    kb_row(r, th, x, ry, w, h, foc);
-    draw_rrect(r, x + 12, cy - t / 2, t, t, 16, inv ? th->inv_fg : th->surface_2);
-    int tx = x + 12 + t + 20;
+    SDL_Color glyph = ui_dots() ? fg : inv ? th->inv_fill : th->text;
+    if (ui_dots()) settings_dots_plate(r, th, x, ry, w, h, foc);
+    else {
+        kb_row(r, th, x, ry, w, h, foc);
+        draw_rrect(r, x + 12, cy - t / 2, t, t, 16, inv ? th->inv_fg : th->surface_2);
+    }
+    int tx = x + 12 + t + (ui_dots() ? 12 : 20);
     if (b->sw) {
-        int pend = net_busy(J_BT_TOGGLE), on = pend ? !net_bt()->enabled : net_bt()->enabled;
+        int pend = net_busy(J_BT_TOGGLE), on = net_radio_to(0);
         int tw = kb_toggle_w(), tgh = kb_toggle_h();
-        sprite_icon(r, ICON_BT, ui_m()->icon_px, x + 12 + t / 2, cy, inv ? th->inv_fill : th->text);
+        sprite_icon(r, ICON_BT, ui_m()->icon_px, x + 12 + t / 2, cy, glyph);
         font_draw(f, r, "Bluetooth", tx, kb_ty(cy, lp), lp, FONT_SEMIBOLD, fg);
+        if (ui_dots() && !pend) { settings_dots_switch(ctx, r, MV_M_BT, on, rx, cy, foc); return; }
         kb_toggle(r, th, rx - tw, cy - tgh / 2, on);
         font_draw_right(f, r, pend ? ELLIPSIS : (on ? "On" : "Off"), rx - tw - 14, kb_ty(cy, vp), vp, FONT_MEDIUM, fg);
         return;
     }
     int fail;
     const char *sub = dev_sub(b, &fail);
-    sprite_icon(r, dev_icon(b->d), ui_m()->icon_px, x + 12 + t / 2, cy, inv ? th->inv_fill : th->text);
+    sprite_icon(r, dev_icon(b->d), ui_m()->icon_px, x + 12 + t / 2, cy, glyph);
     font_draw_ellipsis(f, r, b->d->name, tx, kb_ty(cy - sp * 6 / 10 - 2, lp), rx - tx, lp, FONT_SEMIBOLD, fg);
     font_draw_ellipsis(f, r, sub, tx, kb_ty(cy + lp * 6 / 10 + 2, sp), rx - tx, sp, FONT_MEDIUM,
                        fail && !inv ? th->danger_ink : mu);
@@ -186,7 +193,7 @@ static void row(app_ctx_t *ctx, SDL_Renderer *r, const bt_row_t *b, int ry, int 
     int cy = ry + 34, rx = PX + PW - 42;
     if (foc) kb_focus_row(r, th, PX + 20, ry, PW - 40, 68);
     if (b->sw) {
-        int pend = net_busy(J_BT_TOGGLE), on = pend ? !net_bt()->enabled : net_bt()->enabled;
+        int pend = net_busy(J_BT_TOGGLE), on = net_radio_to(0);
         font_draw(f, r, "Bluetooth", PX + 42, kb_ty(cy, 22), 22, FONT_SEMIBOLD, kb_row_fg(th, foc));
         kb_toggle(r, th, rx - KB_TOGGLE_W, cy - KB_TOGGLE_H / 2, on);
         font_draw_right(f, r, pend ? ELLIPSIS : (on ? "On" : "Off"), rx - KB_TOGGLE_W - 14, kb_ty(cy, 18), 18, FONT_MEDIUM, kb_row_fg(th, foc));
@@ -207,13 +214,14 @@ void bt_panel_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     build();
     int con = ui_console();
     int px = con ? PNL_X : PX, py = con ? PNL_Y : PY, pw = con ? PNL_W : PW, ph = con ? PNL_H : PH;
-    int hy = py + (con ? 50 : 36), tp = con ? pn_title_px() : 24, np = con ? pn_sub_px() : 18;
-    int vis = con ? ui_rows_fit(PNL_H - PNL_HEAD - 16, PNL_ROW_H, ui_m()->row_gap) : VISIBLE;
+    int hy = py + (ui_dots() ? 40 : con ? 50 : 36), tp = con ? pn_title_px() : 24, np = con ? pn_sub_px() : 18;
+    int vis = con ? ui_rows_fit(PNL_H - PNL_HEAD - 16, PNL_ROW_H, PNL_PITCH - PNL_ROW_H) : VISIBLE;
     int ly = con ? PNL_LIST_Y : LIST_Y, pitch = con ? PNL_PITCH : 76;
     int over = g_net_panel != NP_BT;
     if (over) kb_focus_suppress(1);
-    kb_panel(r, th, px, py, pw, ph);
-    font_draw(f, r, "Bluetooth", px + 28, kb_ty(hy, tp), tp, FONT_SEMIBOLD, th->text);
+    if (ui_dots()) settings_dots_page(ctx, r, "Bluetooth", NULL);
+    else kb_panel(r, th, px, py, pw, ph);
+    if (!ui_dots()) font_draw(f, r, "Bluetooth", px + 28, kb_ty(hy, tp), tp, FONT_SEMIBOLD, th->text);
     if (net_bt()->enabled) {   /* output indicator (docs/bluetooth-audio.md) */
         char out[128];
         snprintf(out, sizeof(out), "Audio: %.96s", audio_out_bt() ? audio_out_name() : "This device");

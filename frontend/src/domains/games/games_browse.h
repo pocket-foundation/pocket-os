@@ -21,6 +21,9 @@ int         games_browse_alone(void);               /* it is on the screen */
 int         games_browse_full(void);                /* and as the reel (games_reel.h): it draws the whole screen */
 void        games_browse_cursor(int *tab_con, int *sel);
 void        games_browse_played(void);              /* a game started: it is first in recents now */
+int         games_browse_cards(void);               /* What to play is on the screen: Select shuffles there */
+void        games_browse_back(domain_id_t from);     /* from a page opened from a tile of the shelf */
+int         games_browse_damage(SDL_Rect *out);      /* screen.h, 0 = all of it */
 int         games_browse_modal(void);               /* one of its sheets is open */
 const char *games_browse_hint(const app_ctx_t *ctx);
 const char *games_browse_meta(const app_ctx_t *ctx);

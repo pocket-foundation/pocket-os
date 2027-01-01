@@ -189,7 +189,7 @@ void home_recent_open(void) {
     home_recent_refresh();
 }
 
-static const recent_item_t *row_item(const hr_row_t *row) {
+const recent_item_t *hr_row_item(const hr_row_t *row) {
     int n = 0;
     const recent_item_t *it = recents_list(&n);
     if (row->type == HR_ROW_SESSION) return hr_session_item();
@@ -203,6 +203,7 @@ void hr_clamp(const hr_row_t *rows, int n) {
     while (hr_sel < n - 1 && rows[hr_sel].type == HR_ROW_HEAD) hr_sel++;
     if (hr_sel > 0 && rows[hr_sel].type == HR_ROW_HEAD) hr_sel--;
     if (hr_sel < hr_scroll) hr_scroll = (hr_sel > 0 && rows[hr_sel - 1].type == HR_ROW_HEAD) ? hr_sel - 1 : hr_sel;
+    if (ui_dots()) { while (hr_scroll < hr_sel && hr_dots_row_y(rows, hr_sel + 1) > hr_dots_row_y(rows, n + 1)) hr_scroll++; return; }
     while (hr_scroll < hr_sel && hr_row_y(rows, n, hr_sel) + HR_ITEM_H > HR_LIST_BOTTOM) hr_scroll++;
 }
 
@@ -246,7 +247,7 @@ void home_recent_on_action(app_ctx_t *ctx, input_action_t act) {
     int n = hr_rows(rows);
     hr_clamp(rows, n);
     const hr_row_t *cur = n > 0 ? &rows[hr_sel] : NULL;
-    const recent_item_t *it = cur ? row_item(cur) : NULL;
+    const recent_item_t *it = cur ? hr_row_item(cur) : NULL;
     if (hr_confirm) {   /* cancel (0) is the default */
         if (act == ACT_BACK) hr_confirm = 0;
         else if (act == ACT_LEFT || act == ACT_RIGHT) hr_confirm = act == ACT_RIGHT ? 2 : 1;

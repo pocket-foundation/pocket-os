@@ -1,0 +1,1679 @@
+Steadier speed in heavy games, and no standstill when a game needs a lot of new code at once.
+
+- The sh4 address space is mapped as a 4 GB window: compiled code uses addresses as they are, without masking them.
+- Blocks that often run one after the other are compiled again as one trace and keep their values in registers.
+- The code and the shader programs a game needs are remembered in <system>/dc/<game id>.blocks and .programs, and
+  compiled while it starts or while a state is loaded.
+
+diff -ruN a/core/hw/mem/addrspace.cpp b/core/hw/mem/addrspace.cpp
+--- a/core/hw/mem/addrspace.cpp	2027-01-01 19:17:34
++++ b/core/hw/mem/addrspace.cpp	2027-01-01 19:17:37
+@@ -439,14 +439,25 @@
+ 			{0x0A000000, 0x0C000000,           MAP_ERAM_START_OFFSET, elan::ERAM_SIZE, true},  // Area 2 (Elan RAM)
+ 			{0x0C000000, 0x10000000,            MAP_RAM_START_OFFSET,  RAM_SIZE,  true},  // Area 3 (main RAM + 3 mirrors)
+ 			{0x10000000, 0x20000000,                               0,         0, false},  // Area 4-7 (unused)
+-			// This is outside of the 512MB addr space. We map 8MB in all cases to help some games read past the end of aica ram
+-			{0x20000000, 0x20800000,           MAP_ARAM_START_OFFSET, ARAM_SIZE,  true},  // writable aica ram
+ 		};
+-		virtmem::create_mappings(&mem_mappings[0], std::size(mem_mappings));
++		for (u32 area : WINDOW_AREAS)
++		{
++			virtmem::Mapping mappings[std::size(mem_mappings)];
++			for (size_t i = 0; i < std::size(mem_mappings); i++)
++			{
++				mappings[i] = mem_mappings[i];
++				mappings[i].start_address += area;
++				mappings[i].end_address += area;
++			}
++			virtmem::create_mappings(mappings, std::size(mappings));
++		}
++		// This is outside of the sh4 addr space. We map 8MB in all cases to help some games read past the end of aica ram
++		const virtmem::Mapping aramMapping { WINDOW_SIZE, WINDOW_SIZE + 0x800000, MAP_ARAM_START_OFFSET, ARAM_SIZE, true };	// writable aica ram
++		virtmem::create_mappings(&aramMapping, 1);
+ 
+ 		// Point buffers to actual data pointers
+ 		// This *must* be the first r/w mirror (switch)
+-		aica::aica_ram.setRegion(&ram_base[0x20000000], ARAM_SIZE); // Points to the writable AICA addrspace
++		aica::aica_ram.setRegion(&ram_base[WINDOW_SIZE], ARAM_SIZE); // Points to the writable AICA addrspace
+ 		vram.setRegion(&ram_base[0x04000000], VRAM_SIZE); // Points to first vram mirror (writable and lockable)
+ 		mem_b.setRegion(&ram_base[0x0C000000], RAM_SIZE); // Main memory, first mirror
+ 		elan::RAM = &ram_base[0x0A000000];
+@@ -483,13 +494,12 @@
+ #ifndef __SWITCH__
+ 	if (virtmemEnabled())
+ 	{
+-		virtmem::region_lock(ram_base + 0x04000000 + addr, size);	// P0
+-		//virtmem::region_lock(ram_base + 0x06000000 + addr, size);	// P0 - mirror
+-		if (VRAM_SIZE == 0x800000)
++		for (u32 area : WINDOW_AREAS)
+ 		{
+-			// wraps when only 8MB VRAM
+-			virtmem::region_lock(ram_base + 0x04000000 + addr + VRAM_SIZE, size);	// P0 wrap
+-			//virtmem::region_lock(ram_base + 0x06000000 + addr + VRAM_SIZE, size);	// P0 mirror wrap
++			virtmem::region_lock(ram_base + area + 0x04000000 + addr, size);
++			if (VRAM_SIZE == 0x800000)
++				// wraps when only 8MB VRAM
++				virtmem::region_lock(ram_base + area + 0x04000000 + addr + VRAM_SIZE, size);
+ 		}
+ 	}
+ 	else
+@@ -505,13 +515,12 @@
+ #ifndef __SWITCH__
+ 	if (virtmemEnabled())
+ 	{
+-		virtmem::region_unlock(ram_base + 0x04000000 + addr, size);		// P0
+-		//virtmem::region_unlock(ram_base + 0x06000000 + addr, size);	// P0 - mirror
+-		if (VRAM_SIZE == 0x800000)
++		for (u32 area : WINDOW_AREAS)
+ 		{
+-			// wraps when only 8MB VRAM
+-			virtmem::region_unlock(ram_base + 0x04000000 + addr + VRAM_SIZE, size);		// P0 wrap
+-			//virtmem::region_unlock(ram_base + 0x06000000 + addr + VRAM_SIZE, size);	// P0 mirror wrap
++			virtmem::region_unlock(ram_base + area + 0x04000000 + addr, size);
++			if (VRAM_SIZE == 0x800000)
++				// wraps when only 8MB VRAM
++				virtmem::region_unlock(ram_base + area + 0x04000000 + addr + VRAM_SIZE, size);
+ 		}
+ 	}
+ 	else
+@@ -526,9 +535,7 @@
+ #ifndef __SWITCH__
+ 	if (virtmemEnabled())
+ 	{
+-		ptrdiff_t offset = (u8*)addr - ram_base;
+-		if (offset < 0 || offset >= 0x20000000)
+-			return -1;
++		const u32 offset = windowOffset(addr);
+ 		if ((offset >> 24) != 4)
+ 			return -1;
+ 
+diff -ruN a/core/hw/mem/addrspace.h b/core/hw/mem/addrspace.h
+--- a/core/hw/mem/addrspace.h	2027-01-01 19:17:34
++++ b/core/hw/mem/addrspace.h	2027-01-01 19:17:37
+@@ -71,6 +71,19 @@
+ 
+ extern u8* ram_base;
+ 
++// The sh4 sees the same 512 MB in each of its 8 areas. The window at ram_base has 4 GB, so that compiled code can use
++// an address as it is. The areas used by games are mapped, and an access to another one faults like any io address.
++constexpr u64 WINDOW_SIZE = 0x100000000ull;
++constexpr u32 WINDOW_AREAS[] { 0, 0x80000000, 0xA0000000 };
++
++// Offset in the 512 MB, or -1
++static inline u32 windowOffset(const void *p)
++{
++	if ((const u8 *)p < ram_base || (const u8 *)p >= ram_base + WINDOW_SIZE)
++		return -1;
++	return (u32)((const u8 *)p - ram_base) & 0x1fffffff;
++}
++
+ static inline bool virtmemEnabled() {
+ 	return ram_base != nullptr;
+ }
+diff -ruN a/core/hw/sh4/dyna/blockmanager.cpp b/core/hw/sh4/dyna/blockmanager.cpp
+--- a/core/hw/sh4/dyna/blockmanager.cpp	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/blockmanager.cpp	2027-01-01 19:17:37
+@@ -275,8 +275,7 @@
+ 
+ 	blkmap.erase(it);
+ 
+-	block_ptr->pNextBlock = NULL;
+-	block_ptr->pBranchBlock = NULL;
++	block_ptr->ClearLinks();
+ 	block_ptr->Relink();
+ 
+ 	// Remove from jump table
+@@ -316,18 +315,9 @@
+ 	{
+ 		// Windows cannot lock/unlock a region spanning more than one VirtualAlloc or MapViewOfFile
+ 		// so we have to unlock each region individually
+-		if (settings.platform.ram_size == 16_MB)
+-		{
+-			virtmem::region_unlock(addrspace::ram_base + 0x0C000000, RAM_SIZE);
+-			virtmem::region_unlock(addrspace::ram_base + 0x0D000000, RAM_SIZE);
+-			virtmem::region_unlock(addrspace::ram_base + 0x0E000000, RAM_SIZE);
+-			virtmem::region_unlock(addrspace::ram_base + 0x0F000000, RAM_SIZE);
+-		}
+-		else
+-		{
+-			virtmem::region_unlock(addrspace::ram_base + 0x0C000000, RAM_SIZE);
+-			virtmem::region_unlock(addrspace::ram_base + 0x0E000000, RAM_SIZE);
+-		}
++		for (u32 area : addrspace::WINDOW_AREAS)
++			for (u32 addr = 0x0C000000; addr < 0x10000000; addr += RAM_SIZE)
++				virtmem::region_unlock(addrspace::ram_base + area + addr, RAM_SIZE);
+ 	}
+ 	else
+ #endif
+@@ -340,7 +330,10 @@
+ {
+ 	addr = addr & (RAM_MASK - PAGE_MASK);
+ 	if (addrspace::virtmemEnabled())
+-		virtmem::region_lock(addrspace::ram_base + 0x0C000000 + addr, size);
++	{
++		for (u32 area : addrspace::WINDOW_AREAS)
++			virtmem::region_lock(addrspace::ram_base + area + 0x0C000000 + addr, size);
++	}
+ 	else
+ 		virtmem::region_lock(&mem_b[addr], size);
+ }
+@@ -349,7 +342,10 @@
+ {
+ 	addr = addr & (RAM_MASK - PAGE_MASK);
+ 	if (addrspace::virtmemEnabled())
+-		virtmem::region_unlock(addrspace::ram_base + 0x0C000000 + addr, size);
++	{
++		for (u32 area : addrspace::WINDOW_AREAS)
++			virtmem::region_unlock(addrspace::ram_base + area + 0x0C000000 + addr, size);
++	}
+ 	else
+ 		virtmem::region_unlock(&mem_b[addr], size);
+ }
+@@ -364,8 +360,7 @@
+ 	{
+ 		RuntimeBlockInfoPtr block = it.second;
+ 		block->relink_data = 0;
+-		block->pNextBlock = NULL;
+-		block->pBranchBlock = NULL;
++		block->ClearLinks();
+ 		// needed for the transition to full mmu. Could perhaps limit it to the current block.
+ 		block->Relink();
+ 		// Avoid circular references
+@@ -496,6 +491,9 @@
+ 			ref->pNextBlock = nullptr;
+ 		if (ref->pBranchBlock == this)
+ 			ref->pBranchBlock = nullptr;
++		for (TraceExit& e : ref->traceExits)
++			if (e.pBlock == this)
++				e.pBlock = nullptr;
+ 		ref->relink_data = 0;
+ 		ref->Relink();
+ 	}
+@@ -504,7 +502,10 @@
+ 	if (read_only)
+ 	{
+ 		// Remove this block from the per-page block lists
+-		for (u32 addr = this->addr & ~PAGE_MASK; addr < this->addr + this->sh4_code_size; addr += PAGE_SIZE)
++		for (const auto& [start, size] : traceCode)
++			for (u32 addr = start & ~PAGE_MASK; addr < start + size; addr += PAGE_SIZE)
++				blocks_per_page[(addr & RAM_MASK) / PAGE_SIZE].erase(this);
++		if (!isTrace()) for (u32 addr = this->addr & ~PAGE_MASK; addr < this->addr + this->sh4_code_size; addr += PAGE_SIZE)
+ 		{
+ 			auto& block_list = blocks_per_page[(addr & RAM_MASK) / PAGE_SIZE];
+ 			block_list.erase(this);
+@@ -514,6 +515,16 @@
+ 
+ void RuntimeBlockInfo::SetProtectedFlags()
+ {
++	if (isTrace())
++	{
++		// Made of protected blocks only
++		this->read_only = true;
++		protected_blocks++;
++		for (const auto& [start, size] : traceCode)
++			for (u32 addr = start & ~PAGE_MASK; addr < start + size; addr += PAGE_SIZE)
++				blocks_per_page[(addr & RAM_MASK) / PAGE_SIZE].insert(this);
++		return;
++	}
+ 	// Don't write protect rom and BIOS/IP.BIN (Grandia II)
+ 	if (!IsOnRam(addr) || (addr & 0x1FFF0000) == 0x0c000000)
+ 	{
+@@ -567,10 +578,8 @@
+ #ifndef __SWITCH__
+ 	if (addrspace::virtmemEnabled())
+ 	{
+-		if ((u8 *)p < addrspace::ram_base || (u8 *)p >= addrspace::ram_base + 0x20000000)
+-			return -1;
+-		u32 addr = (u8*)p - addrspace::ram_base;
+-		if (!IsOnRam(addr))
++		const u32 addr = addrspace::windowOffset(p);
++		if (addr == (u32)-1 || !IsOnRam(addr))
+ 			return -1;
+ 		return addr & RAM_MASK;
+ 	}
+diff -ruN a/core/hw/sh4/dyna/blockmanager.h b/core/hw/sh4/dyna/blockmanager.h
+--- a/core/hw/sh4/dyna/blockmanager.h	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/blockmanager.h	2027-01-01 19:17:37
+@@ -14,6 +14,7 @@
+ struct RuntimeBlockInfo
+ {
+ 	bool Setup(u32 pc,fpscr_t fpu_cfg);
++	void Setup(const RuntimeBlockInfo& head, const RuntimeBlockInfo& tail);	// for a trace
+ 
+ 	u32 addr;
+ 	u32 vaddr;
+@@ -48,6 +49,29 @@
+ 	bool read_only;
+ 
+ 	std::vector<shil_opcode> oplist;
++
++	// A trace is made of blocks that often run one after the other. It replaces the first one (addr).
++	// vaddr, sh4_code_size and the block type are those of the last one.
++	struct TraceExit
++	{
++		u32 target;			// where to go when the trace is left here. NullAddress if it can't be
++		bool sense;			// value of the condition that leaves the trace
++		u32 next;			// address of the next block in the trace
++		u32 guest_cycles;	// and its duration
++		u32 slot_offset;	// of the host instruction that goes to target
++		RuntimeBlockInfo *pBlock;
++	};
++	std::vector<TraceExit> traceExits;
++	std::vector<std::pair<u32, u32>> traceCode;	// address and size of each block
++	struct {
++		u32 guest_cycles;
++		u32 size;
++		u32 BranchBlock;
++		BlockEndType type;
++	} traceHead;
++	bool isTrace() const {
++		return !traceCode.empty();
++	}
+ 	//predecessors references
+ 	std::vector<RuntimeBlockInfoPtr> pre_refs;
+ 
+@@ -66,6 +90,12 @@
+ 	void RemRef(const RuntimeBlockInfoPtr& other);
+ 
+ 	void Discard();
++	void ClearLinks()
++	{
++		pBranchBlock = pNextBlock = nullptr;
++		for (TraceExit& e : traceExits)
++			e.pBlock = nullptr;
++	}
+ 	void SetProtectedFlags();
+ };
+ 
+@@ -90,6 +120,9 @@
+ 	return (from >> 12) == (to >> 12) || ((from >> 30) == 2 && (to >> 30) == 2);
+ }
+ void bm_Periodical_1s();
++// A time slice ended in front of this block: a trace is made of the blocks that are used most
++void rdv_Profile(u32 pc);
++void rdv_ProfileReset();
+ 
+ void bm_Init();
+ void bm_Term();
+diff -ruN a/core/hw/sh4/dyna/driver.cpp b/core/hw/sh4/dyna/driver.cpp
+--- a/core/hw/sh4/dyna/driver.cpp	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/driver.cpp	2027-01-01 19:17:41
+@@ -11,6 +11,8 @@
+ #include "blockmanager.h"
+ #include "ngen.h"
+ #include "decoder.h"
++#include "known_blocks.h"
++#include "emulator.h"
+ #include "oslib/virtmem.h"
+ 
+ #if FEAT_SHREC != DYNAREC_NONE
+@@ -27,6 +29,7 @@
+ static std::unordered_set<u32> smc_hotspots;
+ 
+ static Sh4CodeBuffer codeBuffer;
++static KnownBlocks knownBlocks;
+ Sh4Dynarec *sh4Dynarec;
+ Sh4Recompiler *Sh4Recompiler::Instance;
+ 
+@@ -83,6 +86,7 @@
+ 	bm_ResetCache();
+ 	smc_hotspots.clear();
+ 	clear_temp_cache(true);
++	rdv_ProfileReset();
+ }
+ 
+ void Sh4Recompiler::Run()
+@@ -93,6 +97,21 @@
+ 	INFO_LOG(DYNAREC, "cntx // fpcb offset: %td // pc offset: %td // pc %08X", (u8*)p_sh4rcb->fpcb - sh4_dyna_rcb,
+ 			(u8*)&getContext()->pc - sh4_dyna_rcb, getContext()->pc);
+ 	
++	knownBlocks.prepare([](u32 addr, fpscr_t fpscr) {
++		if (codeBuffer.getFreeSpace() < 2_MB)
++			return false;
++		if (bm_GetCodeByVAddr(addr) != ngen_FailedToFindBlock)
++			return true;
++		RuntimeBlockInfo *block = sh4Dynarec->allocateBlock();
++		if (!block->Setup(addr, fpscr))
++		{
++			delete block;
++			return false;
++		}
++		sh4Dynarec->compile(block, !block->read_only, true);
++		bm_AddBlock(block);
++		return true;
++	});
+ 	sh4Dynarec->mainloop(sh4_dyna_rcb);
+ 
+ 	getContext()->CpuRunning = false;
+@@ -140,6 +159,8 @@
+ 	fpu_cfg=rfpu_cfg;
+ 	
+ 	oplist.clear();
++	traceExits.clear();
++	traceCode.clear();
+ 
+ 	try {
+ 		if (!dec_DecodeBlock(this, SH4_TIMESLICE / 2))
+@@ -188,6 +209,7 @@
+ 	verify(rbi->code != nullptr);
+ 
+ 	bm_AddBlock(rbi);
++	knownBlocks.add(rbi);
+ 
+ 	codeBuffer.useTempBuffer(false);
+ 
+@@ -269,6 +291,21 @@
+ 	
+ 	verify(rbi != NULL);
+ 
++	for (RuntimeBlockInfo::TraceExit& e : rbi->traceExits)
++	{
++		if ((u8 *)CC_RX2RW(code) != (u8 *)rbi->code + e.slot_offset)
++			continue;
++		Sh4cntx.pc = e.target;
++		DynarecCodeEntryPtr rv = findOrCompile();
++		if (!stale_block && bm_GetBlock(code) == rbi && e.pBlock == nullptr)
++		{
++			e.pBlock = bm_GetBlock(e.target).get();
++			e.pBlock->AddRef(rbi);
++			rbi->Relink();
++		}
++		return (void *)rv;
++	}
++
+ 	u32 bcls = BET_GET_CLS(rbi->BlockType);
+ 	const bool isReturn = rbi->return_offset != 0
+ 			&& (u8 *)CC_RX2RW(code) == (u8 *)rbi->code + rbi->return_offset;
+@@ -372,9 +409,21 @@
+ 		bm_Reset();
+ }
+ 
++static void gameEvent(Event event, void *)
++{
++	if (event == Event::Start)
++		knownBlocks.open(settings.content.gameId);
++	else if (event == Event::LoadState)
++		knownBlocks.stateLoaded();
++	else
++		knownBlocks.close();
++}
++
+ void Sh4Recompiler::Init()
+ {
+ 	INFO_LOG(DYNAREC, "Sh4Recompiler::Init");
++	for (Event event : { Event::Start, Event::LoadState, Event::Terminate })
++		EventManager::listen(event, gameEvent);
+ 	super::Init();
+ 	bm_Init();
+ 	
+@@ -400,6 +449,9 @@
+ void Sh4Recompiler::Term()
+ {
+ 	INFO_LOG(DYNAREC, "Sh4Recompiler::Term");
++	for (Event event : { Event::Start, Event::LoadState, Event::Terminate })
++		EventManager::unlisten(event, gameEvent);
++	knownBlocks.close();
+ #ifdef FEAT_NO_RWX_PAGES
+ 	if (CodeCache != nullptr)
+ 		virtmem::release_jit_block(CodeCache, (u8 *)CodeCache + cc_rx_offset, FULL_SIZE);
+@@ -463,6 +515,168 @@
+ 	ptr = addrspace::writeConst(physAddr, isRam, size);
+ 
+ 	return true;
++}
++
++//
++// Traces. The end of a time slice is a sample of what the game executes: the address of the block that comes next.
++// The blocks that come up most are compiled again, together with the ones that usually follow.
++//
++namespace
++{
++struct Sample {
++	u32 pc;
++	u32 hits;
++};
++constexpr u32 SAMPLES = 1 << 13;
++Sample samples[SAMPLES];
++u32 sliceCount;
++u32 lastTrace;
++
++constexpr u32 TRACE_HITS = 12;			// for the first block
++constexpr u32 TRACE_INTERVAL = 125;	// samples between two traces, so that compiling them isn't noticed
++constexpr size_t TRACE_BLOCKS = 8;
++constexpr size_t TRACE_OPS = 200;
++
++u32 hitsOf(u32 pc) {
++	const Sample& s = samples[(pc >> 1) % SAMPLES];
++	return s.pc == pc ? s.hits & 0xffff : 0;
++}
++
++bool fitsTrace(const RuntimeBlockInfoPtr& block)
++{
++	if (!block || block->isTrace() || !block->read_only || block->temp_block || block->full_mmu || block->oplist.empty())
++		return false;
++	if (block->BlockType == BET_StaticIntr || block->BlockType == BET_DynamicIntr)
++		return false;
++	for (const shil_opcode& op : block->oplist)
++		if (op.op == shop_ifb || op.op == shop_sync_sr || op.op == shop_sync_fpscr)
++			return false;
++	return true;
++}
++
++void makeTrace(u32 pc)
++{
++	// Never for a reason: the cache isn't reset here
++	if (codeBuffer.getFreeSpace() < 512_KB)
++		return;
++	std::vector<RuntimeBlockInfoPtr> blocks;
++	std::vector<RuntimeBlockInfo::TraceExit> exits;
++	size_t ops = 0;
++	RuntimeBlockInfoPtr block = bm_GetBlock(pc);
++	while (fitsTrace(block))
++	{
++		ops += block->oplist.size();
++		if (!blocks.empty() && (ops > TRACE_OPS || blocks.size() == TRACE_BLOCKS))
++			break;
++		if (!blocks.empty())
++			exits.back().guest_cycles = block->guest_cycles;
++		blocks.push_back(block);
++
++		RuntimeBlockInfo::TraceExit e{};
++		if (block->BlockType == BET_StaticJump)
++		{
++			e.target = NullAddress;
++			e.next = block->BranchBlock;
++		}
++		else if (BET_GET_CLS(block->BlockType) == BET_CLS_COND)
++		{
++			const u32 next = hitsOf(block->NextBlock);
++			const u32 branch = hitsOf(block->BranchBlock);
++			if (next + branch < 8 || std::max(next, branch) * 10 < (next + branch) * 6)
++				break;
++			const bool taken = branch > next;
++			e.target = taken ? block->NextBlock : block->BranchBlock;
++			e.next = taken ? block->BranchBlock : block->NextBlock;
++			e.sense = ((block->BlockType & 1) != 0) != taken;
++		}
++		else
++			break;
++		if (std::any_of(blocks.begin(), blocks.end(), [&e](const RuntimeBlockInfoPtr& b) { return b->addr == e.next; }))
++			break;
++		exits.push_back(e);
++		block = bm_GetBlock(e.next);
++	}
++	if (blocks.size() < 2)
++		return;
++	exits.resize(blocks.size() - 1);
++
++	RuntimeBlockInfo *trace = sh4Dynarec->allocateBlock();
++	const RuntimeBlockInfoPtr& head = blocks.front();
++	const RuntimeBlockInfoPtr& tail = blocks.back();
++	static_cast<RuntimeBlockInfo&>(*trace).Setup(*head, *tail);
++	trace->traceExits = exits;
++	for (size_t i = 0; i < blocks.size(); i++)
++	{
++		const RuntimeBlockInfoPtr& b = blocks[i];
++		trace->traceCode.emplace_back(b->addr, b->sh4_code_size);
++		trace->guest_opcodes += b->guest_opcodes;
++		trace->oplist.insert(trace->oplist.end(), b->oplist.begin(), b->oplist.end());
++		if (i + 1 == blocks.size())
++			break;
++		shil_opcode op{};
++		op.op = shop_trace_exit;
++		if (exits[i].target != NullAddress && !b->has_jcond)
++			op.rs1 = shil_param(reg_sr_T);
++		op.rs3 = shil_param((u32)i);
++		trace->oplist.push_back(op);
++	}
++	trace->SetProtectedFlags();
++
++	// Takes the place of the first block
++	bm_DiscardBlock(head.get());
++	sh4Dynarec->compile(trace, false, true);
++	bm_AddBlock(trace);
++}
++}
++
++// Everything but the code of a trace
++void RuntimeBlockInfo::Setup(const RuntimeBlockInfo& head, const RuntimeBlockInfo& tail)
++{
++	addr = head.addr;
++	traceHead = { head.guest_cycles, head.sh4_code_size, head.BranchBlock, head.BlockType };
++	guest_cycles = head.guest_cycles;
++	vaddr = tail.vaddr;
++	sh4_code_size = tail.sh4_code_size;
++	BlockType = tail.BlockType;
++	BranchBlock = tail.BranchBlock;
++	NextBlock = tail.NextBlock;
++	has_jcond = tail.has_jcond;
++	fpu_cfg = head.fpu_cfg;
++	host_code_size = guest_opcodes = host_opcodes = 0;
++	pBranchBlock = pNextBlock = nullptr;
++	relink_data = relink_offset = return_offset = 0;
++	code = nullptr;
++	has_fpu_op = temp_block = no_link = full_mmu = false;
++	blockcheck_failures = 0;
++}
++
++void rdv_ProfileReset()
++{
++	memset(samples, 0, sizeof(samples));
++	sliceCount = 0;
++	lastTrace = 0;
++}
++
++void rdv_Profile(u32 pc)
++{
++	sliceCount++;
++	Sample& s = samples[(pc >> 1) % SAMPLES];
++	if (s.pc != pc)
++	{
++		if ((s.hits & 0xffff) > 1) {
++			// Somebody else's
++			s.hits--;
++			return;
++		}
++		s = { pc, 0 };
++	}
++	if ((s.hits & 0xffff) < 0xffff)
++		s.hits++;
++	if (s.hits < TRACE_HITS || (s.hits & 0x10000) != 0 || sliceCount - lastTrace < TRACE_INTERVAL)
++		return;
++	s.hits |= 0x10000;	// once
++	lastTrace = sliceCount;
++	makeTrace(pc);
+ }
+ 
+ void rdv_SetFailedToFindBlockHandler(void (*handler)())
+diff -ruN a/core/hw/sh4/dyna/idle_loop.cpp b/core/hw/sh4/dyna/idle_loop.cpp
+--- a/core/hw/sh4/dyna/idle_loop.cpp	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/idle_loop.cpp	2027-01-01 19:17:37
+@@ -36,6 +36,7 @@
+ #include "hw/sh4/sh4_interrupts.h"
+ #include "hw/sh4/sh4_mem.h"
+ #include "hw/sh4/sh4_sched.h"
++#include "hw/sh4/modules/mmu.h"
+ #include "network/ggpo.h"
+ 
+ #include <algorithm>
+@@ -512,11 +513,15 @@
+ 				RuntimeBlockInfoPtr block = bm_GetBlock(addr);
+ 				if (block == nullptr)
+ 					return false;
+-				cycles += block->guest_cycles;
+-				if (block->BlockType != BET_StaticJump || block->BranchBlock != addr + block->sh4_code_size
+-						|| block->BranchBlock == blocks[(i + 1) % blockCount])
++				// A trace starts with the block at this address
++				const bool trace = block->isTrace();
++				const u32 branchBlock = trace ? block->traceHead.BranchBlock : block->BranchBlock;
++				cycles += trace ? block->traceHead.guest_cycles : block->guest_cycles;
++				if ((trace ? block->traceHead.type : block->BlockType) != BET_StaticJump
++						|| branchBlock != addr + (trace ? block->traceHead.size : block->sh4_code_size)
++						|| branchBlock == blocks[(i + 1) % blockCount])
+ 					break;
+-				addr = block->BranchBlock;
++				addr = branchBlock;
+ 			}
+ 		}
+ 		if (cycles == 0 || cycles > MAX_CYCLES)
+@@ -586,6 +591,16 @@
+ 	return true;
+ }
+ 
++}
++
++int UpdateSystem_Profile()
++{
++	const u32 pc = Sh4cntx.pc;
++	const int rc = UpdateSystem_SkipIdle();
++	static u32 slices;	// some of them are enough
++	if ((++slices & 7) == 0 && rc == 0 && !mmu_enabled())
++		rdv_Profile(pc);
++	return rc;
+ }
+ 
+ int UpdateSystem_SkipIdle()
+diff -ruN a/core/hw/sh4/dyna/idle_loop.h b/core/hw/sh4/dyna/idle_loop.h
+--- a/core/hw/sh4/dyna/idle_loop.h	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/idle_loop.h	2027-01-01 19:17:37
+@@ -20,3 +20,5 @@
+ // To be called by the dynarec instead of UpdateSystem_INTC() at the end of a time slice, on a block boundary.
+ // The mmu must be disabled.
+ int UpdateSystem_SkipIdle();
++// The same, and blocks that are used a lot are compiled again. Not from the middle of a trace.
++int UpdateSystem_Profile();
+diff -ruN a/core/hw/sh4/dyna/known_blocks.h b/core/hw/sh4/dyna/known_blocks.h
+--- a/core/hw/sh4/dyna/known_blocks.h	1970-01-01 07:00:00
++++ b/core/hw/sh4/dyna/known_blocks.h	2027-01-01 19:17:59
+@@ -0,0 +1,171 @@
++// Remembers in a file which code a game runs, to compile it while a save state is loaded and not in the middle of the
++// game: thousands of blocks may be needed for a single picture. Only for driver.cpp.
++#pragma once
++#include "blockmanager.h"
++#include "hw/sh4/sh4_mem.h"
++#include "hw/sh4/modules/mmu.h"
++#include "oslib/oslib.h"
++#include <chrono>
++#include <cstdio>
++#include <string>
++#include <unordered_map>
++#include <vector>
++#include <xxhash.h>
++
++class KnownBlocks
++{
++	struct Header
++	{
++		char magic[8];
++		u32 count;
++		u32 check;
++	};
++	struct Entry
++	{
++		u32 addr;
++		u32 fpscr;
++		u32 hash;
++		u16 size;
++		u16 written;	// the game writes to this page
++	};
++	static constexpr char MAGIC[8] { 'F', 'C', 'B', 'L', 'K', '0', '0', '1' };
++	static constexpr size_t MAX_COUNT = 24576;
++	static constexpr int MAX_MS = 600;
++
++public:
++	// A block has just been compiled by the game
++	void add(const RuntimeBlockInfo *block)
++	{
++		if (block->temp_block || mmu_enabled() || !usable(block->addr, block->sh4_code_size))
++			return;
++		const Entry entry { block->addr, block->fpu_cfg.full, hash(block->addr, block->sh4_code_size),
++			(u16)block->sh4_code_size, (u16)!block->read_only };
++		auto it = index.find(entry.addr);
++		if (it == index.end())
++		{
++			if (entries.size() < MAX_COUNT)
++			{
++				index[entry.addr] = entries.size();
++				entries.push_back(entry);
++			}
++			else
++			{
++				// Full: in place of an old one
++				Entry& old = entries[replaced++ % MAX_COUNT];
++				index.erase(old.addr);
++				old = entry;
++				index[entry.addr] = &old - &entries[0];
++			}
++		}
++		else if (memcmp(&entries[it->second], &entry, sizeof(entry)) == 0)
++			return;
++		else
++			entries[it->second] = entry;
++		changed = true;
++	}
++
++	void open(const std::string& gameId)
++	{
++		close();
++		std::string name;
++		for (char c : gameId)
++			name += isalnum((u8)c) || c == '-' ? c : '_';
++		if (name.empty())
++			return;
++		path = hostfs::getShaderCachePath(name + ".blocks");
++		FILE *f = fopen(path.c_str(), "rb");
++		if (f == nullptr)
++			return;
++		Header header;
++		if (fread(&header, sizeof(header), 1, f) == 1 && memcmp(header.magic, MAGIC, sizeof(MAGIC)) == 0
++				&& header.count <= MAX_COUNT)
++		{
++			entries.resize(header.count);
++			if (fread(entries.data(), sizeof(Entry), header.count, f) != header.count
++					|| XXH32(entries.data(), header.count * sizeof(Entry), 0) != header.check)
++				entries.clear();
++		}
++		fclose(f);
++		for (size_t i = 0; i < entries.size(); i++)
++			index[entries[i].addr] = i;
++	}
++
++	void close()
++	{
++		if (changed && !path.empty())
++		{
++			Header header;
++			memcpy(header.magic, MAGIC, sizeof(MAGIC));
++			header.count = entries.size();
++			header.check = XXH32(entries.data(), entries.size() * sizeof(Entry), 0);
++			const std::string temp = path + ".new";
++			if (FILE *f = fopen(temp.c_str(), "wb"))
++			{
++				bool ok = fwrite(&header, sizeof(header), 1, f) == 1
++						&& fwrite(entries.data(), sizeof(Entry), entries.size(), f) == entries.size();
++				ok = fclose(f) == 0 && ok;
++				if (!ok || rename(temp.c_str(), path.c_str()) != 0)
++					remove(temp.c_str());
++			}
++		}
++		changed = false;
++		path.clear();
++		entries.clear();
++		index.clear();
++	}
++
++	void stateLoaded() { pending = true; }
++
++	// compile(addr, fpscr): false to stop
++	template<typename Compile>
++	void prepare(Compile compile)
++	{
++		if (!pending)
++			return;
++		pending = false;
++		if (mmu_enabled() || entries.empty())
++			return;
++		using namespace std::chrono;
++		const auto start = steady_clock::now();
++		std::vector<Entry> list;
++		list.reserve(entries.size());
++		// The newest first. It may be other code now.
++		for (auto it = entries.rbegin(); it != entries.rend(); ++it)
++			if (usable(it->addr, it->size) && hash(it->addr, it->size) == it->hash)
++				list.push_back(*it);
++		// These pages would lose their blocks with the first write
++		for (const Entry& e : list)
++			if (e.written)
++				bm_RamWriteAccess(e.addr & RAM_MASK);
++		u32 count = 0;
++		for (const Entry& e : list)
++		{
++			if (steady_clock::now() - start > milliseconds(MAX_MS))
++				break;
++			fpscr_t fpscr;
++			fpscr.full = e.fpscr;
++			if (!compile(e.addr, fpscr))
++				break;
++			count++;
++		}
++		NOTICE_LOG(DYNAREC, "%d of %d known blocks compiled in %d ms", count, (int)entries.size(),
++				(int)duration_cast<milliseconds>(steady_clock::now() - start).count());
++	}
++
++private:
++	static bool usable(u32 addr, u32 size)
++	{
++		return (addr & 1) == 0 && size != 0 && size < 0x8000 && IsOnRam(addr)
++				&& (addr & RAM_MASK) + size <= RAM_SIZE;
++	}
++	static u32 hash(u32 addr, u32 size) {
++		return XXH32(&mem_b[addr & RAM_MASK], size, 0);
++	}
++
++	std::vector<Entry> entries;
++	std::unordered_map<u32, size_t> index;
++	std::string path;
++	size_t replaced = 0;
++	bool changed = false;
++	bool pending = false;
++};
+diff -ruN a/core/hw/sh4/dyna/shil_canonical.h b/core/hw/sh4/dyna/shil_canonical.h
+--- a/core/hw/sh4/dyna/shil_canonical.h	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/shil_canonical.h	2027-01-01 19:17:37
+@@ -195,6 +195,11 @@
+ shil_recimp()
+ shil_opc_end()
+ 
++//between two blocks of a trace. rs1: condition to leave it, if any. rs3: index in RuntimeBlockInfo::traceExits
++shil_opc(trace_exit)
++shil_recimp()
++shil_opc_end()
++
+ //mem io
+ shil_opc(readm)	
+ shil_recimp()
+diff -ruN a/core/hw/sh4/dyna/ssa_regalloc.h b/core/hw/sh4/dyna/ssa_regalloc.h
+--- a/core/hw/sh4/dyna/ssa_regalloc.h	2027-01-01 19:17:34
++++ b/core/hw/sh4/dyna/ssa_regalloc.h	2027-01-01 19:17:37
+@@ -67,6 +67,7 @@
+ 		{
+ 			//FlushReg(reg_sr_T, true);
+ 			FlushReg(reg_sr_status, true);
++			FlushReg(reg_sr_T, false);
+ 			for (int i = reg_r0; i <= reg_r7; i++)
+ 				FlushReg((Sh4RegType)i, true);
+ 			for (int i = reg_r0_Bank; i <= reg_r7_Bank; i++)
+@@ -129,6 +130,40 @@
+ 		ssa_printf("%08x  %s gregs %zd fregs %zd", block->vaddr + op->guest_offs, op->dissasm().c_str(), host_gregs.size(), host_fregs.size());
+ 	}
+ 
++	// The registers that memory doesn't have the right value of / that are allocated, now
++	struct HostReg {
++		Sh4RegType reg;
++		u32 host_reg;
++		bool dirty;
++	};
++	std::vector<HostReg> hostRegs() const
++	{
++		std::vector<HostReg> v;
++		for (auto const& reg : reg_alloced)
++			if (reg.first != reg_pc_dyn && reg.first != reg_temp)
++				v.push_back({ reg.first, reg.second.host_reg, reg.second.dirty });
++		return v;
++	}
++
++	// Is the value of this register used after the op being compiled, other than when a trace is left by the next one?
++	bool usedLater(Sh4RegType reg)
++	{
++		auto it = reg_alloced.find(reg);
++		if (it == reg_alloced.end())
++			return true;
++		for (size_t i = opnum + 1; i < block->oplist.size(); i++)
++		{
++			shil_opcode* op = &block->oplist[i];
++			if (op->op == shop_trace_exit && i == (size_t)opnum + 1)
++				continue;
++			if (op->op == shop_trace_exit || op->op == shop_ifb || UsesReg(op, reg, it->second.version, false) || UsesReg(op, reg, it->second.version, true))
++				return true;
++			if (DefsReg(op, reg, true) || DefsReg(op, reg, false))
++				return false;
++		}
++		return true;
++	}
++
+ 	struct UnsavedReg
+ 	{
+ 		UnsavedReg(Sh4RegType reg, u32 host_reg) : reg(reg), host_reg(host_reg) {}
+@@ -157,8 +192,12 @@
+ 		pending_flushes.clear();
+ 
+ 		// Flush normally
+-		for (auto const& reg : reg_alloced)
+-			FlushReg(reg.first, false);
++		if (deferWrites())
++			// Registers are saved at the end of the block or when something needs them, next to each other if possible
++			FlushReg(reg_sr_status, false);
++		else
++			for (auto const& reg : reg_alloced)
++				FlushReg(reg.first, false);
+ 
+ 		// Hard flush all dirty regs. Useful for troubleshooting
+ //		while (!reg_alloced.empty())
+@@ -432,8 +471,12 @@
+ 		}
+ 	}
+ 
++	static bool deferWrites() {
++		return LazyMemFlush && !mmu_enabled();
++	}
++
+ 	static bool isGuardedAccess(const shil_opcode *op) {
+-		return op->op == shop_readm || op->op == shop_writem;
++		return mmu_enabled() ? op->op == shop_readm || op->op == shop_writem : op->op == shop_trace_exit;
+ 	}
+ 
+ 	// LazyMemFlush: would an exception of a memory access miss this value if its register is given up now?
+@@ -457,6 +500,8 @@
+ 			shil_opcode* op = &block->oplist[i];
+ 			// if a subsequent op needs all or some regs flushed to mem
+ 			// TODO we could look at the ifb op to optimize what to flush
++			if (op->op == shop_trace_exit)
++				continue;	// saved if the trace is left
+ 			if (op->op == shop_ifb || (mmu_enabled() && (isGuardedAccess(op) ? !LazyMemFlush : op->op == shop_pref)))
+ 				return true;
+ 			if (op->op == shop_sync_sr && (/*reg == reg_sr_T ||*/ reg == reg_sr_status || (reg >= reg_r0 && reg <= reg_r7)
+@@ -591,7 +636,7 @@
+ 				reg_alloced[spilled_reg].write_back = true;
+ 		}
+ 		verify(spilled_reg != Sh4RegType::NoReg);
+-		if (LazyMemFlush && mmu_enabled() && reg_alloced[spilled_reg].dirty && NeededByException(spilled_reg))
++		if (LazyMemFlush && reg_alloced[spilled_reg].dirty && NeededByException(spilled_reg))
+ 			reg_alloced[spilled_reg].write_back = true;
+ 
+ 		if (source)
+diff -ruN a/core/linux/posix_vmem.cpp b/core/linux/posix_vmem.cpp
+--- a/core/linux/posix_vmem.cpp	2027-01-01 19:17:34
++++ b/core/linux/posix_vmem.cpp	2027-01-01 19:17:37
+@@ -157,7 +157,7 @@
+ static void *reserved_base;
+ static size_t reserved_size;
+ 
+-// vmem_base_addr points to an address space of 512MB that can be used for fast memory ops.
++// vmem_base_addr points to an address space of 4GB that can be used for fast memory ops.
+ // In negative offsets of the pointer (up to FPCB size, usually 65/129MB) the context and jump table
+ // can be found. If the platform init returns error, the user is responsible for initializing the
+ // memory using a fallback (that is, regular mallocs and falling back to slow memory JIT).
+@@ -169,7 +169,7 @@
+ 		return false;
+ 
+ 	// Now try to allocate a contiguous piece of memory.
+-	reserved_size = 512_MB + sizeof(Sh4RCB) + ARAM_SIZE_MAX + 0x10000;
++	reserved_size = addrspace::WINDOW_SIZE + sizeof(Sh4RCB) + ARAM_SIZE_MAX + 0x10000;
+ 	reserved_base = mem_region_reserve(NULL, reserved_size);
+ 	if (!reserved_base) {
+ 		close(vmem_fd);
+diff -ruN a/core/rec-ARM64/rec_arm64.cpp b/core/rec-ARM64/rec_arm64.cpp
+--- a/core/rec-ARM64/rec_arm64.cpp	2027-01-01 19:17:37
++++ b/core/rec-ARM64/rec_arm64.cpp	2027-01-01 19:17:40
+@@ -70,6 +70,7 @@
+ static DynaCode *arm64_intc_sched;
+ static DynaCode *arm64_no_update;
+ static DynaCode *arm64_intc_front;	// in front of each block
++static DynaCode *arm64_intc_trace;	// in the middle of a trace
+ static DynaCode *arm64_sq_write;
+ static DynaCode *arm64_exit_block;
+ static DynaCode *arm64_mmu_jump;	// full mmu: to the block at w29
+@@ -293,6 +294,121 @@
+ 		}
+ 	}
+ 
++	// Between two blocks of a trace. The registers stay where they are: they are only saved if the trace is left,
++	// or at the end of the time slice.
++	// Two registers that are next to each other in memory are saved together
++	void StoreReg(u32 reg, u32 hostReg, bool fp)
++	{
++		const u32 offset = getRegOffset((Sh4RegType)reg);
++		const ptrdiff_t cursor = GetBuffer()->GetCursorOffset();
++		if (lastStore.end == cursor && lastStore.fp == fp && lastStore.offset + 4 == offset && lastStore.offset <= 252)
++		{
++			u32 *op = GetBuffer()->GetOffsetAddress<u32 *>(cursor - kInstructionSize);
++			*op = (fp ? 0x2D000000 : 0x29000000) | (lastStore.offset / 4) << 15 | hostReg << 10 | 28 << 5 | lastStore.hostReg;	// stp
++			lastStore.end = -1;
++			return;
++		}
++		if (fp)
++			Str(VRegister(hostReg, 32), sh4_context_mem_operand((Sh4RegType)reg));
++		else
++			Str(Register(hostReg, 32), sh4_context_mem_operand((Sh4RegType)reg));
++		lastStore = { GetBuffer()->GetCursorOffset(), offset, hostReg, fp };
++	}
++	struct {
++		ptrdiff_t end = -1;
++		u32 offset = 0;
++		u32 hostReg = 0;
++		bool fp = false;
++	} lastStore;
++
++	struct TraceStub
++	{
++		Label start, back;
++		u32 index;
++		bool leave;
++		bool constT;	// T isn't in a register but has this value
++		u32 valueT;
++		std::vector<Arm64RegAlloc::HostReg> regs;
++	};
++	std::deque<TraceStub> traceStubs;
++
++	void SaveRegs(const TraceStub& stub)
++	{
++		for (const auto& reg : stub.regs)
++		{
++			if (!reg.dirty)
++				continue;
++			if (stub.constT && reg.reg == reg_sr_T)
++			{
++				if (stub.valueT != 0)
++					Mov(w0, stub.valueT);
++				Str(stub.valueT != 0 ? w0 : wzr, sh4_context_mem_operand(reg_sr_T));
++			}
++			else if (reg.reg >= reg_fr_0 && reg.reg <= reg_xf_15)
++				regalloc.Writeback_FPU(reg.reg, (eFReg)reg.host_reg);
++			else
++				regalloc.Writeback(reg.reg, (eReg)reg.host_reg);
++		}
++	}
++
++	void GenTraceExit(const shil_opcode& op)
++	{
++		const u32 index = op.rs3._imm;
++		RuntimeBlockInfo::TraceExit& e = block->traceExits[index];
++		if (e.target != NullAddress)
++		{
++			traceStubs.emplace_back();
++			TraceStub& stub = traceStubs.back();
++			stub.index = index;
++			stub.leave = true;
++			stub.regs = regalloc.hostRegs();
++			stub.constT = constT;
++			stub.valueT = e.sense;
++			if (constT)
++			{
++				B(&stub.start, e.sense ? flagsT : InvertCondition(flagsT));
++				valueT = !e.sense;
++			}
++			else
++			{
++				const Register& cond = op.rs1.is_reg() ? regalloc.MapRegister(op.rs1) : w29;	// set by jcond
++				if (e.sense)
++					Cbnz(cond, &stub.start);
++				else
++					Cbz(cond, &stub.start);
++			}
++		}
++		traceStubs.emplace_back();
++		TraceStub& stub = traceStubs.back();
++		stub.index = index;
++		stub.leave = false;
++		stub.regs = regalloc.hostRegs();
++		stub.constT = constT;
++		stub.valueT = valueT;
++		Bind(&stub.back);
++		Tbnz(w14, 31, &stub.start);
++		Sub(w14, w14, e.guest_cycles);
++	}
++
++	// Is T only needed to leave the trace right after this comparison? Then the flags are enough.
++	bool FlagsForT(const shil_opcode& op, size_t opid, Condition cond)
++	{
++		if (op.rd._reg != reg_sr_T)
++			return false;
++		constT = false;
++		if (opid + 1 >= block->oplist.size())
++			return false;
++		const shil_opcode& next = block->oplist[opid + 1];
++		if (next.op != shop_trace_exit || !next.rs1.is_reg() || regalloc.usedLater(reg_sr_T))
++			return false;
++		constT = true;
++		flagsT = cond;
++		return true;
++	}
++	bool constT = false;	// from a FlagsForT() until T is written again
++	Condition flagsT = al;
++	u32 valueT = 0;
++
+ 	void LoadCycles()
+ 	{
+ 		Ldr(w14, MemOperand(x28, offsetof(Sh4Context, cycle_counter)));
+@@ -309,7 +425,7 @@
+ 			// End of the time slice: rarely taken, so out of the way in front of the block
+ 			Bind(&sched_slow);
+ 			GenCall(arm64_intc_front);	// goes on at the entry
+-			dc32(block->vaddr);
++			dc32(block->addr);
+ 			entry_offset = GetBuffer()->GetCursorOffset();
+ 		}
+ 		CheckBlock(force_checks, block);
+@@ -325,7 +441,7 @@
+ 			// w14 is a copy of the cycle counter that every block expects on entry
+ 			Tbnz(w14, 31, &sched_slow);
+ 			Sub(w14, w14, block->guest_cycles);
+-			Str(w14, sh4_context_mem_operand(&sh4ctx.cycle_counter));
++			inBlock = true;	// calls save it
+ 		}
+ 		else
+ 		{
+@@ -346,6 +462,8 @@
+ 		{
+ 			shil_opcode& op  = block->oplist[i];
+ 			regalloc.OpBegin(&op, i);
++			if ((op.rd.is_reg() && op.rd._reg == reg_sr_T) || (op.rd2.is_reg() && op.rd2._reg == reg_sr_T))
++				constT = false;
+ 
+ 			switch (op.op)
+ 			{
+@@ -372,6 +490,10 @@
+ 
+ 				break;
+ 
++			case shop_trace_exit:
++				GenTraceExit(op);
++				break;
++
+ 			case shop_jcond:
+ 			case shop_jdyn:
+ 				{
+@@ -724,7 +846,8 @@
+ 
+ 					static const Condition shop_conditions[] = { eq, eq, ge, gt, hs, hi };
+ 
+-					Cset(regalloc.MapRegister(op.rd), shop_conditions[op.op - shop_test]);
++					if (!FlagsForT(op, i, shop_conditions[op.op - shop_test]))
++						Cset(regalloc.MapRegister(op.rd), shop_conditions[op.op - shop_test]);
+ 				}
+ 				break;
+ 			case shop_setpeq:
+@@ -847,10 +970,8 @@
+ 					Lsr(w1, addr, 26);
+ 					Cmp(w1, 0x38);
+ 					B(&sq.start, eq);
+-					Ubfx(x1, addr.X(), 0, 29);
+-					Prfm(PLDL1KEEP, MemOperand(x27, x1));
++					Prfm(PLDL1KEEP, MemOperand(x27, addr, UXTW));
+ 					Bind(&sq.end);
+-					callsMade = true;
+ 				}
+ 				else
+ 				{
+@@ -880,17 +1001,17 @@
+ 					}
+ 					else
+ 					{
++						SaveCycles();
+ 						Ldr(x9, sh4_context_mem_operand(&sh4ctx.doSqWrite));
+ 						Blr(x9);
+-						callsMade = true;
++						LoadCycles();
+ 					}
+ 					if (!mmu_enabled() && !op.rs1.is_imm() && addrspace::virtmemEnabled())
+ 					{
+ 						// Real prefetch. Games use it for their vertices, and it's useful for the same reason here.
+ 						B(&prefetched);
+ 						Bind(&not_sqw);
+-						Ubfx(x1, regalloc.IsAllocg(op.rs1) ? regalloc.MapRegister(op.rs1).X() : x0, 0, 29);
+-						Prfm(PLDL1KEEP, MemOperand(x27, x1));
++						Prfm(PLDL1KEEP, MemOperand(x27, regalloc.IsAllocg(op.rs1) ? regalloc.MapRegister(op.rs1) : w0, UXTW));
+ 						Bind(&prefetched);
+ 					}
+ 					else
+@@ -1090,6 +1211,7 @@
+ 		}
+ 		if (!mmu_enabled() && callsMade)
+ 			LoadCycles();
++		inBlock = false;
+ 		if (BET_GET_CLS(block->BlockType) == BET_CLS_COND)
+ 		{
+ 			// Skips the first slot of the relinkable code when the branch is taken
+@@ -1127,8 +1249,36 @@
+ 			Bind(&sq.start);
+ 			Mov(w0, sq.addr);
+ 			GenCall(arm64_sq_write);
++			LoadCycles();
+ 			B(&sq.end);
+ 		}
++		for (TraceStub& stub : traceStubs)
++		{
++			RuntimeBlockInfo::TraceExit& e = block->traceExits[stub.index];
++			if (stub.leave)
++			{
++				Bind(&stub.start);
++				SaveRegs(stub);
++				e.slot_offset = (u32)(GetBuffer()->GetCursorOffset() - entry_offset);
++				GenLinkSlot(e.pBlock, linkBlockGenericStub);
++				continue;
++			}
++			// End of the time slice. An interrupt doesn't come back here: it returns to the block at e.next
++			Bind(&stub.start);
++			SaveRegs(stub);
++			GenCall(arm64_intc_trace);	// goes on behind the address
++			dc32(e.next);
++			for (const auto& reg : stub.regs)
++			{
++				if (stub.constT && reg.reg == reg_sr_T)
++					continue;
++				if (reg.reg >= reg_fr_0 && reg.reg <= reg_xf_15)
++					regalloc.Preload_FPU(reg.reg, (eFReg)reg.host_reg);
++				else
++					regalloc.Preload(reg.reg, (eReg)reg.host_reg);
++			}
++			B(&stub.back);
++		}
+ 		for (SlowPath& sp : slowPaths)
+ 		{
+ 			Bind(&sp.start);
+@@ -1700,6 +1850,8 @@
+ 			// else next_pc = *jdyn (already in w29)
+ 
+ 			Str(w29, sh4_context_mem_operand(&sh4ctx.pc));
++			if (!mmu_enabled())
++				SaveCycles();
+ 
+ 			GenCallRuntime(UpdateINTC);
+ 
+@@ -1776,6 +1928,7 @@
+ 		}
+ 		else
+ 		{
++			SaveCycles();
+ 			Mov(w0, w29);
+ 			GenCallRuntime(rdv_FailedToFindBlock);
+ 		}
+@@ -1893,6 +2046,8 @@
+ 
+ 		// From a block that isn't linked. next_pc must be in w29
+ 		Bind(&exit_block);
++		if (!mmu_enabled())
++			SaveCycles();
+ 		Str(w29, sh4_context_mem_operand(&sh4ctx.pc));
+ 		B(&no_update);
+ 
+@@ -1917,9 +2072,18 @@
+ 		// int arm64_intc_sched(u32 pc, u32 cycle_counter)
+ 		//
+ 		// From the front of a block: the pc follows the call, then the entry of the block
+-		arm64_intc_front = GetCursorAddress<DynaCode *>();
+-		Ldr(w0, MemOperand(lr, 4, PostIndex));
+-		Mov(w1, w14);
++		if (!mmu_enabled())
++		{
++			Label intc_c;
++			arm64_intc_trace = GetCursorAddress<DynaCode *>();
++			Mov(x9, reinterpret_cast<uintptr_t>(CC_RW2RX(UpdateSystem_SkipIdle)));
++			B(&intc_c);
++			arm64_intc_front = GetCursorAddress<DynaCode *>();
++			Mov(x9, reinterpret_cast<uintptr_t>(CC_RW2RX(UpdateSystem_Profile)));
++			Bind(&intc_c);
++			Ldr(w0, MemOperand(lr, 4, PostIndex));
++			Mov(w1, w14);
++		}
+ 
+ 		Bind(&intc_sched);	// w0 is pc, w1 is cycle_counter
+ 
+@@ -1933,7 +2097,7 @@
+ 		if (mmu_enabled())
+ 			GenCallRuntime(UpdateSystem_INTC);
+ 		else
+-			GenCallRuntime(UpdateSystem_SkipIdle);
++			Blr(x9);
+ 		Cbnz(w0, &do_interrupts);
+ 		Mov(lr, x29);
+ 		Ldr(w0, sh4_context_mem_operand(&sh4ctx.cycle_counter));
+@@ -1984,6 +2148,8 @@
+ 		// Block check fail
+ 		// w0: addr
+ 		Bind(&blockCheckFailLabel);
++		if (!mmu_enabled())
++			SaveCycles();
+ 		GenCallRuntime(rdv_BlockCheckFail);
+ 		if (mmu_enabled())
+ 		{
+@@ -1998,6 +2164,8 @@
+ 
+ 		// Address in w0
+ 		arm64_sq_write = GetCursorAddress<DynaCode *>();
++		if (!mmu_enabled())
++			SaveCycles();
+ 		Mov(x1, x28);
+ 		Ldr(x9, sh4_context_mem_operand(&sh4ctx.doSqWrite));
+ 		Br(x9);
+@@ -2016,6 +2184,8 @@
+ 		Mov(w1, w29);	// djump/pc -> in case we need it ..
+ 
+ 		Bind(&linkBlockShared);
++		if (!mmu_enabled())
++			SaveCycles();
+ 		Sub(x0, lr, 4);	// go before the call
+ 		GenCallRuntime(rdv_LinkBlock);	// returns an RX addr
+ 		LoadCycles();
+@@ -2076,10 +2246,21 @@
+ 	// Runtime branches/calls need to be adjusted if rx space is different to rw space.
+ 	// Therefore can't mix GenBranch with GenBranchRuntime!
+ 
++	// While a block runs, w14 is the only right cycle counter
++	void SaveCycles()
++	{
++		Str(w14, MemOperand(x28, offsetof(Sh4Context, cycle_counter)));
++	}
++	bool inBlock = false;
++
+ 	template <typename R, typename... P>
+ 	void GenCallRuntime(R (*function)(P...))
+ 	{
+-		callsMade = true;
++		const bool keepCycles = inBlock;
++		if (keepCycles)
++			SaveCycles();
++		else
++			callsMade = true;
+ 		ptrdiff_t offset = reinterpret_cast<uintptr_t>(function) - reinterpret_cast<uintptr_t>(CC_RW2RX(GetBuffer()->GetStartAddress<void*>()));
+ 		verify((offset & 3) == 0);
+ 		if (offset < -128 * 1024 * 1024 || offset > 128 * 1024 * 1024)
+@@ -2093,17 +2274,25 @@
+ 			BindToOffset(&function_label, offset);
+ 			Bl(&function_label);
+ 		}
++		if (keepCycles)
++			LoadCycles();
+ 	}
+ 
+ 	void GenCall(DynaCode *function)
+ 	{
+-		callsMade = true;
++		const bool keepCycles = inBlock;
++		if (keepCycles)
++			SaveCycles();
++		else
++			callsMade = true;
+ 		ptrdiff_t offset = reinterpret_cast<uintptr_t>(function) - GetBuffer()->GetStartAddress<uintptr_t>();
+ 		verify(offset >= -128 * 1024 * 1024 && offset <= 128 * 1024 * 1024);
+ 		verify((offset & 3) == 0);
+ 		Label function_label;
+ 		BindToOffset(&function_label, offset);
+ 		Bl(&function_label);
++		if (keepCycles)
++			LoadCycles();
+ 	}
+ 
+    template <typename R, typename... P>
+@@ -2216,7 +2405,15 @@
+ 		GenMemAddr(op, &w0);
+ 		genMmuLookup(op, 0);
+ 
++		// The size of this code is fixed
++		const bool keepCycles = inBlock;
++		if (keepCycles)
++			SaveCycles();
++		inBlock = false;
+ 		GenReadMemorySlow(op.size);
++		inBlock = keepCycles;
++		if (keepCycles)
++			LoadCycles();
+ 
+ 		if (op.size < 8)
+ 			host_reg_to_shil_param(op.rd, w0);
+@@ -2224,8 +2421,8 @@
+ 			host_reg_to_shil_param(op.rd, x0);
+ 	}
+ 
+-	// Memory accesses without mmu: the address is masked into x1 (reads) or x7 (writes) and used with
+-	// the memory base in x27, to or from the allocated register.
++	// Memory accesses without mmu: the address is used as it is with the memory base in x27 (see WINDOW_AREAS),
++	// to or from the allocated register. Pairs need their address in x1 (reads) or x7 (writes) first.
+ 	// If it isn't memory, rewrite() replaces the access by a branch to GenMemoryThunk(), which finds the registers
+ 	// in the instructions. So this code and rewrite() belong together.
+ 	void GenReadMemoryDirect(const shil_opcode& op)
+@@ -2238,9 +2435,7 @@
+ 			genMmuOffset(op, addr, w1, 0);
+ 			Add(w1, w1, addr);
+ 		}
+-		else
+-			Ubfx(x1, addr.X(), 0, 29);
+-		const MemOperand mem(base, x1);
++		const MemOperand mem = mmu_enabled() ? MemOperand(base, x1) : MemOperand(base, addr, UXTW);
+ 		const bool alloc = regalloc.IsAllocAny(op.rd);
+ 		switch (op.size)
+ 		{
+@@ -2272,7 +2467,10 @@
+ 		case 8:
+ 			if (alloc)
+ 			{
+-				Add(x1, base, x1);
++				if (mmu_enabled())
++					Add(x1, base, x1);
++				else
++					Add(x1, base, Operand(addr, UXTW));
+ 				Ldp(regalloc.MapVRegister(op.rd, 0), regalloc.MapVRegister(op.rd, 1), MemOperand(x1));
+ 			}
+ 			else
+@@ -2292,15 +2490,13 @@
+ 	{
+ 		if (mmu_enabled())
+ 			Add(w7, w7, addr);
+-		else
+-			Ubfx(x7, addr.X(), 0, 29);
+ 	}
+ 
+ 	void GenWriteMemoryDirect(const shil_opcode& op)
+ 	{
+ 		const Register addr = GenMemAddr(op);
+ 		const Register base = mmu_enabled() ? x28 : x27;
+-		const MemOperand mem(base, x7);
++		const MemOperand mem = mmu_enabled() ? MemOperand(base, x7) : MemOperand(base, addr, UXTW);
+ 		if (mmu_enabled())
+ 			genMmuOffset(op, addr, w7, 1);
+ 
+@@ -2309,7 +2505,10 @@
+ 			GenWriteOffset(addr);
+ 			if (op.size == 8)
+ 			{
+-				Add(x7, base, x7);
++				if (mmu_enabled())
++					Add(x7, base, x7);
++				else
++					Add(x7, base, Operand(addr, UXTW));
+ 				Stp(regalloc.MapVRegister(op.rs2, 0), regalloc.MapVRegister(op.rs2, 1), MemOperand(x7));
+ 			}
+ 			else
+@@ -2369,6 +2568,8 @@
+ 
+ 		if (access.read)
+ 		{
++			if (!mmu_enabled())
++				SaveCycles();
+ 			Mov(w0, addr);
+ 			if (mmu_enabled())
+ 			{
+@@ -2430,6 +2631,8 @@
+ 				GenBranch((DynaCode *)next);
+ 				Bind(&not_sq);
+ 			}
++			if (!mmu_enabled())
++				SaveCycles();
+ 			// The value first: it can't be in w0
+ 			if (access.fp)
+ 			{
+@@ -2629,7 +2832,14 @@
+ 			shil_param_to_host_reg(op.rs2, w1);
+ 		else
+ 			shil_param_to_host_reg(op.rs2, x1);
++		const bool keepCycles = inBlock;
++		if (keepCycles)
++			SaveCycles();
++		inBlock = false;
+ 		GenWriteMemorySlow(op.size);
++		inBlock = keepCycles;
++		if (keepCycles)
++			LoadCycles();
+ 	}
+ 
+ 	bool GenWriteMemoryImmediate(const shil_opcode& op)
+@@ -3095,7 +3305,6 @@
+ 		const int base = (op >> 5) & 0x1f;
+ 		Arm64Assembler::MemAccess access{};
+ 		access.data = op & 0x1f;
+-		const u32 *ubfx = code_ptr - 1;
+ 
+ 		if ((op & 0xFFBF8000) == 0x2D000000)			// Ldp / Stp s, no offset
+ 		{
+@@ -3103,7 +3312,6 @@
+ 			access.fp = true;
+ 			access.size = 8;
+ 			access.data2 = (op >> 10) & 0x1f;
+-			ubfx--;		// skip the add
+ 			if (base != (access.read ? 1 : 7))
+ 				return false;
+ 		}
+@@ -3119,15 +3327,23 @@
+ 		if (mmu_enabled())
+ 		{
+ 			// add w1/w7, w1/w7, wn: genMmuOffset()
+-			if ((*ubfx & 0xFFE0FFFF) != (0x0B000000 | offsetReg << 5 | offsetReg))
++			const u32 add = code_ptr[access.fp && access.size == 8 ? -2 : -1];
++			if ((add & 0xFFE0FFFF) != (0x0B000000 | offsetReg << 5 | offsetReg))
+ 				return false;
+-			access.addr = (*ubfx >> 16) & 0x1f;
++			access.addr = (add >> 16) & 0x1f;
+ 		}
+-		// ubfx x1/x7, xn, #0, #29
+-		else if ((*ubfx & 0xFFFFFC00) != 0xD3407000 || (int)(*ubfx & 0x1f) != (access.read ? 1 : 7))
++		else if (access.fp && access.size == 8)
++		{
++			// add x1/x7, x27, wn, uxtw
++			if ((code_ptr[-1] & 0xFFE0FFFF) != (0x8B204000 | 27 << 5 | offsetReg))
++				return false;
++			access.addr = (code_ptr[-1] >> 16) & 0x1f;
++		}
++		// [x27, wn, uxtw]
++		else if (base != 27 || (op & 0xF000) != 0x4000)
+ 			return false;
+ 		else
+-			access.addr = (*ubfx >> 5) & 0x1f;
++			access.addr = (op >> 16) & 0x1f;
+ 		if (codeBuffer->getFreeSpace() < 256)
+ 		{
+ 			ERROR_LOG(DYNAREC, "Code buffer full in rewrite");
+@@ -3170,6 +3386,15 @@
+ 	u32 code_size = compiler->RelinkBlock(this);
+ 	compiler->Finalize(true);
+ 	delete compiler;
++	for (const TraceExit& e : traceExits)
++	{
++		if (e.target == NullAddress)
++			continue;
++		compiler = new Arm64Assembler(sh4ctx, codeBuffer, (u8 *)this->code + e.slot_offset);
++		compiler->GenLinkSlot(e.pBlock, linkBlockGenericStub);
++		compiler->Finalize(true);
++		delete compiler;
++	}
+ 	jitWriteProtect(codeBuffer, true);
+ 
+ 	return code_size;
+@@ -3184,7 +3409,7 @@
+ }
+ void Arm64RegAlloc::Writeback(u32 reg, eReg nreg)
+ {
+-	assembler->Str(Register(nreg, 32), assembler->sh4_context_mem_operand((Sh4RegType)reg));
++	assembler->StoreReg(reg, nreg, false);
+ }
+ void Arm64RegAlloc::Preload_FPU(u32 reg, eFReg nreg)
+ {
+@@ -3192,6 +3417,6 @@
+ }
+ void Arm64RegAlloc::Writeback_FPU(u32 reg, eFReg nreg)
+ {
+-	assembler->Str(VRegister(nreg, 32), assembler->sh4_context_mem_operand((Sh4RegType)reg));
++	assembler->StoreReg(reg, nreg, true);
+ }
+ #endif	// FEAT_SHREC == DYNAREC_JIT
+diff -ruN a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
+--- a/core/rend/gles/gles.cpp	2027-01-01 19:17:37
++++ b/core/rend/gles/gles.cpp	2027-01-01 19:17:41
+@@ -1,4 +1,5 @@
+ #include "glcache.h"
++#include "known_programs.h"
+ #include "gles.h"
+ #include "quad.h"
+ #include "hw/pvr/ta.h"
+@@ -735,6 +736,8 @@
+ 	return program;
+ }
+ 
++static KnownPrograms knownPrograms;
++
+ PipelineShader *GetProgram(bool cp_AlphaTest, bool pp_InsideClipping,
+ 		bool pp_Texture, bool pp_UseAlpha, bool pp_IgnoreTexA, u32 pp_ShadInstr, bool pp_Offset,
+ 		u32 pp_FogCtrl, bool pp_Gouraud, bool pp_BumpMap, bool fog_clamping, bool trilinear,
+@@ -779,11 +782,55 @@
+ 		shader->divPosZ = !settings.platform.isNaomi2() && config::NativeDepthInterpolation;
+ 		shader->dithering = dithering;
+ 		CompilePipelineShader(shader);
++		knownPrograms.add(rv);
+ 	}
+ 
+ 	return shader;
+ }
+ 
++static void create_modvol_shader();
++
++// What this game needed the last time
++static void compileKnownPrograms()
++{
++	const std::vector<u32> keys = knownPrograms.open(settings.content.gameId);
++	if (keys.empty())
++		return;
++	for (u32 key : keys)
++	{
++		// The last one in GetProgram() comes first
++		auto take = [&key](int bits) {
++			const u32 v = key & ((1 << bits) - 1);
++			key >>= bits;
++			return v;
++		};
++		const bool dithering = take(1);
++		const bool divPosZ = take(1);
++		const bool naomi2 = take(1);
++		const int palette = take(2);
++		const bool trilinear = take(1);
++		const bool fogClamping = take(1);
++		const bool bumpMap = take(1);
++		const bool gouraud = take(1);
++		const u32 fogCtrl = take(2);
++		const bool offset = take(1);
++		const u32 shadInstr = take(2);
++		const bool ignoreTexA = take(1);
++		const bool useAlpha = take(1);
++		const bool texture = take(1);
++		const bool alphaTest = take(1);
++		const bool insideClipping = take(1);
++		if (key != 0 || naomi2 != settings.platform.isNaomi2()
++				|| divPosZ != (!settings.platform.isNaomi2() && config::NativeDepthInterpolation))
++			// Not for these settings
++			continue;
++		GetProgram(alphaTest, insideClipping, texture, useAlpha, ignoreTexA, shadInstr, offset, fogCtrl, gouraud, bumpMap,
++				fogClamping, trilinear, palette, naomi2, dithering);
++	}
++	if (config::ModifierVolumes)
++		create_modvol_shader();
++}
++
+ class VertexSource : public OpenGlSource
+ {
+ public:
+@@ -1023,6 +1070,7 @@
+ 	updateFogTable = true;
+ 	TextureCacheData::SetDirectXColorOrder(false);
+ 	TextureCacheData::setUploadToGPUFlavor();
++	compileKnownPrograms();
+ 
+ 	return true;
+ }
+diff -ruN a/core/rend/gles/known_programs.h b/core/rend/gles/known_programs.h
+--- a/core/rend/gles/known_programs.h	1970-01-01 07:00:00
++++ b/core/rend/gles/known_programs.h	2027-01-01 19:17:40
+@@ -0,0 +1,56 @@
++// Remembers in a file which shader programs a game needs, to compile them while it starts. A compilation takes up to
++// 50 ms with some drivers, and the game stands still meanwhile. Only for gles.cpp.
++#pragma once
++#include "oslib/oslib.h"
++#include "types.h"
++#include <algorithm>
++#include <cstdio>
++#include <string>
++#include <vector>
++
++class KnownPrograms
++{
++	static constexpr u32 MAGIC = 0x31504346;	// FCP1
++	static constexpr size_t MAX_COUNT = 64;
++
++public:
++	// Bits of GetProgram()
++	const std::vector<u32>& open(const std::string& gameId)
++	{
++		keys.clear();
++		path.clear();
++		std::string name;
++		for (char c : gameId)
++			name += isalnum((u8)c) || c == '-' ? c : '_';
++		if (name.empty())
++			return keys;
++		path = hostfs::getShaderCachePath(name + ".programs");
++		if (FILE *f = fopen(path.c_str(), "rb"))
++		{
++			u32 v;
++			if (fread(&v, sizeof(v), 1, f) == 1 && v == MAGIC)
++				while (keys.size() < MAX_COUNT && fread(&v, sizeof(v), 1, f) == 1)
++					if (std::find(keys.begin(), keys.end(), v) == keys.end())
++						keys.push_back(v);
++			fclose(f);
++		}
++		return keys;
++	}
++
++	void add(u32 key)
++	{
++		if (path.empty() || keys.size() >= MAX_COUNT || std::find(keys.begin(), keys.end(), key) != keys.end())
++			return;
++		keys.push_back(key);
++		if (FILE *f = fopen(path.c_str(), "wb"))
++		{
++			fwrite(&MAGIC, sizeof(MAGIC), 1, f);
++			fwrite(keys.data(), sizeof(u32), keys.size(), f);
++			fclose(f);
++		}
++	}
++
++private:
++	std::vector<u32> keys;
++	std::string path;
++};

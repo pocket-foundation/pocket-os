@@ -7,7 +7,7 @@
 
 enum { FX_SHEET = 0, FX_OSK_SEARCH, FX_OSK_NAME, FX_RESULTS = 20 };
 enum { R_USE = 0, R_SEARCH, R_NAME, R_REGET, R_REMOVE, R_SKIP, R_ROWS };
-enum { RS_LOADING = 0, RS_LIST, RS_EMPTY, RS_OFFLINE, RS_WAIT };
+enum { RS_LOADING = 0, RS_LIST, RS_EMPTY, RS_OFFLINE, RS_WAIT, RS_CLOCK };
 
 #define FX_MAX_CAND 60
 
@@ -40,6 +40,7 @@ extern fix_t g_fx;
 
 int  fix_rows(int *ids);
 const char *fix_row_text(int id);
+const char *fix_no_result(const char **head);   /* why a search shows no list, and what to do */
 void fix_render_sheet(app_ctx_t *ctx, SDL_Renderer *r);
 void fix_render_results(app_ctx_t *ctx, SDL_Renderer *r);
 /* console ui versions (art_fix_big.c) */

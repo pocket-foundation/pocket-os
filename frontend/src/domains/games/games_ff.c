@@ -2,6 +2,7 @@
 /* Fast forward: speed, left on or not, and the mark in the game (games_ff.h). */
 #include "domains/games/games_ff.h"
 #include "domains/games/games_icons.h"
+#include "domains/games/games_mark_dots.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_perf.h"
 #include "core/draw.h"
@@ -32,6 +33,16 @@ void games_ff_set_on(app_ctx_t *ctx, int on) {
     shell_toast(ctx, on ? "To stop fast forward, press MENU + Right" : "Fast forward off", 0);   /* the speed is in the mark */
 }
 
+/* The row in the pause menu: what was asked for, and what the game reached when it cannot do that. */
+static int g_had;     /* the mark when the game was last seen running */
+void games_ff_value(char *out, size_t cap) {
+    int want = games_ff_speed();
+    if (!g_on) snprintf(out, cap, "%dx", want);
+    else if (!g_had || g_had >= want * 10) snprintf(out, cap, "On \xC2\xB7 %dx", want);
+    else if (g_had % 10) snprintf(out, cap, "Up to %dx, now %d.%dx", want, g_had / 10, g_had % 10);
+    else snprintf(out, cap, "Up to %dx, now %dx", want, g_had / 10);
+}
+
 /* What the mark says: a game that cannot reach the chosen speed shows the one it has. */
 static int shown_speed(void) {
     int want = games_ff_speed() * 10;
@@ -47,6 +58,8 @@ void games_ff_frame(int hold, int run) {
     int go = run && (hold || g_on);
     ra_fx_cfg()->ff_mult = go ? games_ff_speed() : 1;
     g_shown = go ? shown_speed() : 0;
+    if (go) g_had = ra_perf_ff() > 0 ? g_shown : 0;
+    else if (run) g_had = 0;
 }
 
 static int g_layer;
@@ -85,10 +98,28 @@ static mark_t mark_lay(void) {
     return m;
 }
 
-int games_ff_mark_w(void) { return g_shown ? mark_lay().w : 0; }
+/* The new look: a light plate at the top left, two chevrons and the speed. */
+static gmark_t g_dots;
+static const gmark_t *dots(void) {
+    static const unsigned char chev[9] = {0x10, 0x18, 0x1C, 0x1E, 0x1F, 0x1E, 0x1C, 0x18, 0x10};
+    if (g_dots.px && g_dots.key == (unsigned)g_shown) return &g_dots;
+    char s[16];
+    if (g_shown % 10) snprintf(s, sizeof(s), "%d.%d*", g_shown / 10, g_shown % 10);
+    else snprintf(s, sizeof(s), "%d*", g_shown / 10);
+    int x = 16 + 11 * GMK_P + 12;
+    gmk_begin(&g_dots, gmk_word(NULL, s, x, GMK_ON) - GMK_P + 16, GMK_CREAM);
+    gmk_rows(&g_dots, chev, 5, 9, 16, GMK_ON);
+    gmk_rows(&g_dots, chev, 5, 9, 16 + 6 * GMK_P, GMK_ON);
+    gmk_word(&g_dots, s, x, GMK_ON);
+    g_dots.key = (unsigned)g_shown;
+    return &g_dots;
+}
+
+int games_ff_mark_w(void) { return g_shown && !ui_dots() ? mark_lay().w : 0; }   /* what turbo's mark has to leave free */
 
 void games_ff_mark(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!g_shown) return;
+    if (ui_dots()) { dots(); gmk_show(&g_dots, r, GMK_X); return; }
     const theme_t *th = app_theme(ctx);
     mark_t m = mark_lay();
     int x0 = SCREEN_W - 20 - m.w, ty = MK_Y + (MK_H - 7 * MK_S) / 2;
@@ -106,6 +137,7 @@ static uint32_t argb(SDL_Color c) { return 0xFF000000u | ((uint32_t)c.r << 16) |
 
 void games_ff_mark_direct(void *mem, int stride, int w, int h) {
     if (!games_ff_mark_shown() || !mem || w < SCREEN_W || h < MK_Y + MK_H) return;
+    if (ui_dots()) { gmk_copy(dots(), mem, stride, GMK_X); return; }
     int ti = prefs_get()->theme_idx % THEME_COUNT, ty = (MK_H - 7 * MK_S) / 2;
     const theme_t *th = ui_console() ? theme_console(ti) : &THEMES[ti];
     uint32_t bg = argb(th->display_bg), fg = argb(th->play);

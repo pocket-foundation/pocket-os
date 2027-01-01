@@ -33,9 +33,15 @@ void tabbar_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
     int pad = con ? 18 : 16;
     int cx = 32, cy = ty + th_h / 2;
     int room = SCREEN_W - 64 - (right_meta && right_meta[0] ? font_measure_tnum(f, right_meta, cpx, FONT_MEDIUM) + 12 : 0);
-    while (px > 16 && tabs_w(f, items, count, px, cpx, pad) > room) {   /* many tabs or big text: smaller, never cut */
+    int many = count > TABBAR_FIT, all = many ? tabs_w(f, items, count, px, cpx, pad) : 0;
+    while (!many && px > 16 && tabs_w(f, items, count, px, cpx, pad) > room) {   /* many tabs or big text: smaller, never cut */
         if (pad > 12) --pad;
         else --px;
+    }
+    if (many && all > room) {   /* the chosen one stands in the middle, those at the edges are cut: there is more */
+        int upto = tabs_w(f, items, active, px, cpx, pad) + 6, to = tabs_w(f, items, active + 1, px, cpx, pad);
+        int off = (upto + to) / 2 - room / 2;
+        cx -= off < 0 ? 0 : off > all - room ? all - room : off;
     }
     for (int i = 0; i < count; ++i) {
         int on = (i == active);

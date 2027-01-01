@@ -57,15 +57,21 @@ const char *ui_ab(const char *text) {
     return o;
 }
 
+int ui_light(void) { return ui_dots() && prefs_get()->ui_light; }
+int ui_dots(void) { const sys_prefs_t *p = prefs_get(); return p->ui_look && p->ui_mode != 1; }
+
 ui_mode_t ui_mode(void) { return prefs_get()->ui_mode == 1 ? UI_MODERN : UI_CONSOLE; }
 
 const ui_metrics_t *ui_m(void) {
     const sys_prefs_t *p = prefs_get();
-    int key = p->ui_mode * 8 + p->ui_text;
+    int key = p->ui_mode * 8 + p->ui_look * 4 + p->ui_text;
     if (key == g_key) return &g_m;
     g_key = key;
     if (p->ui_mode == 1) { g_m = MODERN; return &g_m; }
     g_m = CONSOLE;
+    if (p->ui_look) {   /* a shallower band of quiet chips, rows without plates */
+        g_m.hintbar_h = 64; g_m.keycap_h = 36; g_m.keycap_px = 17; g_m.hint_px = 20; g_m.row_r = 16; g_m.key_r = 18; g_m.panel_r = 26;
+    }
     static const int K[3] = {100, 115, 130};
     int k = K[p->ui_text >= 0 && p->ui_text <= 2 ? p->ui_text : 0];
     if (k != 100) {   /* type and row heights grow; bands, margins and pictures stay */

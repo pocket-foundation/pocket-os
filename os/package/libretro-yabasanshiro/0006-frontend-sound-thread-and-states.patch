@@ -1,0 +1,82 @@
+Frontend: sound from the right thread, honest answers about states.
+
+- The sound thread called the frontend's audio callback. Sound goes through a ring now and is given in retro_run().
+- Before the first frame a state was "loaded" and "saved" without doing either: going on where one left off started the
+  game anew. Now it says no, and the frontend tries again.
+- How long a frame took is measured for the steady rhythm (vdp2.cpp).
+
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -361,6 +361,9 @@
+ static u32 soundlen;
+ static u32 soundbufsize;
+ static s16 *sound_buf;
++#define RING_LEN 8192   /* sound frames made and not yet given to the frontend */
++static s16 ring[RING_LEN][2];
++static u32 ring_from, ring_to;
+ 
+ static int SNDLIBRETROInit(void) {
+     int vertfreq = (yabsys.IsPal == 1 ? 50 : 60);
+@@ -421,12 +424,31 @@
+ 
+ static void SNDLIBRETROUpdateAudio(u32 *leftchanbuffer, u32 *rightchanbuffer, u32 num_samples)
+ {
++   /* This is the sound thread, and a frontend expects its sound from the thread that calls retro_run() */
++   u32 to = __atomic_load_n(&ring_to, __ATOMIC_RELAXED), from = __atomic_load_n(&ring_from, __ATOMIC_ACQUIRE);
+    sdlConvert32uto16s((int32_t*)leftchanbuffer, (int32_t*)rightchanbuffer, sound_buf, num_samples);
+-   audio_batch_cb(sound_buf, num_samples);
++   for (u32 i = 0; i < num_samples && to - from < RING_LEN; i++, to++)
++   {
++      ring[to % RING_LEN][0] = sound_buf[i * 2];
++      ring[to % RING_LEN][1] = sound_buf[i * 2 + 1];
++   }
++   __atomic_store_n(&ring_to, to, __ATOMIC_RELEASE);
+ 
+    audio_size -= num_samples;
+ }
+ 
++static void ring_give(void)
++{
++   u32 to = __atomic_load_n(&ring_to, __ATOMIC_ACQUIRE), from = ring_from;
++   while (from != to)
++   {
++      u32 at = from % RING_LEN, n = to - from < RING_LEN - at ? to - from : RING_LEN - at;
++      audio_batch_cb(ring[at], n);
++      from += n;
++   }
++   __atomic_store_n(&ring_from, from, __ATOMIC_RELEASE);
++}
++
+ static u32 SNDLIBRETROGetAudioSpace(void) { return audio_size; }
+ 
+ void SNDLIBRETROMuteAudio(void) {}
+@@ -891,7 +913,7 @@
+ {
+    // Disabling savestates until they are safe
+    if (!rendering_started)
+-      return true;
++      return false;
+    void *buffer;
+    size_t out_size;
+ 
+@@ -907,7 +929,7 @@
+ {
+    // Disabling savestates until they are safe
+    if (!rendering_started)
+-      return true;
++      return false;   /* not "true": the frontend tries again after the first frames */
+    int error = YabLoadStateBuffer(data, size);
+    retro_set_resolution();
+ 
+@@ -1423,8 +1445,11 @@
+    }
+ 
+    //YabauseExec(); runs from handle events
++   u64 began = YabauseGetTicks();
+    if(PERCore)
+       PERCore->HandleEvents();
++   Vdp2FrameTook((u32)((YabauseGetTicks() - began) * 1000000 / yabsys.tickfreq));
++   ring_give();
+ 
+    // If no frame rendered, dupe
+    if(!one_frame_rendered)

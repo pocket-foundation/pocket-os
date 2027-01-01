@@ -115,6 +115,8 @@ void ss_opts_action(app_ctx_t *ctx, input_action_t act) {
     else ss_show_in_files(ctx, &g_ohit);
 }
 
+int ss_opts_sel(const char **name) { *name = g_ohit.name; return g_osel; }
+
 void ss_opts_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!ss_opts_open) return;
     const theme_t *th = app_theme(ctx);

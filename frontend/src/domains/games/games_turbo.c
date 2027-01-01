@@ -3,6 +3,7 @@
 #include "domains/games/games_turbo.h"
 #include "domains/games/games_ff.h"
 #include "domains/games/games_icons.h"
+#include "domains/games/games_mark_dots.h"
 #include "domains/games/retroarch_abi.h"
 #include "domains/games/retroarch_input.h"
 #include "domains/games/retroarch_turbo.h"
@@ -125,6 +126,30 @@ static void paint(rect_fn put, void *to, SDL_Color ink, SDL_Color fill) {
     word(key, x + 6, put, to, ty, fill);
 }
 
+/* The new look: a dark plate, an orange bolt while something repeats, the same words. */
+static gmark_t g_dots;
+static const gmark_t *dots(void) {
+    static const unsigned char bolt[9] = {0x06, 0x0C, 0x18, 0x3E, 0x1C, 0x18, 0x30, 0x20, 0x00};
+    unsigned key = games_turbo_mark_value() << 2 | (unsigned)games_turbo_key();
+    if (g_dots.px && g_dots.key == key) return &g_dots;
+    char t[48] = "TURBO", how[48] = "";
+    int said = saying(), on = ra_turbo_on() != 0;
+    for (int i = 0; i < NBTN; ++i)
+        if (is_on(i)) { size_t n = strlen(t); snprintf(t + n, sizeof(t) - n, " %s", BTN[i].name); }
+    if (on && asks()) snprintf(how, sizeof(how), "TO STOP PRESS %s", games_turbo_key_name());
+    else if (said == RA_TB_OFF) snprintf(t, sizeof(t), "TURBO OFF");
+    else if (said == RA_TB_ASK) snprintf(how, sizeof(how), "PRESS A BUTTON");
+    else if (said == RA_TB_HOWTO) snprintf(how, sizeof(how), "HOLD %s AND PRESS A BUTTON", games_turbo_key_name());
+    int x = 14 + 7 * GMK_P + 6, w = gmk_word(NULL, t, x, GMK_INK) - GMK_P;
+    if (how[0]) w = gmk_word(NULL, how, w + 18, GMK_MUTED) - GMK_P;
+    gmk_begin(&g_dots, w + 16, GMK_DARK);
+    gmk_rows(&g_dots, bolt, 7, 8, 14, on ? GMK_LIVE : GMK_MUTED);
+    x = gmk_word(&g_dots, t, x, GMK_INK) - GMK_P;
+    if (how[0]) gmk_word(&g_dots, how, x + 18, GMK_MUTED);
+    g_dots.key = key;
+    return &g_dots;
+}
+
 static void put_sdl(void *to, int x, int y, int w, int h, SDL_Color c) {
     if (h == MK_H) draw_rrect(to, x, y, w, h, 10, c);
     else if (h > MK_S) draw_rrect(to, x, y, w, h, 7, c);
@@ -132,6 +157,7 @@ static void put_sdl(void *to, int x, int y, int w, int h, SDL_Color c) {
 }
 
 void games_turbo_mark(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (games_turbo_mark_value() && ui_dots()) { dots(); gmk_show(&g_dots, r, SCREEN_W - GMK_X - g_dots.w); return; }
     if (games_turbo_mark_value()) paint(put_sdl, r, app_theme(ctx)->display_bg, app_theme(ctx)->play);
 }
 
@@ -148,6 +174,7 @@ static void put_mem(void *to, int x, int y, int w, int h, SDL_Color c) {
 
 void games_turbo_mark_direct(void *mem, int stride, int w, int h) {
     if (!games_turbo_mark_shown() || !mem || w < SCREEN_W || h < MK_Y + MK_H) return;
+    if (ui_dots()) { const gmark_t *m = dots(); gmk_copy(m, mem, stride, SCREEN_W - GMK_X - m->w); return; }
     int ti = prefs_get()->theme_idx % THEME_COUNT;
     const theme_t *th = ui_console() ? theme_console(ti) : &THEMES[ti];
     page_t p = {mem, stride};

@@ -4,6 +4,7 @@
  * repeat via main_repeat, 0.1 s delay steps); B closes and remembers the
  * choices for this video. */
 #include "domains/media/media_vsheet.h"
+#include "domains/media/media_dots.h"
 #include "core/kb.h"
 
 #include <stdio.h>

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "core/kb_form.h"
+#include "core/dkit.h"
 #include "core/sprite.h"
 #include <stdio.h>
 
@@ -37,6 +38,7 @@ void kb_buttons_fill(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, i
 
 void kb_confirm(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, SDL_Rect b, const char *title, const char *body,
                 const char *action, int sel) {
+    if (ui_dots()) { dk_ask(&(dk_t){r, f, th}, title, body, "Cancel", action, sel, 1); return; }
     int con = ui_console(), kh = con ? ui_m()->key_h : 56, tp = con ? ui_m()->heading_px : 26, bp = ui_value_px();
     kb_panel(r, th, b.x, b.y, b.w, b.h);
     font_draw_ellipsis(f, r, title, b.x + 32, kb_ty(b.y + (con ? 58 : 50), tp), b.w - 64, tp, FONT_SEMIBOLD, th->text);

@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "core/home_data.h"
 #include "core/dev_mode.h"
 #include "core/prefs.h"
 #include "core/recents.h"
@@ -103,6 +104,7 @@ void media_lib_scan_videos(void) {
     }
     if (g_vid_count > 1) qsort(g_vids, (size_t)g_vid_count, sizeof(video_item_t), cmp_vid);
 
+    home_fact_set(HOME_VIDEOS, g_vid_count);
     if (g_vid_count == 0 && getenv("POCKET_DEMO") && getenv("POCKET_DEMO")[0] &&
         strcmp(getenv("POCKET_DEMO"), "0") != 0) {
         add_vid("", "Akira (1988)", "1024x768 4:3 \xC2\xB7 mkv", 7440);

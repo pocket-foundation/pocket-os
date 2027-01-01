@@ -138,16 +138,21 @@ static int valid(int slot) { return slot >= 0 && (slot < GST_ALL || slot >= GST_
 int games_state_used(int slot) { return slot >= GST_QUICK ? quick_index(slot) >= 0 : slot >= 0 && slot < GST_ALL && g_used[slot]; }
 int games_state_count(void) { int n = g_qn; for (int i = 0; i < GST_ALL; ++i) n += g_used[i]; return n; }
 
-void games_state_when(int slot, char *out, size_t cap) {
-    if (!games_state_used(slot)) { snprintf(out, cap, "Empty"); return; }
-    if (slot < GST_ALL) { games_state_time_text(g_time[slot], out, cap); return; }
+time_t games_state_time(int slot) {
+    if (!games_state_used(slot)) return 0;
+    if (slot < GST_ALL) return g_time[slot];
     int k = slot % QT;   /* drawn every frame: look once per save in view */
     if (g_qt[k].slot != slot) {
         char p[640]; struct stat st;
         g_qt[k].slot = slot;
         g_qt[k].at = slot_find(slot, p, sizeof(p), &st) ? st.st_mtime : 0;
     }
-    games_state_time_text(g_qt[k].at, out, cap);
+    return g_qt[k].at;
+}
+
+void games_state_when(int slot, char *out, size_t cap) {
+    if (!games_state_used(slot)) snprintf(out, cap, "Empty");
+    else games_state_time_text(games_state_time(slot), out, cap);
 }
 
 int games_state_time_text(time_t t, char *out, size_t cap) {

@@ -31,11 +31,16 @@ run() {   # <name> <keys>
 is() {   # <what> <name> <wanted line in the log, or "-" for none of them>
     local got; got="$(sed -n -e 's/^\[PocketOS\] \(backup stopped: .*\)$/\1/p' -e 's/^\[PocketOS\] \(power dialog: .*\)$/\1/p' "$D/$2/log" | tr '\n' ' ')"
     got="${got:--}"
-    if [ "$4" = 1 ] && [ ! -s "$D/$2/helper" ]; then echo "WRONG $1: the backup never started"; bad=1
+    # Stopped at once, the helper may not have come to write its line: the UI saying it stopped one is proof enough.
+    if [ "$4" = 1 ] && [ ! -s "$D/$2/helper" ] && [ "${got#backup stopped}" = "$got" ]; then echo "WRONG $1: the backup never started"; bad=1
     elif [ "${got% }" = "$3" ]; then echo "ok    $1"; else echo "WRONG $1: '$got', wanted '$3'"; bad=1; fi
 }
+if [ "${POCKETOS_UI_LOOK:-}" != classic ]; then
+    OPEN="start,wait,down,down,right,right,a,wait,down,down,down,wait,a,wait,wait"; RUN="$OPEN,a,wait,wait,wait"
+fi
 P="power-long,wait,right,right"
-G="b,wait,b,wait,b,wait,left,left,left,left,left,left,wait,a,wait,wait,right,wait,right,wait,right,wait,right,wait,a,wait,wait"   # Home > Games > the ports, the backup goes on
+G="b,wait,b,wait,b,wait,left,left,left,left,left,left,wait,a,wait,wait,right,wait,right,wait,right,wait,right,wait,right,wait,right,wait,a,wait,wait"   # Home > Games > the ports, the backup goes on
+[ "${POCKETOS_UI_LOOK:-}" = classic ] || G="b,wait,b,wait,b,wait,a,wait,wait,down,wait,a,wait,wait"
 run page  "$RUN" &
 run ask   "$RUN,$P,right,a" &
 run keep  "$RUN,$P,right,a,wait,a" &

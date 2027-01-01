@@ -44,6 +44,8 @@ typedef struct {
     int turbo_key;    /* turbo in games: 0 = F1, 1 = F2, 2 = off (domains/games/games_turbo.h) */
     int game_ff_speed;/* fast forward speed in games: 2, 3 (default) or 4 times (domains/games/games_ff.h) */
     int ui_mode;      /* interface: 0 = console ui (Roomy, default), 1 = modern ui (Keybed); core/ui.h */
+    int ui_look;      /* 1 = Console UI, dots on black (default, ui_dots()), 0 = Classic UI (the Console UI of 1.0.4) */
+    int ui_light;     /* the new Console UI only: 0 = dark (default), 1 = light (ui_light()) */
     int ui_text;      /* console ui text size: 0 standard, 1 large, 2 extra large */
     int ui_motion;    /* transitions: 0 on (default), 1 reduced, 2 off (core/motion.h) */
     int swap_ab;      /* 1 = the bottom button (B) confirms and A goes back, in PocketOS only: games never see it (core/ui.h ui_swap_ab) */

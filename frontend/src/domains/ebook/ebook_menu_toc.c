@@ -3,7 +3,7 @@
 /* Reader menu "contents": the table of contents (EPUB nav / NCX or PDF
  * outline) as its own list, opened from the menu's second row and focused on
  * the chapter being read (like bookmarks). A jumps, B back to the menu. */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_menu_priv.h"
 #include "domains/ebook/ebook_doc.h"
 #include "domains/ebook/ebook_pages.h"
@@ -22,7 +22,7 @@ int em_toc_n(void) {
 }
 
 /* Label, target (spine item or page index) and depth of entry i. */
-static void toc_get(int i, const char **label, int *target, int *depth) {
+void em_toc_get(int i, const char **label, int *target, int *depth) {
     if (pd_is_open()) {
         int n = 0;
         const pf_toc_t *t = pd_toc(&n);
@@ -40,7 +40,7 @@ int em_toc_cur(void) {
     int n = em_toc_n(), cur = cur_target(), best = -1, best_t = -1;
     for (int i = 0; i < n; ++i) {
         const char *l; int t, d;
-        toc_get(i, &l, &t, &d);
+        em_toc_get(i, &l, &t, &d);
         if (t <= cur && t >= best_t) { best = i; best_t = t; }
     }
     return best;
@@ -60,13 +60,14 @@ void eb_toc_action(app_ctx_t *ctx, input_action_t act) {
     if (n <= 0) return;
     if (!ui_list_nav(act, &g_sel, n, 6) && act == ACT_CONFIRM) {
         const char *l; int t, d;
-        toc_get(g_sel, &l, &t, &d);
+        em_toc_get(g_sel, &l, &t, &d);
         if (pd_is_open()) pd_goto(t); else ed_goto(t);
         eb_menu_close();
     }
 }
 
 void eb_toc_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
+    if (ui_dots()) { ebd_toc(ctx, r, g_sel); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int x, w, list_y, vis, pb, n = em_toc_n();
@@ -78,7 +79,7 @@ void eb_toc_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
     em_rows_bg(ctx, r, rx, rw, list_y, nv > 0 ? nv : 0, n > 0 ? g_sel - g_scroll : -1);
     for (int i = g_scroll; i < n && i < g_scroll + vis; ++i) {
         const char *l; int t, d;
-        toc_get(i, &l, &t, &d);
+        em_toc_get(i, &l, &t, &d);
         int cy = list_y + (i - g_scroll) * p + rh / 2, foc = (i == g_sel), here = (i == here_i);
         int ind = 28 + d * 28, hw = here ? font_measure(f, "Reading", mp, FONT_MEDIUM) + 28 : 0;
         int rw2 = rw - ind - 28 - (here ? (hw > 90 ? hw : 90) : 0);

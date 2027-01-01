@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "domains/games/games_prompt.h"
 #include "domains/games/games_bios.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_bios_sheet.h"
 #include "domains/games/games_library.h"
 #include "domains/games/games_state.h"
@@ -226,7 +227,28 @@ static void big_resume(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
     keys(r, f, th, BX + BW - BP, py + ph - BP - m->key_h, l, s, 2, games_state_busy() ? -1 : g_btn);
 }
 
+static void dots_resume(const dk_t *k) {
+    const theme_t *th = k->th;
+    const int x = 132, y = 146, w = 760, kh = ui_px(72);
+    char when[32];
+    int h = 24 + 240 + 24 + kh + 20, busy = games_state_busy(), tx = x + 24 + 320 + 28, tw = x + w - 26 - tx;
+    kb_veil(k->r, th, 0, 0, SCREEN_W, DK_BOT);
+    draw_rrect(k->r, x, y, w, h, 26, th->surface);
+    SDL_Texture *t = games_state_thumb(k->r, GST_AUTO, NULL, NULL);
+    SDL_Rect q = {x + 24, y + 24, 320, 240};
+    if (t) gd_fill(k, t, NULL, q, DK_PIC_R, th->surface);
+    else draw_rrect(k->r, q.x, q.y, q.w, q.h, DK_PIC_R, th->surface_2);
+    games_state_when(GST_AUTO, when, sizeof(when));
+    int ty = y + 26 + dk_title(k, "Continue where you left off?", tx, y + 26, tw, 36, 26, 3, th->text) + 16;
+    ty += dk_text(k, when, tx, ty, tw, 21, 1, FONT_SEMIBOLD, th->text) + 8;
+    dk_text(k, busy ? "Loading\xE2\x80\xA6" : "Saved when you last quit", tx, ty, tw, 19, 2, FONT_MEDIUM, th->muted);
+    int kw = (w - 40 - 12) / 2, ky = y + h - 20 - kh;
+    gd_choice(k, (SDL_Rect){x + 20, ky, kw, kh}, "Continue", !busy && !g_btn);
+    gd_choice(k, (SDL_Rect){x + 32 + kw, ky, kw, kh}, "Start fresh", !busy && g_btn);
+}
+
 static void games_prompt_render_big(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
+    if (ui_dots() && g_open == PROMPT_RESUME) { dots_resume(&(dk_t){r, f, th}); return; }
     if (g_open == PROMPT_BIOS || g_open == PROMPT_BIOS_INFO) games_bios_sheet_render(r, f, th);
     else if (g_open == PROMPT_RESUME) big_resume(r, f, th);
 }

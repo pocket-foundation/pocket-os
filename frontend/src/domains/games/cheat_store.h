@@ -54,6 +54,7 @@ int   cheat_store_value(char *out, size_t cap);
 const char *cheat_store_file_label(void);
 int   cheat_store_from_sd(void);
 int   cheat_store_db_on_card(void);                /* the matched list is from <SD>/.pocketos/cheats/db */
+const char *cheat_store_other_region(void);   /* "American", ...: the game's own version when all candidates are for another one, else NULL */
 int   cheat_store_cands(const cdb_row_t **rows);   /* picker candidates (key hits or close matches) */
 void  cheat_store_pick(const char *name);          /* NULL = no cheat file; keeps the on-list by code */
 

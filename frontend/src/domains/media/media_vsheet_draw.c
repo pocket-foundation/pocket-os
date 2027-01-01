@@ -3,6 +3,7 @@
  * edge via kb_panel). Modern ui: Keybed rows (kb_focus_row); console ui:
  * 84 px track rows / 72 px value rows, inverse focus, 28 / 20 px type. */
 #include "domains/media/media_vsheet.h"
+#include "domains/media/media_dots.h"
 #include "core/draw.h"
 #include "core/kb.h"
 #include "core/ui.h"
@@ -129,6 +130,7 @@ void media_vsheet_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const media_vsheet_t *vs = media_vsheet_state();
     if (vs->kind == VSHEET_NONE) return;
     media_vsheet_refresh();   /* cheap copy; mpv's list is re-read only after a change */
+    if (ui_dots()) { md_vsheet(ctx, r); return; }
     if (vs->kind == VSHEET_SUBS) render_subs(vs, ctx, r);
     else render_audio(vs, ctx, r);
 }

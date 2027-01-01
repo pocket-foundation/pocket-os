@@ -2,6 +2,7 @@
 /* Two boxes of the cover screens: a picture with a note while it is missing, and
  * a question with two keys (art_priv.h). */
 #include "domains/games/art_priv.h"
+#include "core/dkit.h"
 #include "core/kb_form.h"
 #include "core/ui.h"
 
@@ -34,6 +35,7 @@ void art_dialog(app_ctx_t *ctx, SDL_Renderer *r, const char *title, const char *
                 const char *k0, kb_key_style_t s0, const char *k1, kb_key_style_t s1, int sel) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
+    if (ui_dots()) { dk_ask(&(dk_t){r, f, th}, title, body, k0, k1, sel, 0); return; }
     if (ui_console()) {   /* reading size: 760 wide, 40 px title, 24 px body, 84 px keys */
         const ui_metrics_t *m = ui_m();
         int x = 132, w = 760, bp = m->secondary_px, lh = bp + 10, kh = m->key_h;

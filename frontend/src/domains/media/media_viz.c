@@ -7,6 +7,8 @@
 #include "domains/media/media_screen.h"
 #include "domains/media/media_session.h"
 #include "domains/media/media_sheets.h"
+#include "domains/media/media_dots.h"
+#include "core/ui.h"
 #include "viz_shm.h"   /* pocket-musicd: real spectrum of what is playing */
 
 #define VIZ_BANDS 40
@@ -194,6 +196,7 @@ void media_viz_render(SDL_Renderer *r, int x, int y, int w, int h,
     viz_drawn_ms = SDL_GetTicks();
     if (!viz_drawn_ms) viz_drawn_ms = 1;
     float dt = viz_step(playing);
+    if (ui_dots()) { md_viz(r, (SDL_Rect){x, y, w, h}, style, viz_time, viz_levels, viz_holds, viz_slow, viz_loud, viz_beat, th); return; }
     /* Keybed: every visualiser lives in a display window (dark in all themes),
      * so it draws with the display palette; yellow = playback accent. */
     theme_t dt_th = *th;

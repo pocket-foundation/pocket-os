@@ -28,6 +28,7 @@ static const struct { const char *so, *version, *pin; } CORES[] = {
     {"fbneo_libretro.so", "1.0.0.03", "20b552525a5f"},
     {"mupen64plus_next_libretro.so", "3.0", "8623e490a877"},
     {"fake08_libretro.so", "0.0.2.20a", "814991a2571a"},
+    {"yabasanshiro_libretro.so", "3.4.2", "848ad362e946"},
     {"mame2003_plus_libretro.so", "a4df20a", "a4df20aee7e1"},
 };
 

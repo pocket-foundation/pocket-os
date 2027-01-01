@@ -20,7 +20,7 @@ static int      g_dir, g_cur;       /* g_dir: the held direction, 0 = none */
 static unsigned g_have, g_rel;      /* bit per bucket with games; hold_releases() at the press */
 
 /* The bucket a title sorts into: the same byte order as the list (strcasecmp). */
-static int bucket(const wall_ref_t *ref) {
+int games_letters_bucket(const wall_ref_t *ref) {
     const game_rom_t *rom = &games_lib_roms(ref->con, NULL)[ref->idx];
     if (games_is_portmaster(rom->path)) return 0;   /* pinned first */
     unsigned char c = (unsigned char)rom->title[0];
@@ -29,12 +29,12 @@ static int bucket(const wall_ref_t *ref) {
 }
 
 static int first_of(const wall_ref_t *refs, int n, int b) {
-    for (int i = 0; i < n; ++i) if (bucket(&refs[i]) == b) return i;
+    for (int i = 0; i < n; ++i) if (games_letters_bucket(&refs[i]) == b) return i;
     return 0;
 }
 
 static int step(const wall_ref_t *refs, int n, int sel, int dir, int wrap) {
-    int b = bucket(&refs[sel]);
+    int b = games_letters_bucket(&refs[sel]);
     if (dir < 0 && first_of(refs, n, b) != sel) return first_of(refs, n, b);
     for (int k = 1; k < BUCKETS; ++k) {
         int t = b + dir * k;
@@ -50,7 +50,7 @@ static int step(const wall_ref_t *refs, int n, int sel, int dir, int wrap) {
 static void stepped(const wall_ref_t *ref) {
     Uint32 now = SDL_GetTicks();
     g_last = now ? now : 1;
-    g_cur = bucket(ref);
+    g_cur = games_letters_bucket(ref);
 }
 
 /* One redraw when the strip is due to leave (the main loop may sleep by then). */
@@ -61,7 +61,7 @@ int games_letters_press(const wall_ref_t *refs, int n, int sel, input_action_t a
     if (n <= 0 || sel < 0 || sel >= n) return sel;
     if (g_dir == dir && g_rel == hold_releases() && !dev_snapshot_active()) return sel;   /* a keyboard's own repeat */
     g_have = 0;
-    for (int i = 0; i < n; ++i) g_have |= 1u << bucket(&refs[i]);
+    for (int i = 0; i < n; ++i) g_have |= 1u << games_letters_bucket(&refs[i]);
     sel = step(refs, n, sel, dir, 1);
     stepped(&refs[sel]);
     g_dir = dev_snapshot_active() ? 0 : dir;

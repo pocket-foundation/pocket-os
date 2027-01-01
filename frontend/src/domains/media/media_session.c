@@ -2,6 +2,7 @@
 #include "core/prefs.h"
 #include "core/recents.h"
 #include "core/sys_hw.h"
+#include "domains/media/media_dots.h"
 #include "domains/media/media_screen.h"
 #include "domains/media/media_session.h"
 #include "domains/media/media_browse_priv.h"
@@ -217,7 +218,7 @@ void media_stop_active(void) {
     }
     media_session_cmd("STOP");   /* nothing stays loaded (§2.2.2) */
 }
-void media_session_shutdown(void) { video_player_stop(); vt_shutdown(); media_vthumb_shutdown(); media_art_shutdown(); }
+void media_session_shutdown(void) { video_player_stop(); vt_shutdown(); media_vthumb_shutdown(); media_art_shutdown(); md_bake_shutdown(); md_viz_shutdown(); }
 void media_music_play_file(const char *path) {
     if (!path || !path[0]) return;
     g_tab = MEDIA_TAB_MUSIC;

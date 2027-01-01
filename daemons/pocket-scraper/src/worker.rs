@@ -238,10 +238,15 @@ fn libretro(ctx: &Ctx, job: &SysJob, rom: &crate::scan::Rom, alt: Option<&str>) 
         },
     };
     if let Some(idx) = idx {
-        let Some(m) = names::best_match(&rom.stem, alt, &idx, ctx.kinds, true) else { return Outcome::Miss { no_list: false } };
-        if m.score < CHECK {
-            return Outcome::Miss { no_list: false };
-        }
+        let m = match names::best_match(&rom.stem, alt, &idx, ctx.kinds, true) {
+            Some(m) if m.score >= CHECK => m,
+            _ if ctx.dry_run => return Outcome::Miss { no_list: false },
+            // A miss is kept for two weeks: never on the word of the saved list alone.
+            _ => return match ctx.net.reach(&ctx.src.image_url(job.sys, KINDS[0].2, &exact)) {
+                Ok(()) => Outcome::Miss { no_list: false },
+                Err(e) => Outcome::Err(e),
+            },
+        };
         let unsure = m.score < FOUND;
         let pending = unsure && ctx.stage_unsure;
         let mask = idx.mask_of(m.name);

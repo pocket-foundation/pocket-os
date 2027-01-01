@@ -179,8 +179,8 @@ int  media_queue_clear(void);   /* only the current item stays */
 /* Cover art (media_artwork.c): embedded picture, else cover / folder / front /
  * album image in the track's folder; decoded off the render thread, cached on
  * disk per album. NULL while loading or when there is none: draw the
- * placeholder. size = MEDIA_ART_BIG (320 px), MEDIA_ART_MID or MEDIA_ART_THUMB (48 px). */
-#define MEDIA_ART_BIG   320
+ * placeholder. size = MEDIA_ART_BIG (424 px, the player's cover), MEDIA_ART_MID or MEDIA_ART_THUMB (48 px). */
+#define MEDIA_ART_BIG   424
 #define MEDIA_ART_MID   208   /* the albums wall and the library panels */
 #define MEDIA_ART_THUMB 48
 struct SDL_Renderer;
@@ -204,7 +204,7 @@ void        media_sleep_cycle(void);
 void        media_sleep_set(media_sleep_t s);
 int         media_sleep_remaining_sec(void);
 const char *media_sleep_label(media_sleep_t s);
-int         media_liked_current(void);   /* the current song (videos have no favourite) */
+int         media_liked_current(void);   /* the current song (videos have no favorite) */
 void        media_liked_toggle(void);
 void        media_shuffle_toggle(void);
 void        media_repeat_cycle(void);

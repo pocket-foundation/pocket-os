@@ -21,15 +21,23 @@ void still_frame(SDL_Renderer *r) {
     if (!SDL_RenderGetWindow(r)) still_now(r);   /* desktop window: nothing to read back after a present */
 }
 
-void still_now(SDL_Renderer *r) {
-    still_free();
+SDL_Texture *still_take(SDL_Renderer *r, SDL_Rect q) {
     void *px; int pitch;
     /* no alpha in the format: faded as a whole it takes SDL's fast path */
-    if (!(g_t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H))) return;
-    if (SDL_LockTexture(g_t, NULL, &px, &pitch) != 0) { still_free(); return; }
-    int bad = SDL_RenderReadPixels(r, NULL, SDL_PIXELFORMAT_RGB888, px, pitch);
-    SDL_UnlockTexture(g_t);
-    if (bad) { still_free(); return; }
+    SDL_Texture *t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, q.w, q.h);
+    if (!t) return NULL;
+    int bad = SDL_LockTexture(t, NULL, &px, &pitch);
+    if (!bad) {
+        bad = SDL_RenderReadPixels(r, &q, SDL_PIXELFORMAT_RGB888, px, pitch);
+        SDL_UnlockTexture(t);
+    }
+    if (bad) { SDL_DestroyTexture(t); return NULL; }
+    return t;
+}
+
+void still_now(SDL_Renderer *r) {
+    still_free();
+    g_t = still_take(r, (SDL_Rect){0, 0, SCREEN_W, SCREEN_H});
     g_r = r;
 }
 

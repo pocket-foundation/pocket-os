@@ -8,10 +8,12 @@
 #include "domains/settings/settings_net.h"
 #include "domains/settings/settings_usb.h"
 #include "domains/settings/settings_ctrl.h"
+#include "domains/settings/settings_dots.h"
 #include "domains/settings/settings_sys.h"
 
 #include "core/kb.h"
 #include "core/open_request.h"
+#include "core/page_move.h"
 #include "core/ui.h"
 
 #include <stdio.h>
@@ -42,6 +44,7 @@ static void on_enter(app_ctx_t *ctx, domain_id_t from) {
     char req[16];   /* files and search name what they want (domains can't call each other) */
     if (!open_request_take(DOMAIN_SETTINGS, req, sizeof(req), NULL, 0)) return;
     if (!strcmp(req, "wifi")) settings_open_wifi(ctx);
+    else if (!strcmp(req, "achv")) settings_goto(SID_ACHV);
     else if (!strncmp(req, "row:", 4)) settings_goto((set_id_t)atoi(req + 4));   /* core/set_index.h */
 }
 
@@ -97,7 +100,14 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
     if (settings_ctrl_is_open()) { settings_ctrl_on_action(ctx, act); return; }
     if (settings_sys_is_open()) { settings_sys_on_action(ctx, act); return; }
     if (settings_choice_is_open()) { settings_choice_on_action(ctx, act); return; }
-    if (g_view == V_HOME) home_action(ctx, act);
+    if (ui_dots() && (g_view == V_HOME || g_view == V_ROWS)) {
+        int was = g_view, cat = g_cat;
+        if (was == V_HOME) home_action(ctx, act); else rows_action(ctx, act);
+        if (shell_current(ctx) != DOMAIN_SETTINGS) return;
+        if (was == V_HOME && g_view == V_ROWS) page_move(settings_dots_tile(cat), 0);
+        else if (was == V_ROWS && g_view == V_HOME) page_move(settings_dots_tile(g_cat), 1);
+    }
+    else if (g_view == V_HOME) home_action(ctx, act);
     else if (g_view == V_ROWS) rows_action(ctx, act);
     else if (settings_list_on_action(ctx, act, g_view == V_CHANGED) == 0) g_view = V_HOME;
 }
@@ -166,10 +176,21 @@ static const char *breadcrumb(const app_ctx_t *ctx) {
     return buf;
 }
 
+/* The tiles and the lists and the wallpapers have their own name in dots; find keeps the band. */
+static int bare(const app_ctx_t *ctx) {
+    (void)ctx;
+    return ui_dots() && g_view != V_FIND;
+}
+
 static int modal_open(const app_ctx_t *ctx) {
     (void)ctx;
     return settings_net_is_open() || settings_usb_is_open() || settings_ssh_pass_is_open() || settings_time_is_open() || settings_ctrl_is_open() ||
            settings_sys_is_open() || settings_choice_is_open() || (g_view == V_FIND && settings_find_typing());
+}
+
+static int damage(app_ctx_t *ctx, SDL_Rect *out) {
+    if (ui_dots() && g_view == V_HOME && !settings_ctrl_is_open()) return modal_open(ctx) ? 0 : settings_dots_damage(g_cat, out);
+    return settings_ctrl_damage(ctx, out);
 }
 
 static const screen_vtable_t g_vtable = {
@@ -181,6 +202,8 @@ static const screen_vtable_t g_vtable = {
     .hint_text = hint_text,
     .breadcrumb = breadcrumb,
     .modal_open = modal_open,
+    .damage = damage,
+    .bare = bare,
 };
 
 /* The shell asks once, at start: the moment to tell search what there is. */

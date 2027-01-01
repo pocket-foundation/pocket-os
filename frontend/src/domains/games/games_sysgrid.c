@@ -11,6 +11,7 @@
 #include "core/motion.h"
 #include "core/sprite.h"
 #include "core/ui.h"
+#include "domains/games/games_dots_shelf.h"
 #include "domains/games/games_facts.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_jump.h"
@@ -19,6 +20,9 @@
 #include "domains/games/games_ports.h"
 #include "domains/games/games_sysart.h"
 #include "domains/games/games_wall.h"
+
+#include <stdio.h>
+#include <string.h>
 
 #define SG_COLS  4
 #define SG_GAP   20
@@ -45,7 +49,8 @@ int games_sysgrid_on_action(input_action_t act, int *tab) {
     if (act == ACT_BACK) return SG_LEAVE;
     if (act == ACT_CONFIRM) return n > 0 ? SG_OPEN : SG_NONE;
     if (act == ACT_CTX) return games_sysgrid_x_ports(t) || games_jump_get()->ok ? SG_X : SG_NONE;   /* X: portmaster, else resume */
-    if (act == ACT_LEFT && t > 0) --t;
+    if (ui_dots()) t = gd_shelf_move(act, t);
+    else if (act == ACT_LEFT && t > 0) --t;
     else if (act == ACT_RIGHT && t < n - 1) ++t;
     else if (act == ACT_UP && t >= SG_COLS) t -= SG_COLS;
     else if (act == ACT_DOWN && (t / SG_COLS) < (n - 1) / SG_COLS) t = t + SG_COLS < n ? t + SG_COLS : n - 1;
@@ -69,9 +74,30 @@ static const char *tile_state(int con) {
 
 const char *games_sysgrid_hint(int tab) {
     if (games_sysgrid_x_ports(tab)) return "[A] Open  [X] PortMaster  [Y] Options  [B] Back";
+    if (games_wall_tab_con(tab) == WALL_TAB_REFRESH) return "[A] Refresh  [Y] Options  [B] Back";
     const games_jump_t *j = games_jump_get();
     if (!j->ok) return "[A] Open  [Y] Options  [B] Back";
     return j->saved ? "[A] Open  [X] Resume  [Y] Options  [B] Back" : "[A] Open  [X] Last Game  [Y] Options  [B] Back";
+}
+
+/* Shelf: the game X starts, "<title> · 2 h ago", cut here: the hint bar does not cut by width. */
+const char *games_sysgrid_last(const app_ctx_t *ctx, int tab) {
+    static char m[64];
+    const games_jump_t *j = games_jump_get();
+    if (!j->ok || games_sysgrid_x_ports(tab)) return NULL;
+    const char *title = games_lib_roms(j->con, NULL)[j->idx].title;
+    font_ctx_t *f = app_font(ctx);
+    char t[44];
+    int px = ui_m()->hint_meta_px;
+    snprintf(t, sizeof(t), "%.40s", title);
+    size_t l = strlen(t);
+    if (strlen(title) > l || font_measure(f, t, px, FONT_MEDIUM) > 200)
+        do {   /* one letter less, never half of one, until it fits with its dots */
+            do --l; while (l > 0 && ((unsigned char)t[l] & 0xC0) == 0x80);
+            snprintf(t + l, sizeof(t) - l, "...");
+        } while (l > 1 && font_measure(f, t, px, FONT_MEDIUM) > 200);
+    snprintf(m, sizeof(m), "%s%s%.14s", t, j->ago[0] ? " \xC2\xB7 " : "", j->ago);
+    return m;
 }
 
 /* The system's name under its picture: one line, on every tile (user decision 2026-12-22). */
@@ -98,7 +124,7 @@ static void draw_tile(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, 
     if (!games_sysart_draw(r, con, (SDL_Rect){x + (SG_TW - SG_IC) / 2, y + SG_IY, SG_IC, SG_IC}))
         games_icon_draw_box(r, games_icon_for_tab_con(con), SG_TW - 64, 96, x + 32, y + SG_IY + (SG_IC - 96) / 2, th->text);
     draw_name(r, f, th, x, y, con, foc);
-    if (state)   /* fixed 20 px: the longest one just fits the tile */
+    if (state && y + SG_TH * 2 / 3 < ui_content_bot())   /* not alone at the edge; fixed 20 px: the longest one just fits the tile */
         glook_sticker(r, f, x + SG_TW - 10, y + 4, state, 20, th->play, th->play_fg, 0, 3);
 }
 

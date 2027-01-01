@@ -8,6 +8,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_sys.h"
 #include "domains/settings/settings_ctrl.h"
+#include "domains/settings/settings_dots.h"
+#include "core/dots.h"
 #include "core/clock.h"
 #include "core/dev_mode.h"
 #include "core/kb.h"
@@ -155,6 +157,13 @@ static void when_text(time_t when, char *out, size_t cap) {
     else snprintf(out, cap, "Measured %ld days ago", ago / 86400);
 }
 
+static void bar(SDL_Renderer *r, const theme_t *th, int x, int y, int w, double part) {
+    if (!ui_dots()) { kb_progress(r, th, x, y, w, part); return; }
+    int cols = w / 13, n = (int)(part * cols + 0.5);
+    if (part > 0 && n < 1) n = 1;
+    dots_field(r, x, y - 1, cols, 1, n > cols ? cols : n, (float)w / (float)cols, 0.76f, th->text, th->track);
+}
+
 void stor_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -185,7 +194,7 @@ void stor_render(app_ctx_t *ctx, SDL_Renderer *r) {
     snprintf(line, sizeof(line), "%s free", a);
     font_draw_right(f, r, line, x + w, kb_ty(hy, vp), vp, FONT_SEMIBOLD,
                     g_free < 500LL * 1024 * 1024 ? th->danger_ink : th->text);
-    kb_progress(r, th, x, y + (con ? 84 : 76), w, g_total > 0 ? (double)used / (double)g_total : 0.0);
+    bar(r, th, x, y + (con ? 84 : 76), w, g_total > 0 ? (double)used / (double)g_total : 0.0);
 
     /* 2 x 4 grid: 7 categories + other (used minus the categories). */
     long long other = used;
@@ -199,10 +208,10 @@ void stor_render(app_ctx_t *ctx, SDL_Renderer *r) {
         if (res.valid) {
             sys_fmt_bytes(v, a, sizeof(a));
             font_draw_tnum_right(f, r, a, cx + cw, kb_ty(cy + 22, vp), vp, FONT_MEDIUM, th->text);
-            kb_progress(r, th, cx, cy + 44, cw, used > 0 ? (double)v / (double)used : 0.0);
+            bar(r, th, cx, cy + 44, cw, used > 0 ? (double)v / (double)used : 0.0);
         } else {
             font_draw_right(f, r, "\xE2\x80\xA6", cx + cw, kb_ty(cy + 22, vp), vp, FONT_MEDIUM, th->muted);
-            kb_progress(r, th, cx, cy + 44, cw, 0.0);
+            bar(r, th, cx, cy + 44, cw, 0.0);
         }
     }
 

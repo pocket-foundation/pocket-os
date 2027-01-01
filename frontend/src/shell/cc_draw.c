@@ -3,7 +3,7 @@
  * both interfaces, sizes from ui_m(). Calm rules: one surface per item, no
  * outlines, one ink; a switch that is on shows it by the colour of its round
  * icon, so it reads the same with the focus plate on it. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "domains/media/media_session.h"
 #include "domains/settings/settings_net.h"
 #include "core/clock.h"
@@ -105,7 +105,7 @@ void cc_draw_all(app_ctx_t *ctx, SDL_Renderer *r) {
     SDL_Rect q = cc_rect(ctx->quick_sel);
     for (int it = 0; it < CC_SHOWN; ++it) {
         SDL_Rect b = cc_rect(it);
-        if (b.w > 0) kb_row(r, th, b.x, b.y, b.w, b.h, 0);
+        if (b.w > 0 && it != CC_MODE) kb_row(r, th, b.x, b.y, b.w, b.h, 0);   /* that one is only in the new look */
     }
     kb_focus_slide(r, th, &slide, q.x, q.y, q.w, q.h);
     ctx->brightness = sys_hw_get_brightness();
@@ -137,11 +137,12 @@ static int      g_was_open;
 
 void cc_open_anim(void) {
     motion_set(&g_open_mo, 0.0f);
-    motion_to(&g_open_mo, 1.0f, MO_SHEET);
+    if (ui_dots()) motion_set(&g_open_mo, 1.0f);   /* a page: there at once, it never slides over the hint bar */
+    else motion_to(&g_open_mo, 1.0f, MO_SHEET);
     g_was_open = 1;
     cc_backdrop_anim_start();
 }
-void cc_close_anim(void) { motion_set(&g_open_mo, 1.0f); motion_to(&g_open_mo, 0.0f, MO_SHEET_OUT); cc_backdrop_anim_start(); }
+void cc_close_anim(void) { if (ui_dots()) { motion_set(&g_open_mo, 0.0f); return; } motion_set(&g_open_mo, 1.0f); motion_to(&g_open_mo, 0.0f, MO_SHEET_OUT); cc_backdrop_anim_start(); }
 int  cc_close_animating(void) { return motion_running(&g_open_mo) && g_open_mo.to == 0.0f; }
 
 /* 0 = closed, 1 = opening or closing (p = progress, dy = panel drop), 2 = at rest. */
@@ -162,18 +163,21 @@ void cc_panel_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     if (ctx->quick_sel == CC_ART && !shell_art_cc_visible()) ctx->quick_sel = CC_SETTINGS;
     if (!cc_backdrop_panel_kept()) {   /* at rest the empty panel is part of the kept backdrop */
         SDL_Rect pr = cc_panel_rect();
-        if (ui_console()) draw_rrect(r, pr.x, pr.y, pr.w, pr.h, ui_m()->panel_r, (SDL_Color){18, 20, 30, 236});
+        if (ui_dots()) draw_rect(r, pr.x, pr.y, pr.w, pr.h, th->bg);
+        else if (ui_console()) draw_rrect(r, pr.x, pr.y, pr.w, pr.h, ui_m()->panel_r, (SDL_Color){18, 20, 30, 236});
         else kb_panel_box(r, th, pr.x, pr.y, pr.w, pr.h);
         cc_backdrop_keep(ctx, r);
     }
     prof_mark("cc:panel");
+    if (ctx->notif_open && ui_dots()) { cc_dots_notes(ctx, r); return; }
     if (ctx->notif_open) { notify_render(ctx, r); return; }
     SDL_Rect left = cc_col_rect(0);
-    header(ctx, r, cc_list_open());
+    if (!ui_dots()) header(ctx, r, cc_list_open());
     if (cc_list_open()) {   /* the music list takes the left column up to the panel's top */
-        int y = cc_panel_rect().y + 14;
+        int y = ui_dots() ? left.y : cc_panel_rect().y + 14;
         media_quick_render(ctx, r, (SDL_Rect){left.x, y, left.w, left.y + left.h - y});
-    } else cc_draw_all(ctx, r);
+    } else if (ui_dots()) cc_dots_draw(ctx, r);
+    else cc_draw_all(ctx, r);
     media_card_draw(ctx, r, cc_col_rect(1), cc_list_open());
     prof_mark("cc:tiles");
 }

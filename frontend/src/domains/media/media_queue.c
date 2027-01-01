@@ -9,6 +9,7 @@
  * closes. A video of a mixed queue (Files folder, playlist) shows the same
  * daemon queue as music, songs and videos together (§4). */
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/sprite.h"
 #include "domains/media/media_pl.h"
 #include "domains/media/media_session.h"
@@ -99,6 +100,7 @@ void media_queue_on_action(app_ctx_t *ctx, input_action_t act, int is_music) {
 }
 
 const char *media_queue_hint(int is_music) {
+    if (ui_dots()) return md_queue_hint(dq(is_music));
     if (!dq(is_music)) return "[Up/Down] Select  [A] Play  [B] Close";
     if (g_mui.queue_move) return "[Up/Down] Move  [A] Put Here  [B] Put Back";
     if (g_mui.queue_sel == -2) return "[A] Clear Up Next  [Left/Right] Choose  [Down] Songs  [B] Close";
@@ -160,6 +162,14 @@ static int head_key(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const cha
     return kw;
 }
 
+/* The new Console UI's page: the same checks as below, then its own drawing. */
+static void dots_page(app_ctx_t *ctx, SDL_Renderer *r, int is_music, int total, int cur) {
+    if (g_mui.queue_sel >= total) g_mui.queue_sel = total - 1;
+    if (g_mui.queue_sel < 0 && total <= 0) g_mui.queue_sel = 0;
+    if (g_mui.queue_move && (g_mui.queue_from >= total || g_mui.queue_sel < 0)) g_mui.queue_move = 0;
+    md_queue_render(ctx, r, is_music, is_music ? q_src : NULL, total, cur);
+}
+
 void media_queue_render(app_ctx_t *ctx, SDL_Renderer *r, int is_music) {
     is_music = dq(is_music);
     const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
@@ -174,6 +184,7 @@ void media_queue_render(app_ctx_t *ctx, SDL_Renderer *r, int is_music) {
     const int x = con ? 62 : 132, w = con ? 900 : 760;
     const int h = con ? head + shown * (rh + gap) - gap + 24 : 520, y = con ? top + (KB_CONTENT_H - top - h) / 2 : 96;
     const int tpx = ui_title_px(), mpx = ui_meta_px(), hy = y + (con ? 44 : 40);
+    if (ui_dots()) { dots_page(ctx, r, is_music, total, cur); return; }
     if (con) kb_panel_box(r, th, x, y, w, h);
     else kb_panel(r, th, x, y, w, h);
     font_draw(f, r, "Up next", x + 28, kb_ty(hy, tpx), tpx, FONT_BOLD, th->text);

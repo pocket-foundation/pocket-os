@@ -6,7 +6,7 @@
  * cache folder, files_rpics.c) and the Wi-Fi gate. Everything starts from a key press:
  * no background listing; "find on this network" (files_rnet_disc.c) searches
  * only when picked. Drawing: files_rnet_draw.c. */
-#include "domains/files/files_priv.h"
+#include "domains/files/files_dots.h"
 #include "domains/files/files_netfs.h"
 #include "domains/media/media_session.h"
 #include "core/open_request.h"
@@ -72,6 +72,10 @@ int fs_rnet_action(app_ctx_t *ctx, input_action_t act) {
     int n = fs_rn_n + 2;   /* + "find on this network", "add server" */
     if (act == ACT_UP)   { fs_rn_sel = (fs_rn_sel + n - 1) % n; return 1; }
     if (act == ACT_DOWN) { fs_rn_sel = (fs_rn_sel + 1) % n; return 1; }
+    if (ui_dots() && fs_rn_n == 0) {   /* no list yet: one page, A looks for servers, X adds one by its address */
+        if (act == ACT_CTX) { fs_form_open(NULL); return 1; }
+        fs_rn_sel = 0;
+    }
     if (act == ACT_CTX && fs_rn_sel < fs_rn_n) { fs_form_open(fs_rn_list[fs_rn_sel].id); return 1; }
     if (act != ACT_CONFIRM) return 0;
     if (fs_rn_sel == fs_rn_n) fs_disc_start();

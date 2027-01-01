@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #pragma once
+#include <stddef.h>
 /* Fast forward: its speed, whether it was left on, and the "» 3x" mark in the game.
  *
  * One speed (2x, 3x or 4x; 3x unless changed; settings.conf game_ff_speed) for both
@@ -17,6 +18,7 @@
 int  games_ff_speed(void);            /* 2..4, the chosen speed */
 void games_ff_step(int dir);          /* one step slower / faster (no wrap), remembered */
 int  games_ff_on(void);               /* left on from the pause menu */
+void games_ff_value(char *out, size_t cap);   /* "4x", "On · 4x", "Up to 4x, now 2.5x" */
 void games_ff_set_on(app_ctx_t *ctx, int on);   /* with its toast; ctx NULL = quietly */
 /* Once a frame before retroarch_tick: hold = the shortcut is down, run = the game moves forward now. */
 void games_ff_frame(int hold, int run);

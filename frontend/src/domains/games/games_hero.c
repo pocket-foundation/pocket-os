@@ -4,8 +4,10 @@
 #include "core/dev_mode.h"
 #include "core/fun.h"
 #include "core/motion.h"
+#include "core/ui.h"
 #include "domains/games/games_cover.h"
 #include "domains/games/games_cover_job.h"
+#include "domains/games/games_dots.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_look.h"
 #include "domains/games/games_spot.h"
@@ -223,10 +225,17 @@ void games_hero_draw(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, 
 
 void games_hero_icon(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, SDL_Rect box, int icon) {
     SDL_Rect q = {box.x + (box.w - icon) / 2, box.y + (box.h - icon) / 2, icon, icon};
+    if (ui_dots()) { gd_tag_box(r, th, q, 20, rom->con); return; }   /* no pictures of consoles there */
     if (!games_sysart_draw(r, rom->con, q)) games_icon_draw_box(r, games_icon_for_con(rom->con), icon, icon * 6 / 10, q.x, q.y + icon / 5, th->text);
 }
 
+int games_hero_shows(int *w, int *h) {
+    if (g_show == SHOW_ART) { *w = H.w; *h = H.h; }
+    return g_show;
+}
+
 void games_hero_gone(void) { g_at.on = 0; }
+void games_hero_stands(const char *path, SDL_Rect box) { snprintf(g_at.path, sizeof(g_at.path), "%s", path); g_at.at = box; g_at.on = 1; }
 
 int games_hero_at(const char *path, SDL_Rect *out) {
     if (!g_at.on || strcmp(g_at.path, path)) return 0;

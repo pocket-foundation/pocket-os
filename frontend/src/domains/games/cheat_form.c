@@ -2,6 +2,7 @@
 /* Own-code form (docs/ux/cheats.md §4.6, §6): name, code with a per-system
  * format hint and a soft shape check (warns, never blocks), "turn it on now",
  * save. B with changes asks "discard this code?". */
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_cheats_priv.h"
 #include "core/icons.h"
 #include "core/osk.h"
@@ -33,6 +34,7 @@ static const struct { const char *sys, *label, *hint, *shapes[6]; } FMT[] = {
     {"gba", "GBA", "GameShark, Action Replay or CodeBreaker (xxxxxxxx yyyyyyyy)", {"HHHHHHHH HHHHHHHH", "HHHHHHHHHHHHHHHH", "HHHHHHHH HHHH"}},
     {"psx", "PlayStation", "GameShark (xxxxxxxx yyyy)", {"HHHHHHHH HHHH"}},
     {"dreamcast", "Dreamcast", "GameShark or CodeBreaker (xxxxxxxx yyyyyyyy)", {"HHHHHHHH HHHHHHHH", "HHHHHHHHHHHHHHHH"}},
+    {"saturn", "Saturn", "Action Replay (xxxxxxxx yyyy)", {"HHHHHHHH HHHH", "HHHHHHHHHHHH"}},
     {"psp", "PSP", "CWCheat (0xXXXXXXXX 0xYYYYYYYY)", {"0XHHHHHHHH 0XHHHHHHHH", "HHHHHHHH HHHHHHHH", "_L 0XHHHHHHHH 0XHHHHHHHH"}},
 };
 
@@ -161,7 +163,41 @@ const char *gc_form_hint(void) {
     return "[A] Change  [START] Save  [B] Cancel";
 }
 
+static void hint_text(char *s, size_t cap) {
+    int fi = fmt_at();
+    if (F.warn_shape) snprintf(s, cap, "This doesn't look like a %s code. Save anyway?", fi >= 0 ? FMT[fi].label : cheat_store_sys());
+    else if (fi >= 0) snprintf(s, cap, "%s: %s. Join several with +", FMT[fi].label, FMT[fi].hint);
+    else snprintf(s, cap, "Raw code (address:value). Join several with +");
+}
+
+static void form_dots(app_ctx_t *ctx, SDL_Renderer *r) {   /* the new look */
+    static const char *const lbl[] = {"Name", "Code", "Turn it on now", "Save"};
+    dk_t k = gd_kit(ctx, r);
+    char hint[200], ph[24];
+    int over = F.osk || F.discard, y = 80, rh = ui_px(66);
+    if (over) kb_focus_suppress(1);
+    gd_page(&k);
+    dk_head(&k, F.entry >= 0 ? "Edit code" : "Add a code", NULL);
+    snprintf(ph, sizeof(ph), "My code %d", cheat_store_mine_count() + 1);
+    for (int i = 0; i < rows(); ++i) {
+        int id = row_id(i);
+        SDL_Rect q = {12, y, 1000, rh - 6};
+        const char *v = id == FR_NAME ? (F.name[0] ? F.name : ph) : id == FR_CODE ? (F.code[0] ? F.code : "Not typed yet") : NULL;
+        dk_row(&k, q, &(dk_row_t){.label = lbl[id], .value = v, .go = v != NULL, .pic = id == FR_SAVE ? "save" : NULL}, i == F.sel, i == rows() - 1);
+        if (id == FR_ON) gd_switch(&k, F.on_now, q.x + q.w - 18, y + q.h / 2, i == F.sel);
+        y += rh;
+        if (id != FR_CODE) continue;
+        hint_text(hint, sizeof(hint));
+        y += 6 + dk_text(&k, hint, 30, y + 6, 960, 19, 2, FONT_MEDIUM, F.warn_shape ? k.th->danger_ink : k.th->muted) + 20;
+    }
+    if (over) kb_focus_suppress(0);
+    gd_hints(ctx, r, gc_form_hint(), NULL);
+    if (F.osk) osk_draw(ctx, r);
+    else if (F.discard) dk_ask(&k, "Discard this code?", "What you typed is gone then.", "Keep editing", "Discard", !F.discard_sel, 1);
+}
+
 void gc_form_draw(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { form_dots(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();
@@ -173,10 +209,8 @@ void gc_form_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     snprintf(crumb, sizeof(crumb), "\xE2\x80\xBA %s \xC2\xB7 paused \xC2\xB7 %.140s", F.entry >= 0 ? "Edit code" : "Add a code", g_gc.title);
     gc_band(ctx, r, "Cheats", crumb, NULL, 0);
     snprintf(ph, sizeof(ph), "My code %d", cheat_store_mine_count() + 1);
-    int fi = fmt_at(), y = KB_TABS_Y + 6, lw = m->console ? 150 : 110;
-    if (F.warn_shape) snprintf(hint, sizeof(hint), "This doesn't look like a %s code. Save anyway?", fi >= 0 ? FMT[fi].label : cheat_store_sys());
-    else if (fi >= 0) snprintf(hint, sizeof(hint), "%s: %s. Join several with +", FMT[fi].label, FMT[fi].hint);
-    else snprintf(hint, sizeof(hint), "Raw code (address:value). Join several with +");
+    int y = KB_TABS_Y + 6, lw = m->console ? 150 : 110;
+    hint_text(hint, sizeof(hint));
     for (int i = 0; i < rows(); ++i) {
         int id = row_id(i), foc = i == F.sel && !over, h = id == FR_SAVE ? m->key_h : L.row_h, cy = y + h / 2;
         if (id == FR_SAVE) {

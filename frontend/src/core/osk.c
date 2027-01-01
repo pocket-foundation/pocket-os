@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* On-screen keyboard (core/osk.h). Moved from settings_osk.c so games may use it. */
 #define _POSIX_C_SOURCE 200809L
-#include "core/osk.h"
+#include "core/osk_priv.h"
 #include "core/kb.h"
 #include "core/ui.h"
 
@@ -31,12 +31,13 @@ static char g_msg[96];
 static int g_msg_err, g_password, g_allow_empty, g_maxlen, g_minlen, g_shift, g_sym, g_reveal;
 static int g_r = 1, g_c = 0;        /* rows 0..3 grid, 4 = function row */
 static Uint32 g_last_typed;
+static int g_page;                  /* drawn as a page in this frame (new look) */
 
 static int nfunc(void) { return g_password ? 6 : 5; }
 static int func_id(int k) { return (!g_password && k >= F_SHOW) ? F_JOIN : k; }   /* plain text has no show key */
 static int func_pitch(void) { return g_password ? 125 : 150; }
 
-static char key_char(int row, int col) {
+char osk_char(int row, int col) {
     if (row == 0) return "1234567890"[col];
     return k_rows[g_sym ? L_SYM : (g_shift ? L_SHIFT : L_LOWER)][row - 1][col];
 }
@@ -58,6 +59,7 @@ void osk_open_cfg(const osk_cfg_t *c, const char *initial, const char *msg, int 
     snprintf(g_submit, sizeof(g_submit), "%s", c->submit ? c->submit : "Done");
     snprintf(g_short, sizeof(g_short), "%s", c->short_msg ? c->short_msg : "");
     snprintf(g_hint, sizeof(g_hint), "[A] type  [X] delete  [Y] shift  [L1 R1] symbols  [START] %s  [B] cancel", g_submit);
+    if (ui_dots()) snprintf(g_hint, sizeof(g_hint), "[A] Type  [B] Cancel");   /* the keys name their buttons */
     snprintf(g_text, sizeof(g_text), "%.*s", g_maxlen, initial ? initial : "");
     snprintf(g_msg, sizeof(g_msg), "%s", msg ? msg : "");
     g_msg_err = msg_err;
@@ -105,7 +107,48 @@ static int func_to_grid(int k) {
     return c < 0 ? 0 : (c > 9 ? 9 : c);
 }
 
+/* New look: letters at the left, the other keys in a column at the right (columns 10 and 11). */
+int osk_side_n(int row) { return row == 1 || (row == 2 && g_password) ? 2 : 1; }
+static int side_id(int row, int k) {
+    static const int id[4][2] = {{F_SPACE, F_SPACE}, {F_SHIFT, F_DELETE}, {F_LAYER, F_SHOW}, {F_JOIN, F_JOIN}};
+    return id[row][k];
+}
+const char *osk_side(int row, int k, const char **button) {
+    static const char *const key[] = {[F_SHIFT] = "Y", [F_LAYER] = "L1", [F_SPACE] = "", [F_DELETE] = "X", [F_SHOW] = "", [F_JOIN] = "START"};
+    int id = side_id(row, k);
+    *button = key[id];
+    return id == F_SHIFT ? "Capital" : id == F_LAYER ? (g_sym ? "Letters" : "Symbols") : id == F_SPACE ? "Space"
+         : id == F_DELETE ? "Delete" : id == F_SHOW ? (g_reveal ? "Hide" : "Show") : g_submit;
+}
+void osk_view(osk_view_t *v) {
+    *v = (osk_view_t){g_title, g_place, g_submit, g_msg, g_msg_err, g_password, g_shift, g_sym, g_reveal, g_r, g_c};
+}
+void osk_frame_begin(void) { g_page = 0; }
+int osk_is_page(void) { return g_page; }
+
+static osk_event_t press(int id) {
+    switch (id) {
+    case F_SHIFT:  g_shift = !g_shift; break;
+    case F_LAYER:  g_sym = !g_sym; break;
+    case F_SPACE:  type_char(' '); break;
+    case F_DELETE: del_char(); break;
+    case F_SHOW:   g_reveal = !g_reveal; break;
+    case F_JOIN:   return submit();
+    }
+    return OSK_NONE;
+}
+
 osk_event_t osk_action(input_action_t act) {
+    if (ui_dots()) {
+        int n = 10 + osk_side_n(g_r);
+        if (act == ACT_LEFT || act == ACT_RIGHT) { g_c = (g_c + (act == ACT_LEFT ? n - 1 : 1)) % n; return OSK_NONE; }
+        if (act == ACT_UP || act == ACT_DOWN) {
+            g_r = (g_r + (act == ACT_UP ? 3 : 1)) % 4;
+            if (g_c >= 10 + osk_side_n(g_r)) g_c = 9 + osk_side_n(g_r);
+            return OSK_NONE;
+        }
+        if (act == ACT_CONFIRM && g_c >= 10) return press(side_id(g_r, g_c - 10));
+    }
     int cols = (g_r == 4) ? nfunc() : 10;
     switch (act) {
     case ACT_BACK: return OSK_CANCEL;
@@ -125,22 +168,14 @@ osk_event_t osk_action(input_action_t act) {
     case ACT_CONFIRM: break;
     default: return OSK_NONE;
     }
-    if (g_r < 4) { type_char(key_char(g_r, g_c)); return OSK_NONE; }
-    switch (func_id(g_c)) {
-    case F_SHIFT:  g_shift = !g_shift; break;
-    case F_LAYER:  g_sym = !g_sym; break;
-    case F_SPACE:  type_char(' '); break;
-    case F_DELETE: del_char(); break;
-    case F_SHOW:   g_reveal = !g_reveal; break;
-    case F_JOIN:   return submit();
-    }
-    return OSK_NONE;
+    if (g_r < 4) { type_char(osk_char(g_r, g_c)); return OSK_NONE; }
+    return press(func_id(g_c));
 }
 
 const char *osk_hint(void) { return g_hint; }
 
 /* Masked (or plain) field text; keeps the end visible when it overflows. */
-static void field_text(font_ctx_t *f, char *out, size_t cap, int avail, int px) {
+void osk_shown(font_ctx_t *f, char *out, size_t cap, int avail, int px) {
     size_t n = strlen(g_text), o = 0;
     int show_last = g_last_typed && SDL_GetTicks() - g_last_typed < 1500u;
     for (size_t i = 0; i < n && o + 4 < cap; ++i) {
@@ -191,7 +226,7 @@ static void con_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     int cw = font_draw_tnum_right(f, r, cnt, x0 + iw - 22, kb_ty(fy + fh / 2, m->meta_px), m->meta_px, FONT_MEDIUM, th->muted);
     int avail = iw - 44 - cw - 22;
     if (g_text[0]) {
-        field_text(f, shown, sizeof(shown), avail, tpx);
+        osk_shown(f, shown, sizeof(shown), avail, tpx);
         font_draw(f, r, shown, x0 + 22, kb_ty(fy + fh / 2, tpx), tpx, FONT_MEDIUM, th->text);
     } else {
         font_draw_ellipsis(f, r, g_place, x0 + 22, kb_ty(fy + fh / 2, tpx), avail, tpx, FONT_MEDIUM, th->muted);
@@ -205,7 +240,7 @@ static void con_draw(app_ctx_t *ctx, SDL_Renderer *r) {
             for (int col = 0; col < 10; ++col) {
                 int foc = g_r == row && g_c == col;
                 if (foc != pass) continue;
-                char lbl[2] = {key_char(row, col), 0};
+                char lbl[2] = {osk_char(row, col), 0};
                 con_key(ctx, r, x0 + col * kp, gy + row * pitch_y, kw, kh, lbl, ui_px(28), KEY_ALPHA, foc);
             }
     int n = nfunc(), fp = (iw + 10) / n, fw = fp - 10, ky = gy + 4 * pitch_y;
@@ -219,6 +254,7 @@ static void con_draw(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 void osk_draw(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { g_page = 1; osk_dots_draw(ctx, r); return; }
     if (ui_console()) { con_draw(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -230,7 +266,7 @@ void osk_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     int cw = font_draw_tnum_right(f, r, cnt, PX + 28 + 744 - 18, kb_ty(PY + 92, 16), 16, FONT_MEDIUM, th->muted);
     int avail = 744 - 36 - cw - 18;
     if (g_text[0]) {
-        field_text(f, shown, sizeof(shown), avail, 22);
+        osk_shown(f, shown, sizeof(shown), avail, 22);
         font_draw(f, r, shown, PX + 46, kb_ty(PY + 92, 22), 22, FONT_MEDIUM, th->text);
     } else {
         font_draw_ellipsis(f, r, g_place, PX + 46, kb_ty(PY + 92, 22), avail, 22, FONT_MEDIUM, th->muted);
@@ -240,7 +276,7 @@ void osk_draw(app_ctx_t *ctx, SDL_Renderer *r) {
                            g_msg_err ? th->danger_ink : th->muted);
     for (int row = 0; row < 4; ++row)
         for (int col = 0; col < 10; ++col) {
-            char lbl[2] = {key_char(row, col), 0};
+            char lbl[2] = {osk_char(row, col), 0};
             key(ctx, r, PX + 28 + col * 75, GRID_Y + row * 78, 70, lbl, 22, KEY_ALPHA, g_r == row && g_c == col);
         }
     int fw = g_password ? 120 : 145;

@@ -8,6 +8,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/settings/settings_sys.h"
 #include "domains/settings/settings_ctrl.h"
+#include "domains/settings/settings_dots.h"
+#include "core/dots.h"
 #include "core/kb.h"
 #include "core/types.h"
 
@@ -167,9 +169,36 @@ static void draw_kofi(app_ctx_t *ctx, SDL_Renderer *r) {
     kb_wrap(r, f, "Scan the code with your phone to support PocketOS. Thank you!", tx, ty + tp + 20, w, bp, lh, 4, FONT_MEDIUM, th->muted);
 }
 
+/* The new look: facts and the two pages at the left, the name, the version and the code on a tile at the right. */
+static void draw_dots(app_ctx_t *ctx, SDL_Renderer *r) {
+    const theme_t *th = app_theme(ctx);
+    font_ctx_t *f = app_font(ctx);
+    const struct { const char *k, *v; } rows[7] = {{"Version", g_ver}, {"Handheld", DEV_NAME}, {"Build", g_build}, {"System slot", g_slot},
+                                                   {"Card", g_card}, {"Support PocketOS", NULL}, {"Licences", NULL}};
+    int lp = pn_label_px(), vp = pn_value_px(), x = 12, w = 620, h = PNL_ROW_H;
+    settings_dots_page(ctx, r, "About", NULL);
+    for (int i = 0; i < 7; ++i) {
+        int y = PNL_LIST_Y + i * PNL_PITCH, cy = y + h / 2, foc = i == 5 + g_sel, rx = x + w - 18;
+        settings_dots_plate(r, th, x, y, w, h, foc);
+        int lw = font_draw(f, r, rows[i].k, x + 18, kb_ty(cy, lp), lp, FONT_SEMIBOLD, kb_row_fg(th, foc));
+        if (!rows[i].v) { settings_dots_arrow(r, rx, cy, 1, kb_row_fg(th, foc)); continue; }
+        int room = w - 36 - lw - 20, vw = font_measure(f, rows[i].v, vp, FONT_MEDIUM);
+        if (vw > room) vw = room;
+        font_draw_ellipsis(f, r, rows[i].v, rx - vw, kb_ty(cy, vp), vw + 1, vp, FONT_MEDIUM, th->muted);
+    }
+    int tx = 644, tw = 374, cx = tx + tw / 2, q = 8, qs = kofi_qr_size(q);
+    draw_rrect(r, tx, PNL_LIST_Y - 4, tw, KB_CONTENT_H - PNL_LIST_Y - 6, 20, th->surface);
+    dots_text(r, "PocketOS", tx + 24, 100, 6, th->text, DOTS_LEFT);
+    dots_text(r, g_ver, tx + 24, 164, 6, th->muted, DOTS_LEFT);
+    kofi_qr(r, cx - qs / 2, 236, q);
+    font_draw_center(f, r, KOFI_TEXT, cx, kb_ty(236 + qs + 36, lp), lp, FONT_SEMIBOLD, th->text);
+    font_draw_center(f, r, "Scan it with your phone", cx, kb_ty(236 + qs + 36 + lp + 10, vp), vp, FONT_MEDIUM, th->muted);
+}
+
 void about_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
+    if (g_view == 0 && ui_dots()) { draw_dots(ctx, r); return; }
     if (g_view == 0) {
         ctrl_panel(ctx, r, "About", NULL);
         int rows = PNL_Y + PNL_H - 14 - 2 * PNL_PITCH, pitch = (rows - 10 - PNL_LIST_Y) / 5, y = PNL_LIST_Y + pitch / 2;

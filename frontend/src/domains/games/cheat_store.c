@@ -4,6 +4,7 @@
 #include "domains/games/cheat_store.h"
 #include "domains/games/cheat_store_priv.h"
 #include "domains/games/cheat_psp_id.h"
+#include "domains/games/cheat_sat_id.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -142,20 +143,34 @@ static void auto_match(void) {
         n = cheat_db_lookup(S.sys, key, rows, 32);
         sure = !psp;
     }
+    int sat = strcmp(S.sys, "saturn") == 0;
+    char stem[sizeof(S.stem) + 12];
+    snprintf(stem, sizeof(stem), "%s%s", S.stem, sat ? cheat_sat_region(S.path) : "");   /* the disc knows, whatever its file is called */
     if (n > 0) {
         for (int left = n; left > 0 && S.ncand < CS_CANDS; --left) {   /* best first: the auto pick, then by rank */
-            int b = cheat_db_best(S.stem, rows, left);
+            int b = cheat_db_best(stem, rows, left);
             S.cand[S.ncand] = rows[b];
             S.cand[S.ncand++].close = !sure;
             rows[b] = rows[left - 1];
         }
-        /* dreamcast codes are places in memory, other ones in each region: only the same region is taken automatically */
-        if (strcmp(S.sys, "dreamcast") == 0 && !cheat_db_same_release(S.stem, S.cand[0].name)) sure = 0;
+        /* dreamcast and saturn codes are places in memory, other ones in each region: only the same region is taken automatically */
+        if ((sat || strcmp(S.sys, "dreamcast") == 0) && !cheat_db_same_release(stem, S.cand[0].name)) sure = 0;
         for (int i = 0; !sure && i < S.ncand; ++i) S.cand[i].close = 1;
         if (sure) snprintf(S.file, sizeof(S.file), "%s", S.cand[0].name);
         return;
     }
     S.ncand = cheat_db_fuzzy(S.sys, key, S.cand, CS_CANDS);   /* never auto-applied */
+}
+
+const char *cheat_store_other_region(void) {
+    static const char *const R[3][2] = {{"(USA", "American"}, {"(Europe", "European"}, {"(Japan", "Japanese"}};
+    const char *own = strcmp(S.sys, "saturn") == 0 ? cheat_sat_region(S.path) : strcmp(S.sys, "dreamcast") == 0 ? strchr(S.stem, '(') : "";
+    for (int r = 0; own && S.ncand && r < 3; ++r) {
+        if (!strstr(own, R[r][0])) continue;
+        for (int i = 0; i < S.ncand; ++i) if (strstr(S.cand[i].name, R[r][0] + 1) || strstr(S.cand[i].name, "(World")) return NULL;
+        return R[r][1];
+    }
+    return NULL;
 }
 
 static int load_db(const char *name) {

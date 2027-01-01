@@ -6,7 +6,7 @@
  * delete forever; Y: put back all or empty trash. Deleting forever asks
  * first (cancel focused) and runs as a delete job on the transfer worker.
  * Storage and the 30-day rule: core/trash.h, shared with Photos. */
-#include "domains/files/files_priv.h"
+#include "domains/files/files_dots.h"
 #include "core/trash.h"
 #include "domains/files/files_xfer.h"
 #include "core/empty_state.h"
@@ -145,7 +145,7 @@ void fs_trash_action(app_ctx_t *ctx, input_action_t act) {
         if (g_n > 0) put_back(ctx, all);
         return;
     }
-    int page = 6;
+    int page = ui_dots() ? ui_rows_fit(614, FD_ROW2, 4) : 6;
     switch (act) {
     case ACT_BACK: leave(); break;
     case ACT_UP: if (g_n > 0) g_sel = (g_sel + g_n - 1) % g_n; break;
@@ -159,6 +159,7 @@ void fs_trash_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 int fs_trash_sheet(void) { return g_sheet; }
+int fs_trash_asks(void) { return g_sheet == TS_ASK; }
 int fs_trash_ksel(void) { return g_ksel; }
 int fs_trash_ask_all(void) { return g_ask_all; }
 int fs_trash_n(void) { return g_n; }
@@ -180,7 +181,7 @@ const char *fs_trash_meta(void) {
 
 /* ---- drawing ---- */
 
-static void when_text(time_t t, char *out, size_t cap) {
+void fs_trash_when(time_t t, char *out, size_t cap) {
     time_t now = time(NULL);
     struct tm a, b;
     if (!localtime_r(&t, &a) || !localtime_r(&now, &b)) { snprintf(out, cap, "Deleted"); return; }
@@ -194,18 +195,26 @@ static void when_text(time_t t, char *out, size_t cap) {
     else snprintf(out, cap, "Deleted %d %s", a.tm_mday % 100, mon[a.tm_mon % 12]);
 }
 
-/* Two keys (or the cancel / delete question) in a panel over the list. */
-static void sheet(app_ctx_t *ctx, SDL_Renderer *r) {
+/* The title and the text of the sheet that is open; returns through *all whether it is about everything. */
+void fs_trash_words(char *t, size_t tn, char *sub, size_t sn, int *whole) {
     int ask = g_sheet == TS_ASK, all = ask ? g_ask_all : g_sheet == TS_ALL;
     const trash_item_t *it = fs_trash_item(g_sel);
-    char t[FS_NAME + 48], sub[MAX_P + 32], where[MAX_P];
-    if (ask && all) snprintf(t, sizeof(t), "Empty trash?");
-    else if (ask) snprintf(t, sizeof(t), "Delete %s for good?", it ? it->name : "this");
-    else if (all) snprintf(t, sizeof(t), "Trash \xC2\xB7 %d item%s", g_n, g_n == 1 ? "" : "s");
-    else snprintf(t, sizeof(t), "%s", it ? it->name : "");
-    if (ask) snprintf(sub, sizeof(sub), "%s", all ? "Everything in the trash is deleted. This can't be undone." : "This can't be undone.");
-    else if (all) snprintf(sub, sizeof(sub), "Put everything back where it was, or delete it all.");
-    else { fs_card_path(where, sizeof(where), it ? it->orig : ""); snprintf(sub, sizeof(sub), "From %s", where); }
+    char where[MAX_P];
+    *whole = all;
+    if (ask && all) snprintf(t, tn, "Empty trash?");
+    else if (ask) snprintf(t, tn, "Delete %s for good?", it ? it->name : "this");
+    else if (all) snprintf(t, tn, "Trash \xC2\xB7 %d item%s", g_n, g_n == 1 ? "" : "s");
+    else snprintf(t, tn, "%s", it ? it->name : "");
+    if (ask) snprintf(sub, sn, "%s", all ? "Everything in the trash is deleted. This can't be undone." : "This can't be undone.");
+    else if (all) snprintf(sub, sn, "Put everything back where it was, or delete it all.");
+    else { fs_card_path(where, sizeof(where), it ? it->orig : ""); snprintf(sub, sn, "From %s", where); }
+}
+
+/* Two keys (or the cancel / delete question) in a panel over the list. */
+static void sheet(app_ctx_t *ctx, SDL_Renderer *r) {
+    int ask = g_sheet == TS_ASK, all;
+    char t[FS_NAME + 48], sub[MAX_P + 32];
+    fs_trash_words(t, sizeof(t), sub, sizeof(sub), &all);
     const kb_btn_t question[2] = {{"Cancel", KEY_ESC, 0}, {all ? "Empty trash" : "Delete", KEY_DNG, KB_BTN_ICON(ICON_TRASH)}};
     const kb_btn_t choice[2] = {{all ? "Put back all" : "Put back", KEY_ALPHA, 0},
                                 {all ? "Empty trash" : "Delete forever", KEY_DNG, KB_BTN_ICON(ICON_TRASH)}};
@@ -249,7 +258,7 @@ void fs_trash_render(app_ctx_t *ctx, SDL_Renderer *r) {
             else sprite_icon(r, ic, 24, mx + 34, y + rh / 2, fg);
             char where[MAX_P], when[40], sub[MAX_P + 64];
             fs_card_path(where, sizeof(where), it->orig);
-            when_text(it->when, when, sizeof(when));
+            fs_trash_when(it->when, when, sizeof(when));
             snprintf(sub, sizeof(sub), "%s \xC2\xB7 from %s", when, where);
             int l1 = y + rh * 36 / 100, l2 = y + rh * 70 / 100;
             font_draw_ellipsis(f, r, it->name, tx, kb_ty(l1, pp), mx + rw - 24 - tx, pp, FONT_SEMIBOLD, fg);

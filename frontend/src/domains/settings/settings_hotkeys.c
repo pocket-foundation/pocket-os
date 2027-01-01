@@ -118,7 +118,7 @@ int hotkeys_on_action(app_ctx_t *ctx, input_action_t act) {
 
 static const char *help(int row) {
     switch (row) {
-    case R_MOD:   return "The button you hold for the shortcuts below. Menu also still opens the control center on its own.";
+    case R_MOD:   return "The button you hold for the shortcuts below. Menu alone still opens the control center.";
     case R_QUIT:  return "Closes a running port at once. Built-in games quit from their pause menu.";
     case R_HOLD:  return "Holding the modifier for 2 seconds also closes a running port.";
     case R_BDOWN: case R_BUP: return "Works everywhere, also in games. A modifier shortcut is taken from the game.";

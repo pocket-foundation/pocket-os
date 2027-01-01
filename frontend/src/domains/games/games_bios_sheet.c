@@ -12,6 +12,7 @@
 #include "core/kb.h"
 #include "core/ui.h"
 #include "domains/games/games_bios.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_look.h"
 
@@ -125,7 +126,37 @@ static void ill_draw(SDL_Renderer *r, void *ud) {
 
 static int tag_w(font_ctx_t *f, const char *t) { return font_measure(f, t, ui_px(20), FONT_BOLD) + 24; }
 
+/* The new look: a page of its own, a tick for what is there and a plus for what is not. */
+static void dots(const dk_t *k) {
+    const theme_t *th = k->th;
+    int h = ui_px(56), lh = ui_px(38), px = ui_px(21), gp = ui_px(19), tot = 0, y = 86;
+    gd_page(k);
+    dk_head(k, "BIOS files", games_lib_console(g_con)->full_name);
+    dk_tile(k, (SDL_Rect){6, 78, 1012, 620});
+    y += 10 + dk_text(k, !g_launch ? "Expected on the card" : g_missing ? "This game can't start without them" : g_bad ? "Found, but not a known copy" : "Expected on the card", 34, 96, 950, 24, 1, FONT_SEMIBOLD, th->text) + 14;
+    for (int i = 0; i < g_n; ++i) tot += g_rows[i].kind == ROW_LABEL ? lh : h;
+    int room = DK_BOT - 6 - 14 - gp - 14 - y;
+    if (tot > room) { h = h * room / tot; lh = lh * room / tot; }
+    for (int i = 0; i < g_n; ++i) {
+        int kind = g_rows[i].kind, st = g_rows[i].st, cy = y + (kind == ROW_LABEL ? lh : h) / 2;
+        y += kind == ROW_LABEL ? lh : h;
+        if (kind == ROW_LABEL) { font_draw_ellipsis(k->f, k->r, g_rows[i].text, 34, kb_ty(cy + 4, gp), 950, gp, FONT_SEMIBOLD, th->muted); continue; }
+        int ok = kind == ROW_FOLDER ? st : st == BIOS_OK, opt = kind == ROW_FILE && g_rows[i].opt && st == BIOS_MISSING;
+        const char *tag = kind == ROW_FOLDER ? (st ? "Folder found" : "Not there yet") : ok ? "Found" : st == BIOS_BAD ? "Doesn't match" : opt ? "Not added" : "Not there yet";
+        if (ok) dots_pic(k->r, "tick", 52, cy, 2.6f, th->text, DOTS_CENTER);
+        else if (!opt) gd_plus(k, 52, cy, 2.6f, th->text);
+        gd_right(k, tag, 990, cy, gp, ok || opt ? FONT_MEDIUM : FONT_SEMIBOLD, ok || opt ? th->muted : th->text);
+        int w = 990 - font_measure(k->f, tag, gp, FONT_SEMIBOLD) - 20 - 84, fp = px;   /* a name to copy exactly: smaller before it is cut */
+        while (fp > 16 && font_measure(k->f, g_rows[i].text, fp, FONT_MONO) > w) --fp;
+        font_draw_ellipsis(k->f, k->r, g_rows[i].text, 84, kb_ty(cy, fp), w, fp, FONT_MONO, opt ? th->muted : th->text);
+        if (i < g_n - 1 && g_rows[i + 1].kind != ROW_LABEL) dots_line(k->r, 84, y, 906, th->track);
+    }
+    font_draw_ellipsis(k->f, k->r, g_samples ? "For a few classic games, zip stays zipped" : g_zip ? "Names must match exactly, zip stays zipped" : "Names must match exactly",
+                       34, kb_ty(DK_BOT - 6 - 14 - gp / 2, gp), 950, gp, FONT_MEDIUM, th->muted);
+}
+
 void games_bios_sheet_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
+    if (ui_dots()) { dots(&(dk_t){r, f, th}); return; }
     int tpx = ui_px(28), spx = ui_px(20), npx = ui_px(22), gpx = ui_px(20), body = 0;
     for (int i = 0; i < g_n; ++i) body += g_rows[i].kind == ROW_LABEL ? LH : RH;
     int text_h = tpx + 10 + spx + 14 + 12 + body + 14 + gpx + 6;

@@ -31,6 +31,7 @@ int ft_step(void) { return ft_px() * 3 / 2; }
 int ft_note_h(void) { return ft.trunc && !ft.notext ? (ui_meta_px()) + 24 : 0; }
 
 void ft_area(int *x, int *y, int *w, int *h) {
+    if (ui_dots()) { *x = 48; *w = SCREEN_W - 96; *y = 106 + ft_note_h(); *h = 684 - *y; return; }   /* the tile of files_dots_sheets.c */
     int top = ui_console() ? TOPBAR_H + 8 + 48 + 12 : 142;
     *x = 32 + 24; *w = SCREEN_W - 64 - 48;
     *y = top + 14 + ft_note_h(); *h = KB_CONTENT_H - 8 - 14 - *y;

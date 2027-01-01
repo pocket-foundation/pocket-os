@@ -1,0 +1,115 @@
+Fast forward: draw only the pictures that are shown
+
+The emulated CPU waited for every picture, so it was never faster than the
+renderer. The frontend now says how fast it wants to go
+(RETRO_ENVIRONMENT_GET_THROTTLE_STATE): 30 to 60 pictures a second are drawn, by
+how much time is left, the others are left out, and the vblank holds the chosen speed.
+
+--- a/core/hw/pvr/Renderer_if.cpp
++++ b/core/hw/pvr/Renderer_if.cpp
+@@ -12,6 +12,8 @@
+ #include "profiler/fc_profiler.h"
+ #include "network/ggpo.h"
+ 
++#include <algorithm>
++#include <chrono>
+ #include <mutex>
+ #include <deque>
+ #include <thread>
+@@ -652,8 +654,28 @@
+ 	return 0;
+ }
+ 
++// The time between two pictures in fast forward: shorter while there is time to spare
++std::chrono::microseconds rend_fast_gap { 33000 };
++
++// Without waiting for pictures the game would run as fast as it can: hold the chosen speed.
++static void fastForwardWait()
++{
++	const float rate = settings.input.fastForwardRate;
++	if (rate <= 0.f || !config::ThreadedRendering)
++		return;
++	using namespace std::chrono;
++	static steady_clock::time_point next;
++	const auto step = duration_cast<steady_clock::duration>(duration<float>(1.f / rate));
++	const auto now = steady_clock::now();
++	next = std::max(next + step, now - step);
++	rend_fast_gap = std::clamp(rend_fast_gap + microseconds(next > now ? -1000 : 1000), microseconds(15000), microseconds(33000));
++	if (next > now)
++		std::this_thread::sleep_for(std::min(next - now, step));
++}
++
+ void rend_vblank()
+ {
++	fastForwardWait();
+ 	if (config::EmulateFramebuffer
+ 			|| (!render_called && fb_dirty && FB_R_CTRL.fb_enable))
+ 	{
+--- a/core/hw/pvr/ta_ctx.cpp
++++ b/core/hw/pvr/ta_ctx.cpp
+@@ -5,6 +5,7 @@
+ #include "serialize.h"
+ #include "stdclass.h"
+ 
++#include <chrono>
+ #include <mutex>
+ #include <vector>
+ 
+@@ -47,6 +48,23 @@
+ static std::atomic<TA_context *> rqueue;
+ static cResetEvent frame_finished;
+ 
++// Fast forward: 30 to 60 pictures a second are drawn, more would hold the game up. What is drawn into a texture
++// may be needed for longer and is always done.
++extern std::chrono::microseconds rend_fast_gap;   // Renderer_if.cpp, the same thread
++
++static bool fastForwardSkip(TA_context *ctx)
++{
++	if (settings.input.fastForwardRate <= 0.f || !config::ThreadedRendering || ctx->rend.isRTT)
++		return false;
++	using namespace std::chrono;
++	static steady_clock::time_point last;
++	const auto now = steady_clock::now();
++	if (now - last < rend_fast_gap)
++		return true;
++	last = now;
++	return false;
++}
++
+ bool QueueRender(TA_context* ctx)
+ {
+ 	verify(ctx != 0);
+@@ -56,6 +74,8 @@
+ 	{
+ 		RenderCount++;
+ 		if (RenderCount % (config::SkipFrame + 1) != 0)
++			skipFrame = true;
++		else if (fastForwardSkip(ctx))
+ 			skipFrame = true;
+ 		else if (config::ThreadedRendering && rqueue != nullptr
+ 				&& (config::AutoSkipFrame == 0 || (config::AutoSkipFrame == 1 && SH4FastEnough)))
+--- a/core/types.h
++++ b/core/types.h
+@@ -188,6 +188,8 @@
+ 	struct {
+ 		KeyboardLayout keyboardLangId = KeyboardLayout::US;
+ 		bool fastForwardMode;
++		// Vblanks a second to aim for, and only what is shown is drawn. 0: as fast as it goes
++		float fastForwardRate = 0.f;
+ 		// The following flags are only set for arcade games
+ 		bool lightgunGame; // or touchscreen
+ 		bool keyboardGame;
+--- a/shell/libretro/libretro.cpp
++++ b/shell/libretro/libretro.cpp
+@@ -1305,6 +1305,11 @@
+ 	bool fastforward = false;
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fastforward))
+ 		settings.input.fastForwardMode = fastforward;
++	{
++		struct retro_throttle_state throttle = {};
++		const bool fast = environ_cb(RETRO_ENVIRONMENT_GET_THROTTLE_STATE, &throttle) && throttle.mode == RETRO_THROTTLE_FAST_FORWARD;
++		settings.input.fastForwardRate = fast ? throttle.rate : 0.f;
++	}
+ 
+ 	is_dupe = true;
+ 	try {

@@ -10,7 +10,7 @@
  * opens the full Music app on top, B there comes back to this menu; L1 / X /
  * R1 = prev / play-pause / next from any main row. X also toggles the page
  * bookmark straight from the reading view (eb_toggle_mark). */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_menu_priv.h"
 #include "domains/ebook/ebook_doc.h"
 #include "domains/ebook/ebook_find.h"
@@ -82,6 +82,8 @@ void eb_menu_show(void) {
     g_goto = pd_is_open() ? pd_page() + 1 : 1;   /* focus starts on "bookmark this page" */
 }
 
+int eb_page_marked(void) { return em_mark_here() >= 0; }
+
 void eb_toggle_mark(app_ctx_t *ctx) {
     int ch, pm; uint32_t lo, hi;
     em_cur_pos(&ch, &lo, &hi, &pm);
@@ -133,7 +135,7 @@ static void main_action(app_ctx_t *ctx, input_action_t act) {
     }
     if (row == MR_FONT && (act == ACT_LEFT || act == ACT_RIGHT)) { eb_step_font(ctx, act == ACT_RIGHT ? 1 : -1, 0); return; }
     if (row == MR_ZOOM && (act == ACT_LEFT || act == ACT_RIGHT)) { eb_strip_zoom(act == ACT_RIGHT ? 1 : -1, 0); return; }
-    if (ui_console()) {
+    if (ui_console() && !ui_dots()) {
         if (act == ACT_LEFT  && (g_sel & 1)) g_sel--;
         else if (act == ACT_RIGHT && !(g_sel & 1) && g_sel + 1 < n) g_sel++;
         else if (act == ACT_UP    && g_sel >= 2) g_sel -= 2;
@@ -163,6 +165,7 @@ static void main_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 void eb_menu_action(app_ctx_t *ctx, input_action_t act) {
+    if (ui_dots() && (g_view == MV_MARKS || g_view == MV_HITS || g_view == MV_TOC) && ebd_list_tab(act)) return;
     if (g_view == MV_MARKS) eb_marks_action(ctx, act);
     else if (g_view == MV_HITS) eb_hits_action(ctx, act);
     else if (g_view == MV_OSK) eb_query_action(ctx, act);
@@ -180,41 +183,48 @@ static int row_icon(mr_t row) {
     return ic[row];
 }
 
-static void draw_row(app_ctx_t *ctx, SDL_Renderer *r, mr_t row, int rx, int rw, int cy, int foc) {
-    const theme_t *th = app_theme(ctx);
-    font_ctx_t *f = app_font(ctx);
-    const ui_metrics_t *m = ui_m();
+/* The words of a row; v (cap 48): its value, "" when it has none. */
+static const char *row_text(mr_t row, char *v, size_t cap) {
     const char *label = "";
-    char v[48] = "";
+    v[0] = '\0';
     switch (row) {
     case MR_MARK:
         label = em_mark_here() >= 0 ? "Remove bookmark" : "Bookmark this page";
         break;
-    case MR_MARKS:  label = "Bookmarks"; snprintf(v, sizeof(v), "%d", bm_count()); break;
+    case MR_MARKS:  label = "Bookmarks"; snprintf(v, cap, "%d", bm_count()); break;
     case MR_TOC: {
         int n = em_toc_n(), c = em_toc_cur();
         label = "Contents";
         const char *unit = pd_is_open() ? "Section" : "Chapter";
-        if (n <= 0) snprintf(v, sizeof(v), "None");
-        else if (c < 0) snprintf(v, sizeof(v), "%d %s%s", n, pd_is_open() ? "section" : "chapter", n == 1 ? "" : "s");
-        else snprintf(v, sizeof(v), "%s %d of %d", unit, c + 1, n);
+        if (n <= 0) snprintf(v, cap, "None");
+        else if (c < 0) snprintf(v, cap, "%d %s%s", n, pd_is_open() ? "section" : "chapter", n == 1 ? "" : "s");
+        else snprintf(v, cap, "%s %d of %d", unit, c + 1, n);
         break;
     }
     case MR_SEARCH: label = "Search in book";
-        if (sr_query()[0] && sr_count() > 0) snprintf(v, sizeof(v), "%d results", sr_count());
+        if (sr_query()[0] && sr_count() > 0) snprintf(v, cap, "%d results", sr_count());
         break;
     case MR_PAPER:  label = "Warm paper"; break;
     case MR_FONT:   label = "Font size";
-        snprintf(v, sizeof(v), "\xE2\x80\xB9 %s \xE2\x80\xBA", eb_size_name(prefs_get()->reader_size)); break;
-    case MR_GOTO:   label = "Go to page"; snprintf(v, sizeof(v), "\xE2\x80\xB9 %d / %d \xE2\x80\xBA", g_goto, pd_pages()); break;
-    case MR_ZOOM:  label = "Zoom"; snprintf(v, sizeof(v), "\xE2\x80\xB9 %d%% \xE2\x80\xBA", sv_zoom_pct(sv_zoom())); break;
+        snprintf(v, cap, "\xE2\x80\xB9 %s \xE2\x80\xBA", eb_size_name(prefs_get()->reader_size)); break;
+    case MR_GOTO:   label = "Go to page"; snprintf(v, cap, "\xE2\x80\xB9 %d / %d \xE2\x80\xBA", g_goto, pd_pages()); break;
+    case MR_ZOOM:  label = "Zoom"; snprintf(v, cap, "\xE2\x80\xB9 %d%% \xE2\x80\xBA", sv_zoom_pct(sv_zoom())); break;
     case MR_MUSIC: {
         const char *t = media_session_now_title();
         label = music_loaded() && t && t[0] ? t : "Music player";
-        if (!music_loaded()) snprintf(v, sizeof(v), "Pick a song");
+        if (!music_loaded()) snprintf(v, cap, "Pick a song");
         break;
     }
     }
+    return label;
+}
+
+static void draw_row(app_ctx_t *ctx, SDL_Renderer *r, mr_t row, int rx, int rw, int cy, int foc) {
+    const theme_t *th = app_theme(ctx);
+    font_ctx_t *f = app_font(ctx);
+    const ui_metrics_t *m = ui_m();
+    char v[48];
+    const char *label = row_text(row, v, sizeof(v));
     int lx = rx + 28, tg = kb_toggle_w(), lp = em_px(0), right = rx + rw - (m->console ? 20 : 28);
     if (m->console) {   /* icon tile, then the label */
         int t = m->icon_tile, inv = kb_row_focused(foc);
@@ -273,12 +283,28 @@ static void render_grid(app_ctx_t *ctx, SDL_Renderer *r, const char *title) {
     em_footer(ctx, r, x, w, py + h, main_hints(), "");
 }
 
+/* The new look: a page with the same rows (ebook_dots_menu.c). */
+static void render_dots(app_ctx_t *ctx, SDL_Renderer *r) {
+    static const char *const pics[] = {"save", "cards", "find", "half", "text", "book", "note", "list", "full"};
+    dk_row_t rows[10];
+    char v[10][48];
+    for (int i = 0; i < g_nrows; ++i) {
+        mr_t m = g_rows[i];
+        rows[i] = (dk_row_t){.label = row_text(m, v[i], sizeof(v[i])), .value = v[i], .pic = pics[m]};
+        if (m == MR_PAPER) snprintf(v[i], sizeof(v[i]), "%s", eb_warm_paper ? "On" : "Off");
+        if (m == MR_MUSIC && music_loaded()) { rows[i].live = media_session_now_playing(); snprintf(v[i], sizeof(v[i]), "%s", rows[i].live ? "Playing" : "Paused"); }
+        rows[i].go = m == MR_TOC || m == MR_MARKS || m == MR_SEARCH || m == MR_MUSIC;
+    }
+    ebd_menu(ctx, r, rows, g_nrows, g_sel, main_hints());
+}
+
 void eb_menu_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
     if (!g_open) return;
     if (g_view == MV_MARKS) { eb_marks_render(ctx, r, top, bot); return; }
     if (g_view == MV_HITS) { eb_hits_render(ctx, r, top, bot); return; }
     if (g_view == MV_OSK) { eb_query_render(ctx, r, bot); return; }
     if (g_view == MV_TOC) { eb_toc_render(ctx, r, top, bot); return; }
+    if (ui_dots()) { render_dots(ctx, r); return; }
     const char *title = (eb_open_idx >= 0 && eb_open_idx < eb_book_cnt) ? eb_books[eb_open_idx].title : NULL;
     if (ui_console()) { render_grid(ctx, r, title); return; }
     int x, w, list_y, vis, pb;

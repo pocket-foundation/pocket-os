@@ -34,7 +34,9 @@ Speed was 98 to 100 % in all rows. The sound never ran dry after the first secon
 - 42 to 59 °C at the start of a run, 56 to 68 °C at its end.
 - The table counts pictures put on the screen. In separate runs with an earlier build a checksum of every page showed that each one was a new picture. The game's films are the exception: they hold 30 different pictures a second, on a PSP too.
 
-**Still below 60:** the look `sharp`, the first seconds of the heavier fight, and looks drawn by the CPU (scanlines, LCD: 28 to 33 in the fight, 47 to 50 on the title; measured with the old build, not repeated). Fast forward gives nothing in heavy scenes: the game stays at 100 %.
+**Still below 60:** the look `sharp`, the first seconds of the heavier fight, and looks drawn by the CPU (scanlines, LCD: 28 to 33 in the fight, 47 to 50 on the title; measured with the old build, not repeated). Fast forward gave nothing in heavy scenes until 2027-01-01, see below.
+
+**Fast forward (2027-01-01, patch `0022`; Dreamcast: Flycast patch `0003`).** Every picture was drawn, also those never shown, and the core held itself to 60 a second. Now the UI tells these two cores how fast to go (`RETRO_ENVIRONMENT_GET_THROTTLE_STATE`, `ra_perf_env()`; on purpose not `GET_FASTFORWARDING`: the Saturn core stops skipping pictures on it). A run goes on until the next picture that will be shown, and what lies between is not drawn: 60 pictures a second with time to spare, down to 20 (Dreamcast 30) when it is short. Measured on the handheld at 4x, 2.0 GHz, from save states of the owner's: a heavy PSP game 110 % -> 250 %, a heavy Dreamcast game 100 % -> 157 %, a light PSP program 400 % at 60 pictures as before; after it 100 % again. What is left is the emulated CPU: its one thread is at 93 to 100 %, so 4x is out of reach in such scenes. The mark shows the speed really reached, counted from the game's sound. Achievements are looked at once per shown picture while it runs.
 
 **A game that can't reach 60: section 2.8.** That scene went from 35 to 40 uneven pictures/s with sound gaps to a steady 30 without gaps.
 

@@ -44,6 +44,7 @@ void fcache_flush(font_cache_t *c) {
     for (int i = 0; i < FC_SLOTS; ++i)
         if (c->e[i].key && c->e[i].g.tex) SDL_DestroyTexture(c->e[i].g.tex);
     memset(c->e, 0, sizeof(c->e));
+    memset(c->cells, 0, sizeof(c->cells));
     c->n = 0;
     c->bytes = 0;
     c->owner = NULL;

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 D, HERE = os.path.realpath(sys.argv[1]), os.path.dirname(os.path.abspath(__file__))
 SOME = ["wait"] * 16
-OPEN = {"console": ["left", "left", "a"] + SOME + ["a"] + SOME + ["a"] + SOME, "modern": ["left", "left", "a"] + SOME + ["a"] + SOME + ["a"] + SOME}   # Home, Settings, Look, Wallpaper
+OPEN = {"console": (["left", "left", "a"] if os.environ.get("POCKETOS_UI_LOOK") == "classic" else ["start"]) + SOME + ["a"] + SOME + ["a"] + SOME, "modern": ["left", "left", "a"] + SOME + ["a"] + SOME + ["a"] + SOME}   # Home, Settings, Look, Wallpaper
 
 
 def bmp(path):
@@ -51,14 +51,14 @@ def photo_modern():
 
 def stock():
     """a stock picture used before leaves the list with one press; the photo and the one in use stay"""
-    there, wall, last = run("stock", ["l1"] * 7 + ["left"] * 6 + ["right"] + REMOVE, 3, "3,2,5,0,0")
+    there, wall, last = run("stock", ["l1"] * 14 + ["left"] * 6 + ["right"] + REMOVE, 3, "3,2,5,0,0")
     assert there and wall == 3 and last == [3, 5], (there, wall, last)
 
 
 def in_use():
     """the picture in use, plain and add a photo have no remove: the row before it is the last one"""
     for i, go in enumerate((["left"] * 6, ["right"] * 3, ["right"] * 6)):
-        there, wall, last = run("in_use%d" % i, ["l1"] * 7 + go + ["y"] + ["down"] * 5 + SOME, 3, "3,2,0,0,0")
+        there, wall, last = run("in_use%d" % i, ["l1"] * 14 + go + ["y"] + ["down"] * 5 + SOME, 3, "3,2,0,0,0")
         assert there and wall == 3 and last == [3, 2], (i, there, wall, last)
 
 

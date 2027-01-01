@@ -1,0 +1,169 @@
+Where a texture is read, without a division, for all ordinary textures.
+Clamp, mirror and wrap were worked out with mod() for four corners of two textures: dozens of divisions a pixel,
+and most of what the PowerVR did in a picture. Whole numbers and powers of two need one clamp, one fract() and one
+min(): 16.9 million positions of 8220 texture shapes compared, none different. Perfect Dark, lobby, turning around at
+512x384: 18.6 ms of the graphics chip a picture before, 14.3 after (handheld, 2026-12-31).
+The storage version is raised, or shaders kept on the card would stay the old ones.
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
+@@ -282,6 +282,10 @@
+ 			"highp vec2 clampWrapMirror(in highp vec2 vTexCoord,	\n"
+ 			"	in highp vec2 vWrap, in highp vec2 vClamp,			\n"
+ 			"	in lowp vec2 vClampEn, in lowp vec2 vMirrorEn );	\n"
++			"uniform lowp int uTexPlain[2];					\n"
++			"uniform highp vec4 uTexLimit[2];					\n"
++			"uniform highp vec4 uTexPeriod[2];					\n"
++			"uniform highp vec2 uTexTurn[2];					\n"
+ 			"void textureEngine0(in highp vec2 texCoord, out highp vec2 tcData[5]); \n"
+ 			"void textureEngine1(in highp vec2 texCoord, out highp vec2 tcData[5]); \n"
+ 			;
+@@ -800,7 +804,7 @@
+ 				"#define GET_LOW4(byte) (byte - 16.0*floor(byte/16.0)) \n"
+ 				"#define READ_TEX1_MIPMAP(name, tex, tcData, tile)										\\\n"
+ 				"{																						\\\n"
+-				// Fetch from texture atlas
++				// Fetch from texture atlas, 256 texels wide (MIPMAP_TILE_WIDTH)
+ 				// First 8 texels contain info about tile size and offset, 1 texel per tile
+ 				"  mediump vec4 texWdthAndOff0 = 255.0 * texelFetch(tex, ivec2(0, 0), 0);				\\\n"
+ 				"  mediump vec4 texWdthAndOff = 255.0 * texelFetch(tex, ivec2(int(tile), 0), 0);		\\\n"
+@@ -811,20 +815,20 @@
+ 				"  mediump int width = int(texWdthAndOff.b);											\\\n"
+ 				"  mediump ivec2 iCoords00 = ivec2(tcData[0] * lod_scale);								\\\n"
+ 				"  mediump int offset00 = offset + width * iCoords00.t + iCoords00.s;					\\\n"
+-				"  mediump int Y00 = offset00/mipmapTileWidth;											\\\n"
+-				"  lowp vec4 c00 = texelFetch(tex, ivec2(offset00 - mipmapTileWidth * Y00, Y00), 0);	\\\n"
++				"  mediump int Y00 = offset00 >> 8;															\\\n"
++				"  lowp vec4 c00 = texelFetch(tex, ivec2(offset00 & 255, Y00), 0);	\\\n"
+ 				"  mediump ivec2 iCoords01 = ivec2(tcData[1] * lod_scale);								\\\n"
+ 				"  mediump int offset01 = offset + width * iCoords01.t + iCoords01.s;					\\\n"
+-				"  mediump int Y01 = offset01/mipmapTileWidth;											\\\n"
+-				"  lowp vec4 c01 = texelFetch(tex, ivec2(offset01 - mipmapTileWidth * Y01, Y01), 0);	\\\n"
++				"  mediump int Y01 = offset01 >> 8;															\\\n"
++				"  lowp vec4 c01 = texelFetch(tex, ivec2(offset01 & 255, Y01), 0);	\\\n"
+ 				"  mediump ivec2 iCoords10 = ivec2(tcData[2] * lod_scale);								\\\n"
+ 				"  mediump int offset10 = offset + width * iCoords10.t + iCoords10.s;					\\\n"
+-				"  mediump int Y10 = offset10/mipmapTileWidth;											\\\n"
+-				"  lowp vec4 c10 = texelFetch(tex, ivec2(offset10 - mipmapTileWidth * Y10, Y10), 0);	\\\n"
++				"  mediump int Y10 = offset10 >> 8;															\\\n"
++				"  lowp vec4 c10 = texelFetch(tex, ivec2(offset10 & 255, Y10), 0);	\\\n"
+ 				"  mediump ivec2 iCoords11 = ivec2(tcData[3] * lod_scale);								\\\n"
+ 				"  mediump int offset11 = offset + width * iCoords11.t + iCoords11.s;					\\\n"
+-				"  mediump int Y11 = offset11/mipmapTileWidth;											\\\n"
+-				"  lowp vec4 c11 = texelFetch(tex, ivec2(offset11 - mipmapTileWidth * Y11, Y11), 0);	\\\n"
++				"  mediump int Y11 = offset11 >> 8;															\\\n"
++				"  lowp vec4 c11 = texelFetch(tex, ivec2(offset11 & 255, Y11), 0);	\\\n"
+ 				;
+ 			static const std::string strBillinear3PointEnd =
+ 				"  lowp vec4 c0 = c00 + tcData[4].s*(c10-c00) + tcData[4].t*(c01-c00);					\\\n"
+@@ -1139,7 +1143,17 @@
+ 
+ 			"void textureEngine0(in highp vec2 texCoord, out highp vec2 tcData[5]) \n"
+ 			"{  \n"
+-			"  highp vec2 tileCoord = (WRAP(texCoord * uShiftScale[0] - uTexOffset[0], -1024.0, 1024.0));\n"
++			// PocketOS: ordinary textures without a division (the same positions, see UTextureEngine)
++			"  highp vec2 tileCoord = fract((texCoord * uShiftScale[0] - uTexOffset[0] + 1024.0) * (1.0 / 2048.0)) * 2048.0 - 1024.0; \n"
++			"  if (uTexPlain[0] != 0) { \n"
++			"    tileCoord = (tileCoord + uBilinearOffset) - uBilinearOffset; \n"
++			"    highp vec2 whole = floor(tileCoord); \n"
++			"    highp vec4 at = clamp(vec4(whole, whole + 1.0), uTexLimit[0].xyxy, uTexLimit[0].zwzw); \n"
++			"    at = fract(at * uTexPeriod[0].xyxy) * uTexPeriod[0].zwzw; \n"
++			"    at = min(at, uTexTurn[0].xyxy - at); \n"
++			"    tcData[0] = at.xy; tcData[1] = at.xw; tcData[2] = at.zy; tcData[3] = at.zw; tcData[4] = tileCoord - whole; \n"
++			"    return; \n"
++			"  } \n"
+ 			"  tileCoord = (tileCoord + uBilinearOffset) * uHDRatio[0] - uBilinearOffset; \n"
+ 			"  mediump vec2 intPart = floor(tileCoord); \n"
+ 			"  highp vec2 tc00 = clampWrapMirror(intPart, uTexWrap[0], uTexClamp[0], uTexWrapEn[0], uTexClampEn[0], uTexMirrorEn[0]); \n"
+@@ -1153,7 +1167,16 @@
+ 
+ 			"void textureEngine1(in highp vec2 texCoord, out highp vec2 tcData[5]) \n"
+ 			"{  \n"
+-			"  highp vec2 tileCoord = (WRAP(texCoord * uShiftScale[1] - uTexOffset[1], -1024.0, 1024.0)); \n"
++			"  highp vec2 tileCoord = fract((texCoord * uShiftScale[1] - uTexOffset[1] + 1024.0) * (1.0 / 2048.0)) * 2048.0 - 1024.0; \n"
++			"  if (uTexPlain[1] != 0) { \n"
++			"    tileCoord = (tileCoord + uBilinearOffset) - uBilinearOffset; \n"
++			"    highp vec2 whole = floor(tileCoord); \n"
++			"    highp vec4 at = clamp(vec4(whole, whole + 1.0), uTexLimit[1].xyxy, uTexLimit[1].zwzw); \n"
++			"    at = fract(at * uTexPeriod[1].xyxy) * uTexPeriod[1].zwzw; \n"
++			"    at = min(at, uTexTurn[1].xyxy - at); \n"
++			"    tcData[0] = at.xy; tcData[1] = at.xw; tcData[2] = at.zy; tcData[3] = at.zw; tcData[4] = tileCoord - whole; \n"
++			"    return; \n"
++			"  } \n"
+ 			"  tileCoord = (tileCoord + uBilinearOffset) * uHDRatio[1] - uBilinearOffset; \n"
+ 			"  mediump vec2 intPart = floor(tileCoord); \n"
+ 			"  highp vec2 tc00 = clampWrapMirror(intPart, uTexWrap[1], uTexClamp[1], uTexWrapEn[1], uTexClampEn[1], uTexMirrorEn[1]); \n"
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp
+@@ -222,6 +222,14 @@
+ 		LocateUniform(uCacheOffset[0]);
+ 		LocateUniform(uCacheOffset[1]);
+ 		LocateUniform(uBilinearOffset);
++		LocateUniform(uTexPlain[0]);
++		LocateUniform(uTexPlain[1]);
++		LocateUniform(uTexLimit[0]);
++		LocateUniform(uTexLimit[1]);
++		LocateUniform(uTexPeriod[0]);
++		LocateUniform(uTexPeriod[1]);
++		LocateUniform(uTexTurn[0]);
++		LocateUniform(uTexTurn[1]);
+ 	}
+ 
+ 	void update(bool _force) override
+@@ -314,6 +322,33 @@
+ 				aTexMirrorEn[t][1] = f32(pTile->maskt == 0 ? 0 : pTile->mirrort);
+ 			}
+ 
++			// PocketOS: clamp, mirror and wrap of an ordinary texture are powers of two and whole numbers. Then
++			// one clamp, one fract() and one min() give the same positions as the general way with its dozens of
++			// divisions a pixel. Pictures the game drew itself are scaled and keep the general way.
++			bool plain = true;
++			f32 limit[4], period[4], turn[2];
++			for (u32 a = 0; a < 2; ++a) {
++				const bool wraps = aTexWrapEn[t][a] != 0.0f;
++				const bool clamps = aTexClampEn[t][a] != 0.0f;
++				const bool mirrors = aTexMirrorEn[t][a] != 0.0f;
++				f32 last = wraps ? aTexWrap[t][a] - 1.0f : aTexClamp[t][a];
++				if (clamps && !mirrors)
++					last = std::min(last, aTexClamp[t][a]);
++				plain = plain && (wraps || clamps) && last < aTexSize[t][a] &&
++					aHDRatio[t][a] == 1.0f && aCacheOffset[t][a] == 0.0f &&
++					(!clamps || (aTexClamp[t][a] >= 0.0f && aTexClamp[t][a] < 2048.0f));
++				limit[a] = clamps ? 0.0f : -4096.0f;
++				limit[a + 2] = clamps ? aTexClamp[t][a] : 4096.0f;
++				const f32 length = !wraps ? 4096.0f : mirrors ? aTexWrap[t][a] * 2.0f : aTexWrap[t][a];
++				period[a] = 1.0f / length;
++				period[a + 2] = length;
++				turn[a] = mirrors ? length - 1.0f : 16384.0f;
++			}
++			uTexPlain[t].set(plain ? 1 : 0, _force);
++			uTexLimit[t].set(limit, _force);
++			uTexPeriod[t].set(period, _force);
++			uTexTurn[t].set(turn[0], turn[1], _force);
++
+ 			uTexWrap[t].set(aTexWrap[t][0], aTexWrap[t][1], _force);
+ 			uTexClamp[t].set(aTexClamp[t][0], aTexClamp[t][1], _force);
+ 			uTexWrapEn[t].set(aTexWrapEn[t][0], aTexWrapEn[t][1], _force);
+@@ -341,6 +376,10 @@
+ 	fv2Uniform uHDRatio[2];
+ 	fv2Uniform uCacheOffset[2];
+ 	fv2Uniform uBilinearOffset;
++	iUniform uTexPlain[2];
++	fv4Uniform uTexLimit[2];
++	fv4Uniform uTexPeriod[2];
++	fv2Uniform uTexTurn[2];
+ };
+ 
+ } // nameless namespace
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.h
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.h
+@@ -20,7 +20,7 @@
+ 		bool _saveCombinerKeys(const graphics::Combiners & _combiners) const;
+ 		bool _loadFromCombinerKeys(graphics::Combiners & _combiners);
+ 
+-		const u32 m_formatVersion = 0x3BU;
++		const u32 m_formatVersion = 0x3CU;
+ 		const u32 m_keysFormatVersion = 0x05;
+ 		const opengl::GLInfo & m_glinfo;
+ 		opengl::CachedUseProgram * m_useProgram;

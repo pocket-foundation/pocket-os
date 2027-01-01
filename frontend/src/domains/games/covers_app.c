@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/covers_app.h"
 #include "domains/games/covers_priv.h"
+#include "domains/games/covers_dots.h"
 #include "core/ui.h"
 #include "domains/games/games_ui.h"
 #include "domains/games/games_cover.h"
@@ -121,6 +122,7 @@ static void middle(app_ctx_t *ctx, SDL_Renderer *r, const char *head, const char
 }
 
 static void body(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { cov_dots_body(ctx, r); return; }
     cov_state_t cs = cov_state();
     if (cs == CS_NONE) { middle(ctx, r, "No games yet", "Put games in the roms folder of your card. Their covers come from here."); return; }
     char fix[32] = "To fix", c[24];
@@ -182,8 +184,12 @@ static const char *hint_meta(const app_ctx_t *ctx) {
     if (overlay()) return NULL;
     if (g_cv.tab == CT_MAIN && cov_state() == CS_IDLE) { n = cov_rows(v); i = g_cv.cur; }
     else if (g_cv.tab == CT_FIX && art_data_ready() == 1) { n = art_data_count(); i = g_cv.fix; }
+    if (ui_dots() && n <= 0 && cov_one()) {   /* no top band there: which system */
+        art_sys_name(art_job_status()->only, m, sizeof(m));
+        return m;
+    }
     if (n <= 0) return NULL;
-    snprintf(m, sizeof(m), "%d / %d", (i < n ? i : n - 1) + 1, n);
+    snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", (i < n ? i : n - 1) + 1, n);
     return m;
 }
 
@@ -196,6 +202,7 @@ static const char *breadcrumb(const app_ctx_t *ctx) {
     snprintf(b, sizeof(b), "Covers / %s", nm);
     return b;
 }
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
 static int modal_open(const app_ctx_t *ctx) { (void)ctx; return overlay(); }
 
 static const screen_vtable_t g_vtable = {
@@ -208,6 +215,7 @@ static const screen_vtable_t g_vtable = {
     .breadcrumb = breadcrumb,
     .modal_open = modal_open,
     .hint_meta = hint_meta,
+    .bare = bare,
 };
 
 const screen_vtable_t *covers_app_vtable(void) { return &g_vtable; }

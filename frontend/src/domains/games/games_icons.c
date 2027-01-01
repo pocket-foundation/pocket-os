@@ -27,6 +27,17 @@ static const gicon_src_t SRC[GICON_COUNT] = {
     [GICON_FILE] = {"M6 3h8l4 4v14H6zM14 3v4h4", NULL},
     [GICON_SWITCH] = {"M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4", NULL},
     [GICON_CUP] = {"M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v1a3.5 3.5 0 0 0 3.5 3.5M17 6h3v1a3.5 3.5 0 0 1-3.5 3.5M12 15v4M8 20h8", NULL},
+    [GICON_DONE] = {"M3 12a9 9 0 1 1 18 0a9 9 0 1 1-18 0M8 12.5l3 3 5-6", NULL},
+    [GICON_FRESH] = {"M4.500 4v5.500h5.500M5 9.500a8 8 0 1 1-1 4", NULL},
+    [GICON_PEN] = {"M4 20l1-5L16 4l4 4L9 19zM13 7l4 4", NULL},
+    [GICON_INFO] = {"M3 12a9 9 0 1 1 18 0a9 9 0 1 1-18 0M12 11.5v5M12 7.500h.1", NULL},
+    [GICON_LIST] = {"M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11", NULL},
+    [GICON_BIG] = {"M7 4h10v16H7zM2.500 7v10M21.500 7v10", NULL},
+    [GICON_RESCAN] = {"M20 10.500A8 8 0 0 0 5.500 7.500L4 9.500M4 4v5.500h5.500M4 13.500a8 8 0 0 0 14.500 3L20 14.500M20 20v-5.500h-5.500", NULL},
+    [GICON_FIND] = {"M4 11a7 7 0 1 1 14 0a7 7 0 1 1-14 0M16 16l4.500 4.500", NULL},
+    [GICON_CARDS] = {"M9 5h11v16H9zM9 17.500l-2.500.5L3.500 5.500 13 3", NULL},
+    [GICON_STAR] = {NULL, "M12 1L13.6 7.2L16.8 10.4L23 12L16.8 13.6L13.6 16.8L12 23L10.4 16.8L7.200 13.6L1 12L7.200 10.4L10.4 7.200z"},
+    [GICON_CLOCK] = {"M3 12a9 9 0 1 1 18 0a9 9 0 1 1-18 0M12 7v5.500l3.500 3", NULL},
 };
 
 /* Badge text per system: the system's tag (games_systems.c), except where the tag
@@ -36,7 +47,7 @@ static const struct { const char *folder, *text; } BADGE[] = {
     {"fbneo", "FBN"}, {"neogeo", "NEO"}, {"ports", "PORT"},
 };
 
-static const char *badge_text(int con) {
+const char *games_icon_text(int con) {
     const game_console_t *c = games_lib_console(con);
     for (size_t i = 0; i < sizeof(BADGE) / sizeof(BADGE[0]); ++i)
         if (strcmp(BADGE[i].folder, c->folder) == 0) return BADGE[i].text;
@@ -53,6 +64,8 @@ games_icon_t games_icon_for_tab_con(int tab_con) {
     if (tab_con == WALL_TAB_TIME) return GICON_TIME;
     if (tab_con == WALL_TAB_SAVES) return GICON_SAVES;
     if (tab_con == WALL_TAB_COVERS) return GICON_COVERS;
+    if (tab_con == WALL_TAB_PICK) return GICON_CARDS;
+    if (tab_con == WALL_TAB_REFRESH) return GICON_RESCAN;
     if (tab_con < 0) return GICON_ALL;
     return games_icon_for_con(tab_con);
 }
@@ -292,7 +305,7 @@ void games_icon_draw_box(SDL_Renderer *r, games_icon_t icon, int w, int h, int x
             break;
         }
     if (!t) {
-        t = is_badge ? badge(r, badge_text((int)icon - GICON_COUNT), w, h) : rasterise(r, icon, w);
+        t = is_badge ? badge(r, games_icon_text((int)icon - GICON_COUNT), w, h) : rasterise(r, icon, w);
         if (!t) return;
         if (g_cache[g_next].t) SDL_DestroyTexture(g_cache[g_next].t);
         g_cache[g_next].icon = (int)icon; g_cache[g_next].w = w; g_cache[g_next].h = h; g_cache[g_next].t = t;

@@ -6,7 +6,7 @@
 
 ## Steps
 
-1. Bump `VERSION` and `os/board/common/rootfs-overlay/etc/pocketos/version` together (`build-update.sh` stops when they differ), commit everything in the private repo, and build: `./scripts/build-image.sh`.
+1. Bump `VERSION` and `os/board/common/rootfs-overlay/etc/pocketos/version` together (`build-update.sh` stops when they differ), commit everything in the private repo, and build: `./scripts/build-image.sh`. **A core whose patch was removed or changed is not rebuilt by this:** build it with `--dev=<package>` first, and compare the cores in the package with the ones tested on the handheld.
 2. Collect third-party sources and licences (Linux, U-Boot, BusyBox, cores, ...): run `make legal-info` in the Buildroot output inside the builder container. A missing archive in `build/dl` stops it: fetch it from `https://sources.buildroot.net/<package>/` and compare with the package's `.hash`. It writes `output/legal-info/`; tar it as `pocketos-<version>-legal-info.tar`.
 3. `./scripts/publish-release.sh`: exports the committed tree (`git archive HEAD`) to `build/public-repo`, minus `device/brick-pro-vendor/` and desktop binaries, then commits and tags `vX.Y.Z`. Review it, then rerun with `--push` (or push by hand as the script prints).
 4. Optional, for game art: `ART_INDEX=1 ./scripts/publish-release.sh` (or `scripts/build-art-index.py` alone; set `GITHUB_TOKEN` to list every system, about 4 API requests each) writes `build/art-index/art-index-<repo>.tsv.gz`. Upload them with the release: devices fetch `releases/latest/download/art-index-<repo>.tsv.gz` instead of the rate-limited GitHub API (`docs/ux/scraper.md` §6.5). The arcade name list is committed (`scripts/build-arcade-names.py` refreshes it from libretro-database, CC BY-SA 4.0).

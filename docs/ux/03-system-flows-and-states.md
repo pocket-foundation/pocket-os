@@ -81,6 +81,7 @@ Headings inside a category are in brackets. The keys and numbers in `settings.co
 
 | Row | Values (factory in bold) | `settings.conf` |
 | :--- | :--- | :--- |
+| check the controls | fills the screen, see §2d |  |
 | confirm with | **A right** · B bottom (PocketOS only, games keep their own buttons; user decision 2026-12-27) | `swap_ab` |
 | button mapping | opens a page (also in games) |  |
 | shortcuts | opens a page |  |
@@ -230,6 +231,18 @@ Hold `MENU` (the hotkey modifier) and press: **`R1` play / pause · `L2` previou
 
 **Power dialog** (`power`, a shell modal over any screen, `shell/power_menu.c`; the screen underneath keeps drawing with its focus suppressed). It is the **shared destructive confirmation** (user decision 2026-12-13, D4), the same panel in the same place as settings › lock & privacy › clear history and recent activity › clear: `kb_panel` with the 2 px control edge, modern `680 × 340` at y 188, console `820 × 400` at y 170; title (26 px / `heading_px`), a muted body line, keys bottom left sized to their words, `cancel` (green `KEY_ESC`) **first and focused**, then the actions. Held power: title `power`, body `sleep stops the music and uses the least battery. press power to wake. a game is paused, not saved.`, keys `cancel` · `sleep` (`KEY_MOD`, `shell_sleep_request()`; modern panel `760` wide for four keys) · `restart` (`KEY_MOD`) · `power off` (red `KEY_DNG`). `Left/Right` or `Up/Down` move, `A` confirms the focused key, `B` cancels. `power off` / `restart` call `shell_power_request()` (the calm `powering off…` / `restarting…` screen, settings saved). Hint bar: `choose · ok · cancel`, right meta `power`; under a fullscreen screen the chips sit in the panel. Removing one recent-activity entry needs no dialog (its toast says what happened); reset settings keeps hold `A` 2 s. Snapshot key: `power-long`.
 
+## 2d. Check the controls (as built 2026-12-31)
+
+First row of Settings, Buttons; look: `docs/controller-test-mock.html`. The lower half of the handheld as a picture, dark at first: what works lights up, 25 things (22 buttons, the side switch, two sticks). Power is not part of it.
+
+- **Nothing does its job in there**, not even Home, Menu, volume and the side switch: `pocket-inputd` sends every button to the page alone (`docs/brick-pro-hardware.md`, "Controls configuration"). With the screen off or a dialog open, the buttons work as always.
+- **Simple on purpose (the owner, 2026-12-31):** one press and one roll each are enough. No press counting, no double-press check, no "press it ten times".
+- **Out:** hold `B` or `Home` for 1.2 s, then let go. A stuck `B` leaves only `Home`. `X` held the same way opens Calibrate sticks once a stick has a fault, and `B` there comes back to a fresh check.
+- **Faults it names (yellow, with a mark):** a button down for 10 s is stuck, also when it was down before the page opened; a stick that misses a side after a round and a half (a better roll clears it); a stick that rests off centre (raw position with the saved calibration, no deadzone).
+- **Lights and buzz:** each stick's ring shines as far as it is pushed, F1, F2 and the shoulders while held; `L3` / `R3` buzz while held. Whether they did is for the user to say.
+- **Code:** `settings_check.c` (page), `settings_check_judge.c` (faults and sentences, no clock and no SDL), `settings_check_draw.c`, `settings_check_text.c`, `core/pad_test.c` (the pipe). Pictures: `scripts/gen-controls.py`. Only the parts that changed are drawn again. Test: `scripts/test-controls.sh`.
+- **In the new look (2027-01-01, `settings_check_dots.c`; shared pictures `settings_check_pics.c`):** the D-pad, the four buttons and the sticks stay the moulded 3D ones (the owner), everything else is flat: dot letters, a count in dots, a ring of dots round each stick, cream for what works (dark parts in light mode), orange only for what was touched last, red for a fault.
+
 ## 3. Lock Screen & Pocket Protection (as built 2026-12-12)
 
 Phone-style. Always drawn in a dark palette (no glare when waking in a dark room): Frost falls back to Onyx, Onyx and Smoke keep their own; the power dialog, OSD and toasts over the lock use the same palette. Code: `shell/lock_screen.c` (state, keys), `shell/lock_draw.c` (screen, frame skipping), `shell/lock_pad.c` (dots, settings pad), `shell/lock_music.c` (music card), `core/lock.c` (passcode hash).
@@ -273,9 +286,7 @@ A song is current (playing or paused; a stopped one is gone; `lock_music_on()`: 
 
 ### 4.1 Boot Splash (`1024 × 768` Fullscreen)
 
-- Solid `bg` canvas (defaults to `#F4F3EF` Light Lime or persisted user theme).
-- Centered PocketOS wave mark (`128 × 78 px`, `brand_wave`) + `POCKET OS` (`32 px` ExtraBold) + 5-column animated **Dotted Equalizer** loading indicator (`accent` dots).
-- Transitions directly to Home (or First-Run Wizard on unconfigured boot) as soon as `pocket-musicd` and `pocket-inputd` report ready (`< 1.5 s` UI init).
+The name in a field of dots, as built: `docs/ux/boot-animation.md`.
 
 ### 4.2 First-Run Onboarding Wizard (Requirements §28.1)
 

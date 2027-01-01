@@ -3,6 +3,7 @@
  * looks from gp_lay() (modern 56-64 px rows in the 408 px drawer, console
  * 84 px rows in the 520 px drawer). Cheats moved to games_cheats.c. */
 #include "domains/games/games_menu_sub.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_core_opts.h"
 #include "domains/games/games_fx_sys.h"
 #include "domains/games/games_pause_priv.h"
@@ -53,6 +54,31 @@ int games_sub_on_action(app_ctx_t *ctx, gmenu_view_t view, input_action_t act) {
     return 0;
 }
 
+/* The new look: rows in the menu's column, the game beside them shows what they do. */
+static void display_dots(app_ctx_t *ctx, SDL_Renderer *r) {
+    static const char *const lbl[5] = {"Picture", "Shape", "Bezel", "Sound filter", "Reset"};
+    static const char *const bz[2] = {"The handheld's own frame around the picture.", "No room for it while the picture fills the screen."};
+    dk_t k = gd_kit(ctx, r);
+    const ra_fx_cfg_t *fx = ra_fx_cfg();
+    const char *val[5] = {ra_fx_shader_name(fx->shader), ra_fx_aspect_name(fx->aspect), fx->bezel ? "On" : "Off", ra_tone_name(fx->tone), NULL};
+    const char *say[5] = {ra_fx_shader_desc(fx->shader), ra_fx_aspect_desc(fx->aspect), bz[fx->aspect == RA_ASPECT_4_3], ra_tone_desc(fx->tone), "Puts back the look and sound this system starts with."};
+    int n = disp_rows(), rh = ui_px(68), row = disp_row(g_sel);
+    draw_rect(r, 0, 0, 448, DK_BOT, k.th->bg);
+    int y = gd_side_head(&k, "Display", "For all games of this system");
+    for (int i = 0; i < n; ++i) {
+        int d = disp_row(i);
+        char v[40];
+        kb_sentence(v, sizeof(v), val[d] ? val[d] : "");
+        SDL_Rect q = {12, y + i * rh, 430, rh - 6};
+        dk_row(&k, q, &(dk_row_t){.label = lbl[d], .value = d == D_BEZEL ? NULL : v}, i == g_sel, i == n - 1);
+        if (d == D_BEZEL) gd_switch(&k, fx->bezel, q.x + q.w - 18, q.y + q.h / 2, i == g_sel);
+    }
+    char s[200];
+    kb_copy(s, sizeof(s), say[row]);
+    if (s[0] >= 'a' && s[0] <= 'z') s[0] = (char)(s[0] - 32);
+    dk_text(&k, s, 30, y + n * rh + 20, 396, 20, 5, FONT_MEDIUM, k.th->muted);
+}
+
 static void render_display(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t hcap) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -98,7 +124,8 @@ static void render_display(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t h
 void games_sub_render(app_ctx_t *ctx, SDL_Renderer *r, gmenu_view_t view,
                       const char *con_tag, SDL_Color brand, char *help_out, size_t help_cap) {
     (void)brand; (void)con_tag;
-    if (view == GMENU_DISPLAY) render_display(ctx, r, help_out, help_cap);
+    if (view == GMENU_DISPLAY && ui_dots()) display_dots(ctx, r);
+    else if (view == GMENU_DISPLAY) render_display(ctx, r, help_out, help_cap);
     else if (view == GMENU_TURBO) games_turbo_page_render(ctx, r, help_out, help_cap);
     else                       games_core_opts_render(ctx, r, help_out, help_cap);
 }

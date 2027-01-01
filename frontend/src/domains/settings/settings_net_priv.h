@@ -110,6 +110,7 @@ typedef struct {
 int  wifi_rows(const wifi_row_t **out, int *sel);
 int  wifi_find(const char *name, wifi_row_t *out);
 int  wifi_toggle_pending(void);
+int  net_radio_to(int is_wifi);   /* on or off; while it is switched: what it will be */
 void wifi_draw(app_ctx_t *ctx, SDL_Renderer *r);
 
 /* ---- settings_wifi_sheet.c ---- */

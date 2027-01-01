@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "dev_snapshot.h"
+#include "main_idle.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "core/hold.h"
+#include "core/motion.h"
+#include "core/moves.h"
 #include "core/side_switch.h"
 #include "core/sys_hw.h"
 #include "core/types.h"
@@ -14,7 +17,7 @@
 #define SNAP_MAX_KEYS 512
 
 static input_action_t g_keys[SNAP_MAX_KEYS];
-static unsigned char  g_kflag[SNAP_MAX_KEYS];   /* 1 = "home" (press + release), 2 = "switch" (flip the side switch) */
+static unsigned char  g_kflag[SNAP_MAX_KEYS];   /* 1 = "home" (press + release), 2 = "switch" (flip the side switch), 3 = "~key" (still held) */
 static int  g_nkeys = 0, g_next = 0, g_tail = 8, g_status = 1, g_have_prefs = 0;
 static sys_prefs_t g_prefs;
 
@@ -51,8 +54,10 @@ static void parse_keys(void) {
     for (char *tok = strtok(buf, ", "); tok && g_nkeys < SNAP_MAX_KEYS; tok = strtok(NULL, ", ")) {
         for (char *c = tok; *c; ++c) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c - 'A' + 'a');
         input_action_t act;
+        int still = tok[0] == '~';   /* "~right": that button was never let go since the key before */
+        tok += still;
         if (map_name(tok, &act) != 0) { fprintf(stderr, "[snapshot] unknown key '%s' (ignored)\n", tok); continue; }
-        g_kflag[g_nkeys] = !strcmp(tok, "home") ? 1 : !strcmp(tok, "switch") ? 2 : 0;
+        g_kflag[g_nkeys] = !strcmp(tok, "home") ? 1 : !strcmp(tok, "switch") ? 2 : still ? 3 : 0;
         g_keys[g_nkeys++] = act;
     }
 }
@@ -83,7 +88,9 @@ void dev_snapshot_tick(app_ctx_t *shell) {
         int fl = g_kflag[g_next];
         input_action_t act = g_keys[g_next++];
         if (fl == 2) side_switch_sim_toggle();
-        if (act != ACT_NONE) shell_dispatch(shell, act);
+        if (motion_step() > 0 && act != ACT_NONE && fl != 3) hold_note_release();
+        if (act != ACT_NONE && motion_step() > 0) main_idle_dispatch(shell, act);   /* a dark screen wakes: the lock screen */
+        else if (act != ACT_NONE) shell_dispatch(shell, act);
         if (fl == 1) hold_note_release();   /* a short HOME press: released at once */
     }
 }
@@ -94,6 +101,7 @@ int dev_snapshot_capture(SDL_Surface *surf) {
     const char *path = dev_snapshot_path();
     if (surf && path && SDL_SaveBMP(surf, path) == 0) {
         fprintf(stderr, "[snapshot] wrote %s\n", path);
+        mv_report();
         g_status = 0;
     } else {
         fprintf(stderr, "[snapshot] SDL_SaveBMP(%s) failed: %s\n", path ? path : "?", SDL_GetError());

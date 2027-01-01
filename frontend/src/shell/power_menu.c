@@ -14,7 +14,7 @@
  * the power button never sleeps: a short press closes it like cancel, another
  * hold leaves it as it is. Cancel restores nothing more: a paused game stays in
  * its pause drawer, a paused video stays paused. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/kb.h"
 #include "core/sfx.h"
 #include "core/ui.h"
@@ -145,8 +145,8 @@ void pmenu_render(app_ctx_t *ctx, SDL_Renderer *r) {
     /* No hint bar under a fullscreen screen: chips in the panel (the lock screen has its own bar). */
     int foot = (ctx->fullscreen && !lock_active()) ? (con ? 72 : 56) : 0;
     int x = (SCREEN_W - w) / 2, y = (con ? 170 : 188) - foot / 2 + dy;
-    if (foot) kb_veil(r, th, 0, KB_CONTENT_H, SCREEN_W, SCREEN_H - KB_CONTENT_H);   /* no bar here: dim to the edge */
-    kb_panel(r, th, x, y, w, h + foot);
+    if (foot && !ui_dots()) kb_veil(r, th, 0, KB_CONTENT_H, SCREEN_W, SCREEN_H - KB_CONTENT_H);   /* no bar here: dim to the edge */
+    if (!ui_dots()) kb_panel(r, th, x, y, w, h + foot);
     int one = g_n == 2, off = one && g_keys[1] == PM_OFF;
     const char *title = g_card ? "This card can't be read" : g_go ? "A backup is still running" : !one ? "Power" : off ? "Power off?" : "Restart?";
     const char *body = g_card ? "Your files were not changed. Restart to try again. If it stays like this, check the card in a computer "
@@ -155,6 +155,15 @@ void pmenu_render(app_ctx_t *ctx, SDL_Renderer *r) {
                      : !one ? "Sleep stops the music and uses the least battery. Press power to wake. A game is paused, not saved."
                      : off ? "The handheld turns off. A game you are playing is paused, not saved."
                            : "The handheld starts again. A game you are playing is paused, not saved.";
+    if (ui_dots()) {
+        static const pm_key_t dk[6] = {{"Cancel", "back", 0}, {"Sleep", "moon", 0}, {"Restart", "repeat", 0}, {"Power off", "door", 1}, {"Keep backing up", "back", 0}, {"", "door", 1}};
+        pm_key_t dkey[4];
+        for (int i = 0; i < g_n; ++i) dkey[i] = dk[g_keys[i]];
+        if (g_go) dkey[1].label = g_yes;
+        if (g_card) dkey[2].label = "Go on without it";
+        pmenu_dots(ctx, r, title, body, dkey, g_n, g_sel, foot > 0);
+        return;
+    }
     font_draw(f, r, title, x + 32, kb_ty(y + (con ? 54 : 50), tp), tp, FONT_SEMIBOLD, th->text);
     font_draw_wrapped(f, r, body, x + 32, y + (con ? 102 : 90), w - 64, bp, con ? bp * 4 / 3 + 2 : 26, FONT_MEDIUM, th->muted);
     kb_btn_t b[4];

@@ -48,7 +48,7 @@ void set_cat_summary(int cat, char *out, size_t cap) {
         else snprintf(out, cap, "Off after %s", v);
         break;
     case CAT_LOCK:    snprintf(out, cap, "%s", lock_pin_is_set() ? "Passcode set" : set_row(SID_LOCK)->value ? "Lock screen on" : "Lock screen off"); break;
-    case CAT_TIME:    snprintf(out, cap, "%s", set_row(SID_TIME_AUTO)->value ? "Sets itself" : "Set by hand"); break;
+    case CAT_TIME:    snprintf(out, cap, "%s", set_row(SID_TIME_AUTO)->value ? "Set automatically" : "Set by hand"); break;
     default:
         if (settings_update_waiting()) snprintf(out, cap, "Update waiting");
         else { set_format(set_row(SID_ABOUT), v, sizeof(v)); snprintf(out, cap, "Version %s", v); }

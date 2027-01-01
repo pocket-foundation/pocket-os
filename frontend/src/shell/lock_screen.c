@@ -22,6 +22,7 @@
 #include "core/dev_mode.h"
 #include "core/idle.h"
 #include "core/lock.h"
+#include "core/moves.h"
 #include "core/sys_hw.h"
 #include "domains/games/game_overlay_screen.h"
 #include "domains/media/media_session.h"
@@ -123,7 +124,7 @@ const char *lock_hint(void) {
     return "[B] Unlock";
 }
 
-int lock_animating(void) { return shaking() || (g_shake_t0 && !shaking()) || lock_wall_edit_busy(); }   /* until settle() ran */
+int lock_animating(void) { return shaking() || (g_shake_t0 && !shaking()) || lock_wall_edit_busy() || mv_digits_on(MV_D_LOCK_H) || mv_digits_on(MV_D_LOCK_M); }   /* until settle() ran */
 
 /* A (X alias) / L1 / R1: media while locked (user decision: A = play / pause, B = unlock). 1 = handled. */
 static int transport(input_action_t act) {

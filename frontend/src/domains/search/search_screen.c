@@ -12,6 +12,7 @@
 #include "core/dev_mode.h"
 #include "core/osk.h"
 #include "core/recents.h"
+#include "core/ui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -84,7 +85,7 @@ int ss_rows(ss_row_t out[SS_MAX_ROWS]) {
         const si_top_t *t = &ss_top[k];
         if ((ss_tab != 0 && ss_tab_kind(ss_tab) != k) || t->n == 0) continue;
         int show = ss_tab == 0 ? (t->n < SS_ALL_PER ? t->n : SS_ALL_PER) : t->n;
-        if (ss_tab == 0) out[n++] = (ss_row_t){ROW_HEAD, k, 0};
+        if (ss_tab == 0 && !ui_dots()) out[n++] = (ss_row_t){ROW_HEAD, k, 0};
         for (int i = 0; i < show; ++i) out[n++] = (ss_row_t){ROW_HIT, k, i};
         if (ss_tab == 0 && t->total > show) out[n++] = (ss_row_t){ROW_MORE, k, 0};
     }
@@ -223,11 +224,24 @@ static int on_setting(void) {
 static const char *hint_text(const app_ctx_t *ctx) {
     if (ss_osk_open) return osk_hint();
     if (!ss_query[0]) return shell_hint_home(ctx, ss_recent_count() ? "[A] Search again  [X] Type  [B] Back" : "[A] Type  [B] Back");
+    if (ui_dots() && !ss_opts_open)   /* the tabs show L1 and R1 themselves */
+        return shell_hint_home(ctx, ss_total() == 0 ? "[A] Edit search  [B] Back" : on_setting() ? "[A] Open  [X] Edit  [B] Back" : "[A] Open  [Y] Options  [X] Edit  [B] Back");
     if (ss_total() == 0) return shell_hint_home(ctx, "[A] Edit search  [L1/R1] Source  [B] Back");
     if (ss_opts_open) return "[Up/Down] Move  [A] Select  [B] Close";
     if (on_setting()) return shell_hint_home(ctx, "[L1/R1] Source  [A] Open  [X] Edit  [B] Back");
     return shell_hint_home(ctx, "[L1/R1] Source  [A] Open  [Y] Options  [X] Edit  [B] Back");
 }
+
+static const char *hint_meta(const app_ctx_t *ctx) {   /* "1 of 5" */
+    (void)ctx;
+    static ss_row_t rows[SS_MAX_ROWS];
+    static char m[24];
+    int n = ss_rows(rows);
+    if (!ui_dots() || ss_osk_open || ss_opts_open || !ss_query[0] || n < 1) return NULL;
+    snprintf(m, sizeof(m), "%d of %d", ss_sel + 1, n);
+    return m;
+}
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
 
 static const char *breadcrumb(const app_ctx_t *ctx) {
     (void)ctx;
@@ -243,7 +257,7 @@ static int modal_open(const app_ctx_t *ctx) {
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_SEARCH, .name = "Search",
     .on_enter = on_enter, .on_action = on_action, .render = render,
-    .hint_text = hint_text, .breadcrumb = breadcrumb, .modal_open = modal_open,
+    .hint_text = hint_text, .breadcrumb = breadcrumb, .modal_open = modal_open, .hint_meta = hint_meta, .bare = bare,
 };
 
 const screen_vtable_t *search_screen_vtable(void) { return &g_vtable; }

@@ -184,7 +184,7 @@ if [ -n "${DEV_PKGS}" ]; then
                 DEVICE="${DEVICE}" DEVICES_DIR="${ROOT_DIR}/devices"
             install -D -m 0755 "${UI_B}/pocketos-ui" "${OUT_DIR}/target/usr/bin/pocketos-ui"
             mkdir -p "${OUT_DIR}/target/usr/share/pocketos/fonts" "${OUT_DIR}/target/usr/share/pocketos/sounds" \
-                "${OUT_DIR}/target/usr/share/pocketos/logo" "${OUT_DIR}/target/usr/share/pocketos/system-icons" "${OUT_DIR}/target/usr/share/pocketos/app-icons" "${OUT_DIR}/target/usr/share/pocketos/bezels" \
+                "${OUT_DIR}/target/usr/share/pocketos/logo" "${OUT_DIR}/target/usr/share/pocketos/system-icons" "${OUT_DIR}/target/usr/share/pocketos/app-icons" "${OUT_DIR}/target/usr/share/pocketos/bezels" "${OUT_DIR}/target/usr/share/pocketos/controls" \
                 "${OUT_DIR}/target/usr/share/pocketos/wallpapers"
             install -m 0644 "${UI_B}"/assets/fonts/*.ttf "${OUT_DIR}/target/usr/share/pocketos/fonts/"
             install -m 0644 "${UI_B}"/assets/sounds/*.wav "${OUT_DIR}/target/usr/share/pocketos/sounds/"
@@ -192,6 +192,7 @@ if [ -n "${DEV_PKGS}" ]; then
             install -m 0644 "${UI_B}"/assets/system-icons/*.png "${OUT_DIR}/target/usr/share/pocketos/system-icons/"
             install -m 0644 "${UI_B}"/assets/wallpapers/*.png "${OUT_DIR}/target/usr/share/pocketos/wallpapers/"
             install -m 0644 "${UI_B}"/assets/app-icons/*.png "${OUT_DIR}/target/usr/share/pocketos/app-icons/"
+            install -m 0644 "${UI_B}"/assets/controls/*.png "${OUT_DIR}/target/usr/share/pocketos/controls/"
             install -m 0644 "${UI_B}"/assets/bezels/*.png "${UI_B}"/assets/bezels/CREDITS.md "${OUT_DIR}/target/usr/share/pocketos/bezels/"
             continue
         fi

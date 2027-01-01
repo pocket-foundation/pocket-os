@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Video Controls (docs/ux/01-media-apps.md §3.2.2): the embedded libmpv
- * preview with its state and the visible "X fullscreen" key on it, what is
- * playing beside or under it, and the key deck shared with Now Playing
- * (media_deck.c). Nothing takes focus. Modern ui: framed preview, a display
- * window with title and time, the scrub ruler. Console ui: a centred preview
- * with the title, time and progress line under it. */
+ * preview and the keys shared with Now Playing, "X fullscreen" among them.
+ * Nothing takes focus. Modern ui: framed preview, a display window with title
+ * and time, the scrub ruler, Keybed keys (media_deck.c). Console ui: the
+ * preview over the controller with the time (media_pad.c). */
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "domains/media/media_session.h"
 #include "domains/media/video_player.h"
 #include "core/sprite.h"
@@ -36,17 +36,16 @@ static void vc_text(vc_t *v) {
     else snprintf(v->hint, sizeof(v->hint), "Play starts from the beginning");
 }
 
-/* The picture (live frame, or the stopped card), its state chip and the X key. */
+/* Modern ui: the picture (live frame, or the stopped card) and the X key on it. */
 static void preview(app_ctx_t *ctx, SDL_Renderer *r, const vc_t *v, int x, int y, int w, int h) {
     const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();
-    int con = m->console, px = m->meta_px, kh = m->keycap_h;
-    if (con) draw_rrect(r, x + 2, y + 10, w - 4, h, 22, (SDL_Color){0, 0, 0, 76});
-    draw_rect(r, x, y, w, h, con ? (SDL_Color){8, 10, 14, 255} : (SDL_Color){0, 0, 0, 255});
+    int px = m->meta_px, kh = m->keycap_h;
+    draw_rect(r, x, y, w, h, (SDL_Color){0, 0, 0, 255});
     if (video_player_active()) video_player_render(r, x + 2, y + 2, w - 4, h - 4);
     else {
-        int tpx = con ? m->primary_px : 24, cx = x + w / 2, cy = y + h / 2, tmax = w - 128;
-        sprite_icon(r, ICON_VIDEO, con ? 48 : 36, cx, cy - (v->stopped ? 62 : 0), th->display_muted);
+        int tpx = 24, cx = x + w / 2, cy = y + h / 2, tmax = w - 128;
+        sprite_icon(r, ICON_VIDEO, 36, cx, cy - (v->stopped ? 62 : 0), th->display_muted);
         if (v->stopped) {
             int tw = font_measure(f, v->title, tpx, FONT_SEMIBOLD); if (tw > tmax) tw = tmax;
             font_draw_ellipsis(f, r, v->title, cx - tw / 2, kb_ty(cy - 4, tpx), tmax, tpx, FONT_SEMIBOLD, th->display_ink);
@@ -54,18 +53,11 @@ static void preview(app_ctx_t *ctx, SDL_Renderer *r, const vc_t *v, int x, int y
                            FONT_MEDIUM, th->display_muted);
         }
     }
-    if (con) draw_ring(r, x, y, w, h, 16, 2, (SDL_Color){255, 255, 255, 44});
-    else {   /* round the frame: the outside corners in the case colour, then the 2 px edge */
-        draw_ring(r, x - 8, y - 8, w + 16, h + 16, 22, 8, th->bg);
-        draw_ring(r, x, y, w, h, 14, KB_PANEL_EDGE, th->control);
-    }
+    /* round the frame: the outside corners in the case colour, then the 2 px edge */
+    draw_ring(r, x - 8, y - 8, w + 16, h + 16, 22, 8, th->bg);
+    draw_ring(r, x, y, w, h, 14, KB_PANEL_EDGE, th->control);
     const SDL_Color chip = {12, 14, 20, 224}, fg = {236, 238, 244, 255};
-    int sw = font_measure(f, v->state, px, FONT_SEMIBOLD) + 44, ch = kh + 8;
-    if (con) {   /* modern says it in the display window beside the picture */
-        draw_rrect(r, x + 14, y + 14, sw, ch, ch / 2, chip);
-        kb_marker(r, x + 28, y + 14 + ch / 2 - 6, 12, v->playing ? th->display_yellow : th->display_muted);
-        font_draw(f, r, v->state, x + 46, kb_ty(y + 14 + ch / 2, px), px, FONT_SEMIBOLD, fg);
-    }
+    int ch = kh + 8;
     /* the fullscreen key: visible, shows its button, takes no focus */
     int cw = kb_keychip(NULL, f, th, 0, 0, "X"), fw = cw + 10 + font_measure(f, "Fullscreen", px, FONT_SEMIBOLD) + 22;
     draw_rrect(r, x + w - 14 - fw, y + 14, fw, ch, ch / 2, chip);
@@ -99,29 +91,31 @@ static void modern(app_ctx_t *ctx, SDL_Renderer *r, const vc_t *v) {
     media_scrub(r, f, th, 32, sy + sh + 14, 960, v->dur > 0 ? (double)v->pos / (double)v->dur : 0.0, lp, 5);
 }
 
+/* The picture as large as it fits; title and file type are in the top bar, the time is in media_pad.c. */
 static void console(app_ctx_t *ctx, SDL_Renderer *r, const vc_t *v) {
-    font_ctx_t *f = app_font(ctx);
+    const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();
-    const SDL_Color ink = {248, 248, 252, 255}, soft = {206, 210, 222, 235};
-    /* under the preview: one line of title and time, then the progress line */
-    const int top = ui_content_top() + 10, strip = m->primary_px + 34, bot = media_deck_top() - 12;
-    int ph = bot - strip - top, pw;
-    if (ph > 396) ph = 396;
-    pw = ph * 16 / 9;
-    const int px = (SCREEN_W - pw) / 2, x0 = 58, x1 = SCREEN_W - 58;
-    preview(ctx, r, v, px, top, pw, ph);
-    char tline[64];
-    snprintf(tline, sizeof(tline), "%s / %s", v->t1, v->t2);
-    int cy = top + ph + 14 + m->primary_px / 2, tw = font_measure_tnum(f, tline, m->secondary_px, FONT_MEDIUM);
-    font_draw_ellipsis(f, r, v->title, x0, kb_ty(cy, m->primary_px), x1 - x0 - tw - 28, m->primary_px, FONT_BOLD, ink);
-    font_draw_tnum_right(f, r, tline, x1, kb_ty(cy, m->secondary_px), m->secondary_px, FONT_MEDIUM, soft);
-    kb_bar(r, x0, bot - 12, x1 - x0, 10, v->dur > 0 ? (double)v->pos / (double)v->dur : 0.0,
-           (SDL_Color){255, 255, 255, 46}, (SDL_Color){248, 248, 252, 245});
+    const int y = ui_content_top() + 8, h = MEDIA_PAD_Y - 12 - y, w = h * 16 / 9, x = (SCREEN_W - w) / 2, cx = x + w / 2, cy = y + h / 2;
+    draw_rect(r, x, y, w, h, v->stopped ? (SDL_Color){16, 19, 30, 255} : (SDL_Color){0, 0, 0, 255});
+    if (video_player_active()) video_player_render(r, x, y, w, h);
+    else sprite_icon(r, ICON_VIDEO, 56, cx, cy - (v->stopped ? 38 : 0), th->display_muted);
+    if (v->stopped) {
+        char t[64], c[16];
+        media_fmt_short(v->pos, c, sizeof(c));
+        if (v->pos > 0) snprintf(t, sizeof(t), "Stopped, continues at %s", c); else snprintf(t, sizeof(t), "Stopped");
+        font_draw_tnum(f, r, t, cx - font_measure_tnum(f, t, m->secondary_px, FONT_SEMIBOLD) / 2, kb_ty(cy + 26, m->secondary_px),
+                       m->secondary_px, FONT_SEMIBOLD, (SDL_Color){196, 200, 214, 255});
+    } else if (!v->playing) {
+        int pw = font_measure(f, v->state, m->meta_px, FONT_SEMIBOLD) + 34, ph = m->meta_px + 20;
+        draw_rrect(r, x + 14, y + 14, pw, ph, ph / 2, (SDL_Color){12, 14, 20, 224});
+        font_draw(f, r, v->state, x + 31, kb_ty(y + 14 + ph / 2, m->meta_px), m->meta_px, FONT_SEMIBOLD, (SDL_Color){236, 238, 244, 255});
+    }
 }
 
-void media_vctl_render(app_ctx_t *ctx, SDL_Renderer *r) {
+void media_vctl_render(app_ctx_t *ctx, SDL_Renderer *r, const char *back) {
+    if (ui_dots()) { md_vctl_render(ctx, r, back); return; }
     vc_t v;
     vc_text(&v);
-    if (ui_console()) console(ctx, r, &v); else modern(ctx, r, &v);
-    media_deck_render(ctx, r, 0);
+    if (ui_console()) { console(ctx, r, &v); media_pad_render(ctx, r, 0, 0, back); }
+    else { modern(ctx, r, &v); media_deck_render(ctx, r, 0); }
 }

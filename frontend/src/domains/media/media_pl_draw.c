@@ -7,6 +7,7 @@
 #include "domains/media/media_pl.h"
 #include "domains/media/media_session.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/icons.h"
 #include "core/kb.h"
 #include "core/sprite.h"
@@ -16,7 +17,7 @@
 #include <stdio.h>
 
 static const char *act_label(int a) {
-    static const char *const l[] = {"Add to playlist\xE2\x80\xA6", "Favourite", "Move", "Remove from playlist",
+    static const char *const l[] = {"Add to playlist\xE2\x80\xA6", "Favorite", "Move", "Remove from playlist",
                                     "Play", "Shuffle", "Rename", "Delete playlist", "Play next", "Add to queue", "Rescan library"};
     return (a >= 0 && a <= PLA_RESCAN) ? l[a] : "";
 }
@@ -101,6 +102,7 @@ static void draw_confirm(app_ctx_t *ctx, SDL_Renderer *r, const pl_view_t *v) {
 void media_pl_draw(app_ctx_t *ctx, SDL_Renderer *r, const pl_view_t *v) {
     static kb_sheet_t mo;   /* rise on open */
     int dy = kb_sheet_dy(&mo, 1);
+    if (ui_dots()) { md_pl(ctx, r, v); return; }
     if (v->kind == PLS_CONFIRM) { draw_confirm(ctx, r, v); return; }
     const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();

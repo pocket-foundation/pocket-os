@@ -57,7 +57,6 @@ static void band_title(const char *loc, const char **ix,
     }
 }
 
-
 /* Home brand in the top bar: the badge mark (5/8 of the bar) and the art
  * lettering at the band title size, both centred on the bar. */
 void shell_brand_geom(SDL_Rect *mark, SDL_Rect *word) {
@@ -121,7 +120,7 @@ static SDL_Texture *wall_tex_of(SDL_Renderer *r, const uint32_t *px) {
 void shell_render_wallpaper(app_ctx_t *ctx, SDL_Renderer *r, int dim) {
     int id = wall_current();
     unsigned gen = wall_gen();
-    if (id == WALL_PLAIN || (ctx->current == DOMAIN_SETTINGS && settings_wallpaper_open())) {   /* the picker judges pictures on the plain case colour */
+    if (id == WALL_PLAIN || ui_dots() || (ctx->current == DOMAIN_SETTINGS && settings_plain_bg())) {   /* the picker judges pictures on the plain case colour */
         draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, app_theme(ctx)->bg);
         return;
     }
@@ -145,8 +144,7 @@ void shell_render_wallpaper(app_ctx_t *ctx, SDL_Renderer *r, int dim) {
 }
 
 static int home_glass(const app_ctx_t *ctx) {
-    (void)ctx;
-    return ui_console() && !switcher_open() &&
+    return ctx && ui_console() && !ui_dots() && !switcher_open() &&
            !pmenu_open() && !lock_setup_open() && !clock_prompt_open();
 }
 
@@ -195,6 +193,7 @@ static const theme_t *glass_theme(const app_ctx_t *ctx, theme_t *tmp) {
 }
 
 void shell_render_topbar(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (shell_bare(ctx)) return;
     theme_t gth;
     const theme_t *th = glass_theme(ctx, &gth);
     font_ctx_t *f = ctx->font;
@@ -245,7 +244,6 @@ void shell_render_topbar(app_ctx_t *ctx, SDL_Renderer *r) {
     const char *loc = (vt && vt->breadcrumb) ? vt->breadcrumb(ctx) : NULL;
     if (!loc && vt && vt->name && ctx->current != DOMAIN_HOME) loc = vt->name;
     if (!loc || !loc[0]) {
-        if (ctx->hide_brand) return;   /* the boot hand-over draws them (shell/boot_handover.c) */
         SDL_Rect mk, wd;
         shell_brand_geom(&mk, &wd);
         pocket_logo_draw(r, th, mk.x, mk.y, mk.h);
@@ -357,20 +355,25 @@ void shell_draw_hints(const app_ctx_t *ctx, SDL_Renderer *r,
     }
 }
 
+static const char *bar_hint(const app_ctx_t *ctx) {
+    const screen_vtable_t *vt = ctx->screens[ctx->current];
+    return ctx->quick_open ? cc_hint(ctx) : switcher_open() ? switcher_hint() : pmenu_open() ? pmenu_hint()
+         : lock_setup_open() ? lock_hint() : clock_prompt_open() ? clock_prompt_hint()
+         : vt && vt->hint_text ? vt->hint_text(ctx) : "[A] Open  [B] Back  [MENU] Control Center";
+}
+
+/* 0: the page is its own legend, down to the edge (the players). */
+int shell_has_hintbar(const app_ctx_t *ctx) { const char *h = bar_hint(ctx); return !h || h[0]; }
+
 void shell_render_hintbar(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = ctx->font;
     const screen_vtable_t *vt = ctx->screens[ctx->current];
-    const char *hint = ctx->quick_open ? cc_hint(ctx)
-        : switcher_open() ? switcher_hint()
-        : pmenu_open() ? pmenu_hint()
-        : lock_setup_open() ? lock_hint()
-        : clock_prompt_open() ? clock_prompt_hint()
-        : ((vt && vt->hint_text) ? vt->hint_text(ctx)
-                                 : "[A] Open  [B] Back  [MENU] Control Center");
-
+    const char *hint = bar_hint(ctx);
+    if (hint && !hint[0]) return;
     int top = SCREEN_H - HINTBAR_H;
-    if (home_glass(ctx)) {
+    int over = ctx->current == DOMAIN_MEDIA && vt && vt->hint_text && (ctx->quick_open || (vt->modal_open && vt->modal_open(ctx)));
+    if (home_glass(ctx) && !over) {
         int dark = wall_is_dark();
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         if (dark) SDL_SetRenderDrawColor(r, 16, 18, 26, 78);
@@ -391,5 +394,5 @@ void shell_render_hintbar(app_ctx_t *ctx, SDL_Renderer *r) {
                                       um->hint_meta_px, FONT_MEDIUM, th->muted);
         max_x -= mw + 22;
     }
-    shell_draw_hints(ctx, r, 32, top + um->hintbar_h / 2 - 15, max_x, hint);
+    shell_draw_hints(ctx, r, shell_bare(ctx) ? 16 : 32, top + um->hintbar_h / 2 - 15, max_x, hint);
 }

@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Game speed counters and their log line (retroarch_perf.h). */
 #include "domains/games/retroarch_perf.h"
+#include "domains/games/retroarch_abi.h"
+#include "domains/games/retroarch_fx.h"
+#include "domains/games/retroarch_hw.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +14,9 @@ typedef struct { Uint32 t0, shown, skipped, ran, drawn, ff, dry, longer; Uint64 
 static acc_t g_all, g_sec;
 static int   g_dev = -1;
 static int   g_rate;   /* sound frames a second at full speed */
+
+/* The speed fast forward really reaches, a second at a time. */
+static struct { Uint32 t0, ran; Uint64 sound; double speed; } g_ff;
 
 static void report(const char *what, const acc_t *a, Uint32 now) {
     double s = (now - a->t0) / 1000.0;
@@ -42,7 +48,7 @@ void ra_perf_core(int frames, Uint64 us) {
     if (now - g_sec.t0 >= 1000) { report("second", &g_sec, now); SDL_zero(g_sec); g_sec.t0 = now; }
 }
 
-void ra_perf_sound(size_t frames, int rate) { g_rate = rate; g_all.sound += frames; g_sec.sound += frames; }
+void ra_perf_sound(size_t frames, int rate) { g_rate = rate; g_all.sound += frames; g_sec.sound += frames; g_ff.sound += frames; }
 
 void ra_perf_dry(void) { ++g_all.dry; ++g_sec.dry; }
 void ra_perf_stretch(void) { ++g_all.longer; ++g_sec.longer; }
@@ -52,8 +58,6 @@ static void add_shown(acc_t *a, int skipped, int ff) {
     if (ff) a->ff = 1; else a->skipped += (Uint32)skipped;
 }
 
-/* The speed fast forward really reaches, a second at a time. */
-static struct { Uint32 t0, ran; double speed; } g_ff;
 
 static void ff_measure(int frames, int ff, double fps) {
     Uint32 now = SDL_GetTicks();
@@ -61,10 +65,21 @@ static void ff_measure(int frames, int ff, double fps) {
     if (!g_ff.t0) { g_ff.t0 = now ? now : 1; return; }   /* the clock starts after this turn */
     g_ff.ran += (Uint32)frames;
     if (now - g_ff.t0 < 1000) return;
-    g_ff.speed = g_ff.ran * 1000.0 / (now - g_ff.t0) / fps;
-    g_ff.t0 = now; g_ff.ran = 0;
+    double s = (now - g_ff.t0) / 1000.0;
+    /* A gpu core runs on until the next picture it draws: its sound says how much of the game passed. */
+    g_ff.speed = ra_hw_on() && g_ff.sound && g_rate > 0 ? (double)g_ff.sound / g_rate / s : g_ff.ran / s / fps;
+    g_ff.t0 = now; g_ff.ran = 0; g_ff.sound = 0;
 }
 double ra_perf_ff(void) { return g_ff.speed; }
+
+int ra_perf_env(unsigned cmd, void *data, double fps) {
+    if (cmd != RETRO_ENVIRONMENT_GET_THROTTLE_STATE || !data || !ra_hw_on()) return 0;
+    struct retro_throttle_state *t = data;
+    int ff = ra_fx_cfg()->ff_mult;
+    t->mode = ff > 1 ? RETRO_THROTTLE_FAST_FORWARD : 0;
+    t->rate = (float)((fps > 1 ? fps : 60.0) * (ff > 1 ? ff : 1));
+    return 1;
+}
 
 void ra_perf_shown(int skipped, int ff, double fps) {
     add_shown(&g_all, skipped, ff); add_shown(&g_sec, skipped, ff);

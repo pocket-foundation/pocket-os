@@ -3,6 +3,7 @@
  * list says what the focused one does. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/covers_priv.h"
+#include "domains/games/covers_dots.h"
 #include "core/ui.h"
 
 #include <stdio.h>
@@ -58,6 +59,15 @@ static int value(int i, const char **v) {
     default: break;
     }
     return -1;
+}
+
+int cov_opt_row(int i, const char **label, const char **v, const char **help, int *on) {
+    if (i < 0 || i >= N) return -1;
+    *label = OPT[i].label;
+    *help = OPT[i].help;
+    *on = value(i, v);
+    if (OPT[i].o == O_HELP) *v = "";
+    return OPT[i].o == O_HEAD ? 0 : OPT[i].o == O_HELP ? 3 : *on >= 0 ? 2 : 1;
 }
 
 void cov_opts_draw(app_ctx_t *ctx, SDL_Renderer *r) {

@@ -18,11 +18,12 @@
 | `docs/ux/usb-debugging.md` | **Live** | USB debugging / SSH over USB-C: configfs CDC ECM gadget, DHCP, Dropbear bound to `192.168.7.2`, Settings → connections → remote login over usb states, diagnostics, top-bar indicator, lifecycle helper and boot persistence |
 | `docs/bluetooth-audio.md` | **Live** | Bluetooth audio out (A2DP via bluez-alsa): radio-on lifecycle, per-open ALSA route file, one-stream-per-sink ownership (musicd RELEASE/ACQUIRE), volume, UI and device test steps |
 | `docs/ux/screen-timeout.md` | **Live** | Auto screen off when idle: `screen off` setting (default 30 s), dim/off sequence (no auto sleep), swallowed wake press, video/game/reader exceptions, `core/idle` API and test checklist (spec; not yet implemented) |
-| `docs/ux/lock-wallpaper.md` | **Live** | Wallpapers: 68 stock pictures in six collections (`scripts/gen-wallpapers.py`, `scripts/wallpapers/`), picker, full-size view, new one every day, photo crop editor |
+| `docs/ux/lock-wallpaper.md` | **Live** | Wallpapers: 118 stock pictures in eleven collections (`scripts/gen-wallpapers.py`, `scripts/wallpapers/`), picker, full-size view, new one every day, photo crop editor |
 | `docs/ux/customization.md` | **Live** | Settings → look: RGB LED colour templates (12 presets, picker with zone swatches), brightness / effect / screen-off / low-battery lights, `pocket-led` helper contract, low-power rules |
-| `docs/ux/boot-animation.md` | **Live** | Boot animation motion spec (implemented by `daemons/pocket-boot` + `frontend/src/shell/boot_handover.c`): Onyx first-frame colours for `bootlogo.bmp`, intro timeline with easing curves, loading loop, exit/hand-over to Home, dirty rects, frame budget, `boot.wav` sync |
+| `docs/ux/boot-animation.md` | **Live** | The start screen: "PocketOS" in a field of dots (`daemons/pocket-boot` + `frontend/src/shell/boot_handover.c`), its timeline, `bootlogo.bmp`, what people who update see first |
+| `docs/boot-dots-mock.html` | **Live** | The approved mock of the start screen (version B, orange OS) |
 | `docs/brand/pocketos-badge-logo.png` | **Live** | The brand logo source (the user's art); `scripts/make-logo-assets.py` cuts it into `frontend/assets/logo/` (mark, wordmark, lockup; light + dark), `scripts/make-bootlogo.py` builds `bootlogo.bmp` from those; usage rules in `docs/ux/00-foundations-and-shell.md` §3.2 item 6 |
-| `docs/pocketos-boot-animation-mock.html` | **Live** | Watching the boot animation in a browser (replay, 0.25x–1x speed, exit trigger, dirty-rect overlay); reference `state(t)` implementation for the C port |
+| `docs/pocketos-boot-animation-mock.html` | Historical | The start animation with the badge, until 1.0.4 |
 | `docs/ux/music-player-audit.md` | **Reference** | Dec 2026 ranked audit of the music player (library, now playing, queue, sheets, visualiser, in-game music row): 25 findings with file:line, key sequence and fix; 64-song cap, missing queue, placebo equaliser, input-model breaks, render risks; appendix: tags, tag cache, `PATH` protocol and cover-art cache (implemented) |
 | `docs/ux/files-audit.md` | **Reference** | Dec 2026 Files app audit and feature plan against ES File Explorer and comparable explorers: 14 as-built findings, feature matrix (today / relevance / effort / controller notes), P1-P3 recommendations (open the right app, places, archives, trash, view sheet, open with, text viewer, checksums), controller interaction design, wireframes, what not to build, engineering notes |
 | `docs/ux/scraper.md` | **Live** | Covers app and game art (scraper) UX: the app with visible progress (2026-12-26, top of the file), the older hub it replaced ( art from libretro-thumbnails, names and details from libretro-database, no account) with per-system counts and estimate, a job that survives leaving the screen / sleep / reboot, review lists (to check / not found / found), fix sheet with keyboard search and candidate preview, name override, storage and delete, arcade names, `pocket-scraper` subcommands, results and job files, phases P1a–P3 (P1a, P1b, P2 and optional ScreenScraper implemented 2026-12-06; P3 later) |
@@ -34,6 +35,14 @@
 | `docs/ux/web-companion-v2.md` | **Live** | The new web companion: minimalist, dark only, one shared player with a choice of output (spec; approved and built 2026-12-26) |
 | `docs/web-companion-v2-mock.html` | **Live** | Clickable preview of the new web companion, phone / tablet / computer |
 | `docs/web-storage-mock.html` | **Approved** | Preview: free space in the companion's Files, uploads that do not fit (built 2026-12-30, `docs/ux/web-companion-v2.md` §7) |
+| `docs/games-suggest-mock.html` | **Approved** | Preview: What to play, a hand of cards (built 2026-12-31, `docs/ux/02-content-and-utility-apps.md` §1.1) |
+| `docs/games-browser-mock.html` | **Approved** | Preview: ways to look through a system; no. 3, big picture, is built (2026-12-31) |
+| `docs/player-keys-mock.html` | **Approved** | Preview: the players' keys laid out like the controller (built 2026-12-31, `docs/ux/01-media-apps.md` §2.2.0) |
+| `docs/player-redesign-mock.html` | **Waits for the owner** | Preview: music and video player redesigned, four directions (Instrument recommended, Poster, Sleeves, Colour), not built |
+| `docs/console-ui-mock.html` | **Waits for the owner** | Preview: the whole UI in the new Console UI (dark and light), today's look becomes Classic UI; Home and Settings are built as a test |
+| `docs/games-catalog-mock.html` | **Proposal** | Preview: a tidier wall of pictures (open) and genres (liked, not built) |
+| `docs/controller-test-mock.html` | **Reference** | The look of "Check the controls" (built, `docs/ux/03-system-flows-and-states.md` §2d) |
+| `docs/coin-mock.html` | **Proposal** | Preview: a coin goes in when Select is pressed in an arcade game |
 | `docs/save-states-mock.html` | **Live** | Preview of the save states app (built 2026-12-26) |
 | `docs/covers-app-mock.html` | **Live** | Preview of the Covers app (built 2026-12-26) |
 | `docs/releases-repo/README.md` | **Live** | The front page of the public repo: user guide, pictures and the one-line installer (published with 1.0.0) |

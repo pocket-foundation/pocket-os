@@ -12,6 +12,7 @@
 #include "domains/games/retroarch_bezel.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_lcd.h"
+#include "domains/games/retroarch_hw.h"
 #include "domains/games/retroarch_show.h"
 #include "core/vblank.h"
 
@@ -186,8 +187,8 @@ static int fits(SDL_Rect d, int fw, int fh) { return d.w > 0 && d.h > 0 && d.x >
 
 /* The soft look of a gpu core costs no pass of its own: the core draws straight into the page. That is then as
  * wide as the core's picture (480 x 360 for the PSP), and the display engine enlarges it to the panel.
- * w = 0: this turn's page is a normal one; last = the one before was not. */
-static struct { int w, h, rows, top, last; } g_small;
+ * w = 0: this turn's page is a normal one; last = the one before was not; turn = turned over into the page. */
+static struct { int w, h, rows, top, last, turn; } g_small;
 static struct { unsigned w, h; float ar; } g_pic;   /* the gpu's last picture */
 
 void retroarch_direct_aim(void *mem, long off, int stride, int fw, int fh, int over, int full) {
@@ -198,7 +199,9 @@ void retroarch_direct_aim(void *mem, long off, int stride, int fw, int fh, int o
     place(g_pic.w, g_pic.h, g_pic.ar, fw, fh, &d);
     int w = (int)g_pic.w, h = (int)g_pic.h, rows = w * fh / fw, top = (rows - h) / 2;
     if (d.x || d.w != fw || rows * fw != w * fh || rows < h || abs(h * fw / w - d.h) > 2) return;
-    if (!ra_show_into(off + (long)top * stride, w, h, stride)) return;
+    /* A picture that is bottom up (N64) can't be drawn there: turned over at its own size, a quarter of the pixels. */
+    g_small.turn = !ra_hw_top_down();
+    if (!g_small.turn && !ra_show_into(off + (long)top * stride, w, h, stride)) return;
     g_small.w = w; g_small.h = h; g_small.rows = rows; g_small.top = top;
     /* A core hands over pictures it never drew while it still loads (PPSSPP): black then, not what the page held. */
     for (int y = 0; full && y < rows; ++y) memset((uint8_t *)mem + (size_t)y * (size_t)stride, 0, (size_t)w * 4);
@@ -250,7 +253,9 @@ int retroarch_direct_draw_gpu(void *mem, int stride, int fw, int fh, int full, i
     Uint64 t0 = vblank_now_us();
     uint8_t *base = mem;
     if (small) {   /* already drawn, unless the core repeats its last picture: that one is in another page */
-        if (!dirty || (int)w != g_small.w || (int)h != g_small.h || ra_show_drawn() != 0) return 0;
+        SDL_Rect at = {0, g_small.top, g_small.w, g_small.h};
+        if (!dirty || (int)w != g_small.w || (int)h != g_small.h) return 0;
+        if ((g_small.turn ? ra_show_draw(stride, g_small.w, at, 0) : ra_show_drawn()) != 0) return 0;
         for (int y = 0; (full || geom) && y < g_small.rows; ++y)
             if (y < g_small.top || y >= g_small.top + g_small.h) memset(base + (size_t)y * (size_t)stride, 0, (size_t)g_small.w * 4);
         ld = d; g_small.last = 1;

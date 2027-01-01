@@ -4,7 +4,7 @@
  * book / chapter header, progress footer and, in fullscreen, its own hint row
  * until the first key press. Keys: Left/Right / A / L1 / R1 page, L2/R2
  * chapter, X bookmark this page, Y reader menu (font size is there), B back. */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_doc.h"
 #include "core/empty_state.h"
 #include "core/kb.h"
@@ -19,7 +19,7 @@ static const int LINE_H[4] = {42, 48, 54, 60};
 /* The fullscreen key hint row shows until the first key press of this opening
  * (like the comic hint band) and stays hidden until the book is reopened. */
 static int g_hints = 1;
-void eb_read_opened(void) { g_hints = 1; }
+void eb_read_opened(void) { g_hints = 1; ebd_opened(); }
 
 static SDL_Color mix(SDL_Color a, SDL_Color b, int pct_b) {
     return (SDL_Color){(Uint8)((a.r * (100 - pct_b) + b.r * pct_b) / 100),
@@ -39,6 +39,7 @@ void eb_read_render(app_ctx_t *ctx, SDL_Renderer *r, const book_t *b, int top, i
         empty_state_render(r, f, th, 0, top, SCREEN_W, bot - top, &es);
         return;
     }
+    if (ui_dots()) { ebd_page(ctx, r, b, g_hints); eb_menu_render(ctx, r, top, bot); return; }
     draw_rect(r, 0, top, SCREEN_W, bot - top, bg);
 
     const sys_prefs_t *pf = prefs_get();

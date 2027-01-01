@@ -216,6 +216,7 @@ void games_pause_set_core(const char *core_so) {
         {"mednafen_ngp", "Beetle NeoPop"}, {"mednafen_wswan", "Beetle Cygne"}, {"stella2014", "Stella 2014"},
         {"prosystem", "ProSystem"}, {"handy", "Handy"},
         {"flycast", "Flycast"}, {"ppsspp", "PPSSPP"}, {"mupen64plus_next", "Mupen64Plus-Next"}, {"fake08", "FAKE-08"},
+        {"yabasanshiro", "YabaSanshiro"},
     };
     char stem[40] = "";
     if (core_so) snprintf(stem, sizeof(stem), "%.39s", core_so);
@@ -258,23 +259,42 @@ const char *games_pause_hint(void) {
 static struct { int valid, con; unsigned music, status; const theme_t *th; Uint32 ms; char hint[160]; } g_shown;
 
 int games_pause_damage(app_ctx_t *ctx, SDL_Rect *out) {
-    if (!g_shown.valid || g_view != GMENU_MAIN || g_pending || !game_overlay_running() || game_overlay_playing() ||
+    if (!g_shown.valid || g_view != GMENU_MAIN || (ui_dots() && gp_nav_page()) || g_pending || !game_overlay_running() || game_overlay_playing() ||
         g_shown.th != app_theme(ctx) || g_shown.con != ui_m()->console || !gp_stage_ok(ctx) || SDL_GetTicks() - g_shown.ms > 2000)
         return 0;
     int n = 0;
     out[n++] = gp_drawer_rect();
     if (media_card_sig() != g_shown.music) out[n++] = gp_card_rect();
     if (gp_status_sig() != g_shown.status) out[n++] = gp_status_rect();
-    if (strcmp(games_pause_hint(), g_shown.hint) != 0) out[n++] = (SDL_Rect){0, SCREEN_H - HINTBAR_H, SCREEN_W, HINTBAR_H};
+    if (strcmp(games_pause_hint(), g_shown.hint) != 0 && !(ui_dots() && gp_status_sig() != g_shown.status)) out[n++] = (SDL_Rect){0, SCREEN_H - HINTBAR_H, SCREEN_W, HINTBAR_H};
     return n;
 }
 
 static void shown_note(app_ctx_t *ctx) {
-    g_shown.valid = g_view == GMENU_MAIN && gp_stage_ok(ctx);
+    g_shown.valid = g_view == GMENU_MAIN && gp_stage_ok(ctx) && !(ui_dots() && gp_nav_page());
     g_shown.con = ui_m()->console; g_shown.th = app_theme(ctx); g_shown.ms = SDL_GetTicks();
     g_shown.music = media_card_sig();
     g_shown.status = gp_status_sig();
     snprintf(g_shown.hint, sizeof(g_shown.hint), "%s", games_pause_hint());
+}
+
+/* The new look: the menu and its preview, or a page of its own. */
+static void render_dots(app_ctx_t *ctx, SDL_Renderer *r, const char *con_tag, const char *game_title) {
+    if (g_view == GMENU_MUSIC && !media_quick_active()) g_view = GMENU_MAIN;
+    int page = g_view == GMENU_MAIN ? gp_nav_page() : g_view != GMENU_MUSIC && g_view != GMENU_DISPLAY;
+    if (page) draw_rect(r, 0, 0, SCREEN_W, SCREEN_H - HINTBAR_H, app_theme(ctx)->bg);
+    else gp_frame(ctx, r, g_view == GMENU_DISPLAY);
+    if (g_view == GMENU_MAIN) gp_dots_list(ctx, r, con_tag, game_title);
+    else if (g_view == GMENU_STATES) games_slots_render(ctx, r, NULL, 0);
+    else if (g_view != GMENU_MUSIC) games_sub_render(ctx, r, g_view, con_tag, app_theme(ctx)->bg, NULL, 0);
+    else {
+        draw_rect(r, 0, 0, gp_drawer_rect().w, SCREEN_H - HINTBAR_H, app_theme(ctx)->bg);
+        media_quick_render(ctx, r, (SDL_Rect){12, 16, 430, SCREEN_H - HINTBAR_H - 24});
+    }
+    if (!page) gp_card_draw(ctx, r, g_view == GMENU_MUSIC);
+    gp_dots_hints(ctx, r, games_pause_hint());
+    shown_note(ctx);
+    if (g_pending > 1) { --g_pending; motion_poke(); }
 }
 
 void games_pause_render(app_ctx_t *ctx, SDL_Renderer *r,
@@ -287,6 +307,7 @@ void games_pause_render(app_ctx_t *ctx, SDL_Renderer *r,
     if (g_view == GMENU_CHEATS) { games_cheats_render(ctx, r); return; }   /* full screen, own bands */
     if (g_view == GMENU_SWITCH) { games_reel_switch_render(ctx, r); return; }   /* the same */
     if (g_view == GMENU_ACHV) { achv_list_render(ctx, r, 1); return; }
+    if (ui_dots()) { render_dots(ctx, r, con_tag, game_title); return; }
     gp_frame(ctx, r, g_view == GMENU_DISPLAY);
     if (g_view == GMENU_MUSIC && !media_quick_active()) g_view = GMENU_MAIN;   /* the Control Center's list took it over */
     if (g_view == GMENU_MAIN) {

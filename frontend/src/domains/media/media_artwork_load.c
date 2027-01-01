@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 /* The cover-art job (worker thread, see media_artwork.h). Three sizes come
- * from one decode: 320 px (players), 208 px (albums wall, panels) and 48 px
+ * from one decode: 424 px (players), 208 px (albums wall, panels) and 48 px
  * (rows). Disk cache:
  * <prefs dir>/music-art/<key>-<size>.art = "PMA1", u16 w, u16 h, u64 sig,
  * then w*h RGB24 (w = h = 0: "no art"). sig covers the file's size + mtime
@@ -26,7 +26,7 @@
 
 #define PIC_MAX    (8u * 1024 * 1024)      /* embedded picture / image file bytes */
 #define IMG_MAX_PX (6L * 1024 * 1024)      /* refuse images above ~6 MP before decoding */
-#define BIG_KEEP   64                      /* big (320 px, 300 KB) files kept on disk */
+#define BIG_KEEP   48                      /* big (424 px, 540 KB) files kept on disk */
 #define MID_KEEP   256                     /* mid (208 px, 130 KB) files kept: the albums wall */
 #define ART_VER    1u
 
@@ -203,7 +203,7 @@ void art_job(const art_req_t *q, art_res_t *res, const char *cache_dir) {
         cache_write(cache_dir, q->key, MEDIA_ART_BIG, sig, ok ? big : NULL);
         if (mid || !ok) cache_write(cache_dir, q->key, MEDIA_ART_MID, sig, mid);
         cache_write(cache_dir, q->key, MEDIA_ART_THUMB, sig, ok ? thumb : NULL);
-        if (ok && ++writes % 16 == 1) { prune(cache_dir, "-320.art", BIG_KEEP); prune(cache_dir, "-208.art", MID_KEEP); }
+        if (ok && ++writes % 16 == 1) { prune(cache_dir, "-424.art", BIG_KEEP); prune(cache_dir, "-320.art", 0); prune(cache_dir, "-208.art", MID_KEEP); }
     }
     if (!ok) { free(big); res->status = ART_NONE; return; }
     if (q->size == MEDIA_ART_MID) {

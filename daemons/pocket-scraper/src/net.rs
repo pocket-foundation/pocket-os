@@ -2,6 +2,7 @@
 //! Polite HTTPS client: one shared agent (rustls, system CA store), a global
 //! minimum gap between requests, timeouts, and one Retry-After honouring retry.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -41,6 +42,8 @@ impl std::fmt::Display for NetErr {
 pub struct Net {
     agent: ureq::Agent,
     next_slot: Mutex<Instant>,
+    /// A server has answered in this run, whatever it said.
+    answered: AtomicBool,
 }
 
 impl Net {
@@ -56,7 +59,7 @@ impl Net {
             .max_idle_connections(2)
             .max_idle_connections_per_host(2)
             .build();
-        Net { agent, next_slot: Mutex::new(Instant::now()) }
+        Net { agent, next_slot: Mutex::new(Instant::now()), answered: AtomicBool::new(false) }
     }
 
     /// Blocks until this caller may start a request (global MIN_GAP spacing).
@@ -81,6 +84,19 @@ impl Net {
         }
     }
 
+    /// "Not in the list" comes from a list on the card, so it is also said without
+    /// internet. Asks for `url` once a run, unless a server has answered already:
+    /// any answer will do, no answer is the error.
+    pub fn reach(&self, url: &str) -> Result<(), NetErr> {
+        if self.answered.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        match self.get(url, "*/*") {
+            Err(e @ (NetErr::Transport(_) | NetErr::Tls(_))) => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// GET `url`; a 200 response is returned for streaming via `into_reader()`.
     pub fn get(&self, url: &str, accept: &str) -> Result<ureq::Response, NetErr> {
         self.get_with(url, accept, &[])
@@ -95,7 +111,11 @@ impl Net {
             for (k, v) in headers {
                 req = req.set(k, v);
             }
-            match req.call() {
+            let answer = req.call();
+            if !matches!(answer, Err(ureq::Error::Transport(_))) {
+                self.answered.store(true, Ordering::Relaxed);
+            }
+            match answer {
                 Ok(r) => return Ok(r),
                 Err(ureq::Error::Status(404, _)) | Err(ureq::Error::Status(410, _)) => return Err(NetErr::NotFound),
                 Err(ureq::Error::Status(code, r)) => {
@@ -159,6 +179,14 @@ pub fn encode_segment(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_answer_is_an_error() {
+        let n = super::Net::new();
+        assert!(matches!(n.reach("https://127.0.0.1:1/"), Err(super::NetErr::Transport(_))));
+        n.answered.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(n.reach("https://127.0.0.1:1/").is_ok());
+    }
+
     #[test]
     fn encode() {
         assert_eq!(super::encode_segment("Advance Wars (USA) (Rev 1)"), "Advance%20Wars%20%28USA%29%20%28Rev%201%29");

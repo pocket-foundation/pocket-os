@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Puts this version's start picture on the BOOT partition (docs/ux/boot-animation.md). U-Boot shows
+# /boot/bootlogo.bmp before anything of PocketOS runs, and an update only writes its own slot.
+# S99zpocket-bootok runs it in the background, once the start is good. Almost always it only compares.
+# - Written over the old one in place, same size: no other file and no folder of the partition changes.
+# - Only over a picture PocketOS has shipped; anybody's own picture stays.
+# - A note says that writing has begun: after a power cut the next start finishes it.
+BOOT="${POCKET_BOOT:-/boot}"
+NEW="${POCKET_BOOTLOGO:-/usr/share/pocketos/bootlogo.bmp}"
+NOTE="${POCKET_BOOTLOGO_NOTE:-/var/lib/pocketos/bootlogo-writing}"
+LOCK="${POCKET_RUN:-/run/pocketos}/update-apply.lock"   # pocket-update's: never both on /boot
+CUR="$BOOT/bootlogo.bmp"
+# Every picture that was ever shipped, the present one too (scripts/test-bootlogo.sh asks for it).
+SHIPPED="
+12c469b050be60333c5ef7680402b1379d611cf977764fb5cff669a90d925780
+2d3149853774be0090e66e0107c3218f067af9700feeeed81f15b69b08eac041
+292729166619a33da61ed4ac22f49cfb5a533a556640f39d08a4ff9b01abf35a
+722b623874161f452133e048a87cacc1ab367beff990a53fa2fe536b33d367dd
+9377aa9d1f70945030a32f479c8336701fb0658e4caa1a4f7f663efc91b764fc
+6cff213b836d4e31f1f9e2891dfb91c81c824727a5a5fdc5afbacbea44ba8793
+"
+say() { logger -t pocket-bootlogo "$*" 2>/dev/null; echo "pocket-bootlogo: $*"; }
+
+[ "$BOOT" != /boot ] || mountpoint -q /boot || exit 0
+[ -s "$NEW" ] && [ -f "$CUR" ] || exit 0
+if cmp -s "$NEW" "$CUR"; then rm -f "$NOTE"; exit 0; fi
+[ "$(wc -c < "$NEW")" -eq "$(wc -c < "$CUR")" ] || { say "a picture of another size is there: left alone"; exit 0; }
+if [ ! -f "$NOTE" ]; then
+    sum=$(sha256sum < "$CUR" | cut -d' ' -f1)
+    case "$SHIPPED" in *"
+$sum
+"*) ;; *) say "somebody's own picture is there: left alone"; exit 0 ;; esac
+fi
+
+exec 7>"$LOCK" || exit 0
+flock -n 7 || exit 0                          # an update is at work: at the next start
+[ ! -f "$BOOT/pocket-boot-try" ] || exit 0    # a switch is waiting: that system does it
+mkdir -p "${NOTE%/*}" && : > "$NOTE" && sync || exit 0
+mount -o remount,rw "$BOOT" 2>/dev/null
+dd if="$NEW" of="$CUR" bs=64k conv=notrunc,fsync 2>/dev/null
+ok=$?
+sync
+mount -o remount,ro "$BOOT" 2>/dev/null
+[ -w /proc/sys/vm/drop_caches ] && echo 1 > /proc/sys/vm/drop_caches   # read it from the card, not from memory
+if [ "$ok" -eq 0 ] && cmp -s "$NEW" "$CUR"; then
+    rm -f "$NOTE"
+    say "the start picture is new"
+else
+    say "could not write the start picture: again at the next start"
+    exit 1
+fi

@@ -22,6 +22,17 @@ typedef enum {
     GICON_FILE,   /* file (bios sheet) */
     GICON_SWITCH, /* switch game: two arrows, to and fro */
     GICON_CUP,    /* achievements: a cup */
+    GICON_DONE,   /* the Y menu (games_opts.c): finished, a tick in a ring */
+    GICON_FRESH,  /* from the beginning: an arrow round */
+    GICON_PEN,    /* change something */
+    GICON_INFO,   /* about */
+    GICON_LIST,   /* a list of names */
+    GICON_BIG,    /* one large picture between two others */
+    GICON_RESCAN, /* two arrows round */
+    GICON_FIND,   /* a magnifier */
+    GICON_CARDS,  /* what to play: two cards */
+    GICON_STAR,   /* four points: something new */
+    GICON_CLOCK,
     GICON_COUNT    /* values from here on are system badges (GICON_COUNT + system index) */
 } games_icon_t;
 
@@ -29,6 +40,7 @@ typedef enum {
 games_icon_t games_icon_for_con(int con_idx);
 /* Icon for a wall tab console value (WALL_TAB_ALL / WALL_TAB_FAV / system). */
 games_icon_t games_icon_for_tab_con(int tab_con);
+const char  *games_icon_text(int con_idx);   /* the badge's letters ("PS", "SNES") */
 /* Draw `icon` px x px with its top-left at (x, y) in colour c. */
 void games_icon_draw(SDL_Renderer *r, games_icon_t icon, int px, int x, int y, SDL_Color c);
 /* Same, centred in a w x h box: badges are wider than tall, so give them a

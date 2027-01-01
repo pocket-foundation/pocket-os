@@ -31,3 +31,7 @@ void plat_codec_speaker(int on);
 /* ---- Sticks (platform/<family>/stick_i2c.c) ---- */
 int  plat_stick_open(void);          /* fd or -1 */
 int  plat_stick_read(int fd, int right, int *x, int *y);   /* raw values, 0 = ok */
+
+/* ---- Lights (platform/<soc>/leds.c) ---- after leds_test(1), core/leds.h */
+enum { PLAT_LED_L = 0, PLAT_LED_R, PLAT_LED_F1, PLAT_LED_F2, PLAT_LED_SHL, PLAT_LED_SHR, PLAT_LEDS };   /* rings, keys, shoulders */
+void plat_leds_frame(const unsigned rgb[PLAT_LEDS]);

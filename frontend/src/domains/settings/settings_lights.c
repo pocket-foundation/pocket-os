@@ -21,9 +21,9 @@
 #define L_ROWS   7
 #define L_ROW_H  60
 #define L_PITCH  64
-#define L_COL_W  450
-#define L_GAP    12
-#define L_X      (PNL_X + 24)
+#define L_COL_W  (ui_dots() ? 502 : 450)
+#define L_GAP    (ui_dots() ? 8 : 12)
+#define L_X      (PNL_X + (ui_dots() ? 6 : 24))
 #define L_Y      (PNL_Y + 84)
 
 static int g_sel, g_orig;   /* picker positions (leds_template_at), not template indices */
@@ -89,7 +89,7 @@ int lights_on_action(app_ctx_t *ctx, input_action_t act) {
 static int g_top;
 static int vis_rows(void) {
     if (!ui_console()) return L_ROWS;
-    int n = ui_rows_fit(PNL_H - PNL_HEAD - 2 * pn_line(pn_body_px()) - 16, PNL_ROW_H, ui_m()->row_gap);
+    int n = ui_rows_fit(PNL_H - PNL_HEAD - 2 * pn_line(pn_body_px()) - 16, PNL_ROW_H, PNL_PITCH - PNL_ROW_H);
     return n > L_ROWS ? L_ROWS : n;
 }
 

@@ -69,10 +69,20 @@ SRCS = \
 	src/main_wait.c \
 	src/core/wake.c \
 	src/core/still.c \
+	src/core/moves.c \
+	src/core/moves_sheet.c \
+	src/core/page_move.c \
+	src/shell/shell_page.c \
 	src/core/busy.c \
 	src/core/vblank.c \
 	src/main_input.c \
 	src/core/draw.c \
+	src/core/dots.c \
+	src/core/dots_face.c \
+	src/core/dots_art.c \
+	src/core/dkit.c \
+	src/core/dkit_row.c \
+	src/core/home_data.c \
 	src/core/kb.c \
 	src/core/kb_media.c \
 	src/core/kb_signal.c \
@@ -99,12 +109,12 @@ SRCS = \
 	src/core/art_proc.c \
 	src/core/art_cmd.c \
 	src/core/art_fake.c \
-	src/core/osk.c \
+	src/core/osk.c src/core/osk_dots.c \
 	src/core/empty_state.c \
 	src/core/osd.c \
 	src/core/disc_refs.c \
 	src/shell/control_center.c \
-	src/shell/cc_draw.c \
+	src/shell/cc_draw.c src/shell/cc_dots.c src/shell/lock_dots.c src/shell/panels_dots.c \
 	src/shell/cc_backdrop.c \
 	src/shell/shell_music.c \
 	src/shell/screenshot.c \
@@ -133,6 +143,7 @@ SRCS = \
 	src/core/sys_hw.c \
 	src/core/sys_power.c src/core/sys_amp.c src/core/sleep_log.c \
 	src/core/leds.c \
+	src/core/pad_test.c \
 	src/core/sfx.c \
 	src/core/side_switch.c \
 	src/core/audio_out.c \
@@ -156,11 +167,15 @@ SRCS = \
 	src/domains/home/home_screen.c \
 	src/domains/home/home_main.c \
 	src/domains/home/home_console.c \
+	src/domains/home/home_dots.c \
+	src/domains/home/home_dots_draw.c \
 	src/domains/home/home_console_hero.c \
 	src/domains/home/home_recent.c \
-	src/domains/home/home_recent_draw.c \
+	src/domains/home/home_recent_draw.c src/domains/home/home_recent_dots.c \
 	src/domains/files/files_screen.c \
 	src/domains/files/files_view.c \
+	src/domains/files/files_dots.c src/domains/files/files_dots_sheets.c src/domains/files/files_dots_xfer.c \
+	src/domains/files/files_dots_trash.c src/domains/files/files_dots_net.c src/domains/files/files_dots_web.c \
 	src/domains/files/files_view_c.c src/domains/files/files_view_data.c \
 	src/domains/files/files_net.c \
 	src/domains/files/files_list.c \
@@ -214,7 +229,7 @@ SRCS = \
 	src/domains/media/media_art.c \
 	src/domains/media/media_artwork.c \
 	src/domains/media/media_artwork_load.c \
-	src/domains/media/media_now.c src/domains/media/media_deck.c src/domains/media/media_quick.c src/domains/media/media_card.c \
+	src/domains/media/media_now.c src/domains/media/media_deck.c src/domains/media/media_pad.c src/domains/media/media_quick.c src/domains/media/media_card.c \
 	src/domains/media/media_vctl.c src/domains/media/media_recent_art.c src/domains/media/video_thumb.c \
 	src/domains/media/media_hud.c \
 	src/domains/media/media_fs.c \
@@ -222,11 +237,25 @@ SRCS = \
 	src/domains/media/media_browse_draw.c \
 	src/domains/media/media_browse_rows.c \
 	src/domains/media/media_list.c \
+	src/domains/media/media_dots_pic.c \
+	src/domains/media/media_dots_lib.c \
+	src/domains/media/media_dots_side.c \
+	src/domains/media/media_dots_wall.c \
+	src/domains/media/media_dots_bake.c \
+	src/domains/media/media_dots_keys.c \
+	src/domains/media/media_dots_play.c \
+	src/domains/media/media_dots_list.c \
+	src/domains/media/media_dots_sheet.c \
+	src/domains/media/media_dots_pl.c \
+	src/domains/media/media_dots_fs.c \
+	src/domains/media/media_dots_viz.c \
+	src/domains/media/media_dots_card.c \
 	src/domains/games/games_systems.c \
 	src/domains/games/games_bios.c \
 	src/domains/games/games_md5.c \
 	src/domains/games/games_state.c \
 	src/domains/games/games_slots.c \
+	src/domains/games/games_slots_dots.c \
 	src/domains/games/games_prompt.c \
 	src/domains/games/games_library.c \
 	src/domains/games/games_rules.c \
@@ -236,6 +265,21 @@ SRCS = \
 	src/domains/games/games_hero.c \
 	src/domains/games/games_open.c \
 	src/domains/games/games_reel.c \
+	src/domains/games/games_reel_dots.c \
+	src/domains/games/games_home.c \
+	src/domains/games/games_big.c \
+	src/domains/games/games_dots.c \
+	src/domains/games/games_dots_about.c \
+	src/domains/games/games_dots_big.c \
+	src/domains/games/games_dots_cover.c \
+	src/domains/games/games_dots_menu.c \
+	src/domains/games/games_dots_move.c \
+	src/domains/games/games_dots_shelf.c \
+	src/domains/games/games_dots_side.c \
+	src/domains/games/games_dots_sum.c \
+	src/domains/games/games_dots_wall.c \
+	src/core/tilt.c src/domains/games/games_genre.c src/domains/games/games_pick.c \
+	src/domains/games/games_suggest.c src/domains/games/games_suggest_move.c src/domains/games/games_suggest_card.c src/domains/games/games_suggest_dots.c \
 	src/domains/games/games_switch.c \
 	src/domains/games/games_shot.c \
 	src/domains/games/retroarch_audio.c \
@@ -252,7 +296,7 @@ SRCS = \
 	src/domains/games/art_conf.c \
 	src/domains/games/art_plan.c \
 	src/domains/games/art_data.c src/domains/games/art_box.c \
-	src/domains/games/games_code.c src/domains/games/covers_app.c src/domains/games/covers_model.c src/domains/games/covers_draw.c src/domains/games/covers_games.c \
+	src/domains/games/games_code.c src/domains/games/covers_app.c src/domains/games/covers_model.c src/domains/games/covers_draw.c src/domains/games/covers_dots.c src/domains/games/covers_dots_sheet.c src/domains/games/covers_games.c \
 	src/domains/games/covers_fix.c src/domains/games/covers_opts.c src/domains/games/covers_sheet.c \
 	src/domains/games/art_fix.c \
 	src/domains/games/art_fix_draw.c \
@@ -265,7 +309,7 @@ SRCS = \
 	src/domains/games/games_m3u.c \
 	src/domains/games/games_archive.c \
 	src/domains/games/games_browse.c src/domains/games/games_letters.c src/domains/games/games_fav.c src/domains/games/games_time.c \
-	src/domains/games/games_days.c src/domains/games/games_marks.c src/domains/games/games_stats.c src/domains/games/games_dash.c src/domains/games/games_dash_draw.c src/domains/games/games_dash_achv.c src/domains/games/games_dash_sheet.c src/domains/games/games_thumbs.c src/domains/games/saves_scan.c src/domains/games/saves_app.c src/domains/games/saves_draw.c src/domains/games/saves_sheet.c src/domains/games/games_index.c \
+	src/domains/games/games_days.c src/domains/games/games_marks.c src/domains/games/games_stats.c src/domains/games/games_dash.c src/domains/games/games_dash_draw.c src/domains/games/games_dash_dots.c src/domains/games/games_dash_achv.c src/domains/games/games_dash_sheet.c src/domains/games/games_thumbs.c src/domains/games/saves_scan.c src/domains/games/saves_app.c src/domains/games/saves_draw.c src/domains/games/saves_dots.c src/domains/games/saves_sheet.c src/domains/games/games_index.c \
 	src/domains/games/games_view.c src/domains/games/games_saves.c src/domains/games/games_spot.c \
 	src/domains/games/games_facts.c src/domains/games/games_cell.c src/domains/games/games_rows.c \
 	src/domains/games/games_rail.c src/domains/games/games_wall_mod.c src/domains/games/games_about.c \
@@ -281,6 +325,7 @@ SRCS = \
 	src/domains/games/games_sys_all.c src/domains/games/games_corever.c \
 	src/domains/games/games_icons.c \
 	src/domains/games/games_sysart.c \
+	src/domains/games/games_refresh.c \
 	src/domains/games/games_ui.c \
 	src/domains/games/games_menu_sub.c \
 	src/domains/games/games_core_opts.c \
@@ -288,8 +333,12 @@ SRCS = \
 	src/domains/games/games_pause_ui.c \
 	src/domains/games/games_pause_list.c \
 	src/domains/games/games_pause_nav.c \
+	src/domains/games/games_pause_dots.c \
+	src/domains/games/games_pause_card_dots.c \
+	src/domains/games/games_apps_dots.c \
 	src/domains/games/games_cheats.c \
 	src/domains/games/games_cheats_draw.c \
+	src/domains/games/games_cheats_dots.c \
 	src/domains/games/games_cheats_pop.c \
 	src/domains/games/games_cheats_pick.c \
 	src/domains/games/cheat_form.c \
@@ -297,8 +346,9 @@ SRCS = \
 	src/domains/games/cheat_store_io.c \
 	src/domains/games/cheat_db.c \
 	src/domains/games/cheat_psp_id.c \
+	src/domains/games/cheat_sat_id.c \
 	src/domains/games/games_hotkeys.c src/domains/games/games_rewind.c \
-	src/domains/games/games_ff.c \
+	src/domains/games/games_ff.c src/domains/games/games_mark_dots.c \
 	src/domains/games/achv.c \
 	src/domains/games/achv_req.c \
 	src/domains/games/achv_keep.c \
@@ -313,6 +363,7 @@ SRCS = \
 	src/domains/games/achv_card.c \
 	src/domains/games/achv_pic.c \
 	src/domains/games/achv_list.c \
+	src/domains/games/achv_list_dots.c \
 	src/domains/games/retroarch_chime.c \
 	src/domains/games/games_fx_sys.c \
 	src/domains/games/game_overlay_screen.c \
@@ -325,6 +376,7 @@ SRCS = \
 	src/domains/ebook/ebook_wall.c \
 	src/domains/ebook/ebook_now.c \
 	src/domains/ebook/ebook_about.c \
+	src/domains/ebook/ebook_dots.c src/domains/ebook/ebook_dots_about.c src/domains/ebook/ebook_dots_read.c src/domains/ebook/ebook_dots_menu.c \
 	src/domains/ebook/ebook_read.c \
 	src/domains/ebook/ebook_menu.c \
 	src/domains/ebook/ebook_doc.c \
@@ -351,6 +403,7 @@ SRCS = \
 	src/domains/ebook/ebook_menu_toc.c \
 	src/domains/photos/photos_screen.c \
 	src/domains/photos/photos_grid.c src/domains/photos/photos_sheet.c src/domains/photos/photos_trash.c \
+	src/domains/photos/photos_dots.c src/domains/photos/photos_dots_view.c \
 	src/domains/photos/photos_viewer.c \
 	src/domains/photos/photos_vdraw.c \
 	src/domains/photos/photos_pump.c \
@@ -358,7 +411,7 @@ SRCS = \
 	src/domains/photos/photos_decode.c \
 	src/domains/photos/photos_cache.c \
 	src/domains/search/search_screen.c \
-	src/domains/search/search_view.c \
+	src/domains/search/search_view.c src/domains/search/search_dots.c \
 	src/domains/search/search_open.c \
 	src/domains/search/search_job.c \
 	src/domains/search/search_index.c \
@@ -380,12 +433,19 @@ SRCS = \
 	src/domains/settings/settings_data.c \
 	src/domains/settings/settings_view.c \
 	src/domains/settings/settings_view_con.c \
+	src/domains/settings/settings_dots.c \
 	src/domains/settings/settings_view_grid.c \
 	src/domains/settings/settings_prefs.c \
 	src/domains/settings/settings_time.c \
 	src/domains/settings/settings_time_edit.c \
 	src/domains/settings/ctrl_conf.c \
 	src/domains/settings/settings_ctrl.c \
+	src/domains/settings/settings_check.c \
+	src/domains/settings/settings_check_judge.c \
+	src/domains/settings/settings_check_draw.c \
+	src/domains/settings/settings_check_dots.c \
+	src/domains/settings/settings_check_pics.c \
+	src/domains/settings/settings_check_text.c \
 	src/domains/settings/settings_sticks.c \
 	src/domains/settings/settings_remap.c \
 	src/domains/settings/settings_hotkeys.c \
@@ -405,7 +465,7 @@ SRCS = \
 	src/domains/settings/settings_history.c \
 	src/domains/settings/settings_about.c src/domains/settings/settings_achv.c src/domains/settings/settings_kofi.c \
 	src/domains/settings/settings_setup.c \
-	src/domains/settings/settings_setup_draw.c \
+	src/domains/settings/settings_setup_draw.c src/domains/settings/settings_setup_dots.c src/domains/settings/settings_setup_look.c \
 	src/core/set_index.c \
 	src/domains/settings/settings_rows.c \
 	src/domains/settings/settings_choice.c \

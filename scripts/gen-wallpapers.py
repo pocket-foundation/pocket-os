@@ -16,9 +16,9 @@ The clock (centre, y 190..420) and the status line (top centre) sit on the
 calmest part of each picture.
 
 Each picture is drawn at 2x and reduced (anti-aliasing), then stored with a
-small palette: all 136 files are near 1 MB together.
+small palette: all 236 files are near 1.5 MB together.
 
-Needs Pillow (dev machine only; the PNGs are committed).
+Needs Pillow, and numpy for the dots_* collections (dev machine only; the PNGs are committed).
 Usage: scripts/gen-wallpapers.py
 """
 from __future__ import annotations
@@ -156,7 +156,7 @@ def main() -> None:
             total += path.stat().st_size
             print(f"{path.name:22s} {path.stat().st_size:7d} B  p90 {p90}")
     print(f"total {total / 1024:.0f} KB")
-    for part in ("nature_sky", "shapes_patterns", "little_things", "games"):
+    for part in ("nature_sky", "shapes_patterns", "little_things", "games", "dots_dials", "dots_space", "dots_signals", "dots_places", "dots_life"):
         subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "wallpapers" / f"{part}.py")], check=True)
 
 

@@ -24,6 +24,9 @@ static const bios_group_t GROUPS[] = {
         PSX("scph5500.bin", "8dd7d5296a650fac7319bce665a6a53c"), PSX("scph5502.bin", "32736f17079d0b2b7024407c39bd3050"),
         PSX("scph1001.bin", "924e392ed05558ffdb115408c263dccf"), PSX("scph101.bin", "6e3735ff4c7dc899ee98981385f6f3d0"),
         PSX("scph7001.bin", "1e68c231d0896b7eadcad1d7d8e76129")}},
+    /* yabasanshiro: stops without one (its built-in one is for debugging only); the first it finds, of any region. */
+    {"saturn", NULL, BIOS_ANY, 0, 0, {{"saturn_bios.bin", 524288, {"af5828fdff51384f99b3c4926be27762", NULL}},
+        {"sega_101.bin", 524288, {"85ec9ca47d8f6807718151cbcca8b964", NULL}}, {"mpr-17933.bin", 524288, {"3240872c70984b6cbfda1586cab68dbe", NULL}}}},
     /* flycast: built-in HLE BIOS. */
     {"dreamcast", NULL, BIOS_OPTIONAL, 1, 0, {{"dc/dc_boot.bin", 2097152, {"e10c53c2f8b90bab96ead2d368858623", NULL}}}},
     {"gba", NULL, BIOS_OPTIONAL, 1, 0, {{"gba_bios.bin", 16384, {"a860e8c0b6d573d191e4ec7db1b1e4f6", NULL}}}},

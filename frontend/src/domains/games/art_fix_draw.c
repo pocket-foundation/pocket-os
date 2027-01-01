@@ -2,6 +2,7 @@
 /* Fix sheet and search results drawing (docs/ux/scraper.md §8, §9.2). */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/art_fix_priv.h"
+#include "domains/games/covers_dots.h"
 #include "domains/games/games_cover.h"
 #include "core/kb.h"
 #include "core/ui.h"
@@ -15,6 +16,7 @@
 #define PH 556
 
 void fix_render_sheet(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { cov_dots_fix(ctx, r); return; }
     if (ui_console()) { fix_render_sheet_big(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
@@ -58,22 +60,21 @@ void fix_render_sheet(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 void fix_render_results(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { cov_dots_results(ctx, r); return; }
     if (ui_console()) { fix_render_results_big(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     games_cover_begin_frame();
     kb_panel(r, th, PX, PY, PW, PH);
     char t[160];
+    const char *head = NULL, *msg = g_fx.rstate == RS_LOADING || g_fx.rstate == RS_LIST ? "Searching\xE2\x80\xA6" : fix_no_result(&head);
     if (g_fx.rstate == RS_EMPTY) snprintf(t, sizeof(t), "Nothing found for \"%s\"", g_fx.query);
+    else if (head) snprintf(t, sizeof(t), "%s", head);
     else snprintf(t, sizeof(t), "Results for \"%s\"", g_fx.query);
     font_draw_ellipsis(f, r, t, PX + 28, kb_ty(PY + 40, 24), PW - 56, 24, FONT_SEMIBOLD, th->text);
     if (g_fx.rstate != RS_LIST) {
         char nm[48];
         art_sys_name(g_fx.g.folder, nm, sizeof(nm));
-        const char *msg = g_fx.rstate == RS_LOADING ? "Searching\xE2\x80\xA6"
-                        : g_fx.rstate == RS_EMPTY ? "Try fewer words, or the game's original name."
-                        : g_fx.rstate == RS_WAIT ? "The cover list is busy. Try again later"
-                        : "Connect to Wi-Fi to search";
         if (g_fx.rstate == RS_LOADING && !g_fx.g.has_list) { snprintf(t, sizeof(t), "Getting the %s cover list\xE2\x80\xA6", nm); msg = t; }
         font_draw_wrapped(f, r, msg, PX + 28, PY + 84, PW - 56, 18, 26, FONT_REGULAR, th->muted);
         return;

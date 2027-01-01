@@ -215,10 +215,13 @@ void achv_frame(void) { if (A.st == ON) rc_client_do_frame(A.cl); }
 void achv_reset(void) { if (A.st == ON) rc_client_reset(A.cl); }
 bool achv_env(unsigned cmd, void *data) { return achv_mem_env(cmd, data); }
 
+/* A request that is dropped may still tell of an error; the library calls the handler without looking, so never NULL. */
+static void no_event(const rc_client_event_t *e, rc_client_t *c) { (void)e; (void)c; }
+
 void achv_end(void) {
     if (A.cl) {
         if (A.st == ON) save_now(1);
-        rc_client_set_event_handler(A.cl, NULL);
+        rc_client_set_event_handler(A.cl, no_event);
         achv_req_drop();
         rc_client_destroy(A.cl);
     }

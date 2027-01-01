@@ -19,12 +19,12 @@ static Uint32   g_arm_t;   /* last A / left / right: a toggle flip right after i
 static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 void fun_press(input_action_t act) {
-    if (act == ACT_CONFIRM || act == ACT_LEFT || act == ACT_RIGHT) g_arm_t = SDL_GetTicks();
+    if (act == ACT_CONFIRM || act == ACT_LEFT || act == ACT_RIGHT) g_arm_t = motion_now();
     if (act != ACT_CONFIRM || !ui_console() || motion_level() != 0) return;
     /* the plate or key that had focus when A went down */
     g_pop_rect = g_last_plate.w ? g_last_plate : g_last_key;
     g_pop_on = g_pop_rect.w > 0;
-    g_pop_t0 = SDL_GetTicks();
+    g_pop_t0 = motion_now();
     if (g_pop_on) motion_poke();
 }
 
@@ -37,7 +37,7 @@ static int near(const SDL_Rect *a, int x, int y, int w, int h) {
 /* 0..1 progress of the pop on this rect, or -1. */
 static float pop_progress(int x, int y, int w, int h) {
     if (!g_pop_on) return -1;
-    Uint32 el = SDL_GetTicks() - g_pop_t0;
+    Uint32 el = motion_now() - g_pop_t0;
     if (el >= MO_POP) { g_pop_on = 0; return -1; }
     if (!near(&g_pop_rect, x, y, w, h)) return -1;
     motion_poke();
@@ -57,6 +57,7 @@ void fun_plate(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int h, i
     if (p >= 0) {
         float s = pop_scale(p);
         int ix = (int)(w * (1.0f - s) / 2 + 0.5f), iy = (int)(h * (1.0f - s) / 2 + 0.5f);
+        if (ui_dots()) ix = iy = (int)lroundf((1.0f - s) * 80);   /* the same few px all around: the words of a wide row stay on it */
         x += ix; y += iy; w -= 2 * ix; h -= 2 * iy;
     }
     draw_rrect(r, x, y, w, h, rad, th->inv_fill);
@@ -82,7 +83,7 @@ int fun_lift(fun_lift_t *l, int key) {
         motion_to(&l->m, 1.0f, MO_LIFT);
     }
     if (!motion_running(&l->m)) return -4;
-    float t = (float)(SDL_GetTicks() - l->m.t0) / (float)l->m.dur;
+    float t = (float)(motion_now() - l->m.t0) / (float)l->m.dur;
     motion_poke();
     return -(int)(4.0f * motion_ease_back(clamp01(t), 1.7f) + 0.5f);
 }
@@ -93,7 +94,7 @@ int fun_lift(fun_lift_t *l, int key) {
 static struct { int x, y, on; Uint32 t0, seen; } g_tg[TG_SLOTS];
 
 float fun_toggle(int x, int y, int on, int *swell) {
-    Uint32 now = SDL_GetTicks();
+    Uint32 now = motion_now();
     int hit = -1, old = 0;
     for (int i = 0; i < TG_SLOTS; ++i) {
         if (g_tg[i].seen && g_tg[i].x == x && g_tg[i].y == y) { hit = i; break; }
@@ -194,18 +195,18 @@ void fun_enter_start(void) {
     if (!ui_console() || motion_level() != 0) return;
     g_enter_on = 1;
     g_have = 0;
-    g_enter_t0 = SDL_GetTicks();
+    g_enter_t0 = motion_now();
     motion_poke();
 }
 
 int fun_enter_active(void) {
-    if (g_enter_on && SDL_GetTicks() - g_enter_t0 >= ENTER_TOTAL) g_enter_on = 0;
+    if (g_enter_on && motion_now() - g_enter_t0 >= ENTER_TOTAL) g_enter_on = 0;
     return g_enter_on;
 }
 
 int fun_enter_dy(void) {
     if (!fun_enter_active()) return 0;
-    float p = clamp01((float)(SDL_GetTicks() - g_enter_t0) / ENTER_TOTAL);
+    float p = clamp01((float)(motion_now() - g_enter_t0) / ENTER_TOTAL);
     motion_poke();
     return (int)(10.0f * (1.0f - motion_ease(p)) + 0.5f);
 }
@@ -224,7 +225,7 @@ static int enter_band(int i, int top, int bot, Uint32 el, int *y0, int *y1) {
 
 void fun_enter_veil(SDL_Renderer *r, const theme_t *th, int top, int bot) {
     if (!fun_enter_active()) return;
-    Uint32 el = SDL_GetTicks() - g_enter_t0;
+    Uint32 el = motion_now() - g_enter_t0;
     for (int i = 0; i < ENTER_ITEMS; ++i) {
         int y0, y1, a = enter_band(i, top, bot, el, &y0, &y1);
         if (a < 0) break;
@@ -246,7 +247,7 @@ void fun_enter_compose(SDL_Renderer *r, const theme_t *th, int dy, int top, int 
     static Uint8 bgrow[SCREEN_W * 4];   /* the case colour: what lies above the body */
     Uint32 bgpx = 0xFF000000u | (Uint32)th->bg.r << 16 | (Uint32)th->bg.g << 8 | th->bg.b;
     for (int x = 0; x < SCREEN_W; ++x) memcpy(bgrow + 4 * x, &bgpx, 4);
-    Uint32 el = SDL_GetTicks() - g_enter_t0;
+    Uint32 el = motion_now() - g_enter_t0;
     int on = fun_enter_active();
     for (int i = 0; i < ENTER_ITEMS; ++i) {
         int y0, y1, a = enter_band(i, top, bot, el, &y0, &y1);

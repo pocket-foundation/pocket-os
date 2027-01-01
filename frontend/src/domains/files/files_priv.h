@@ -147,7 +147,7 @@ void fs_render_sheet(app_ctx_t *ctx, SDL_Renderer *r);   /* files_view.c: ops / 
  * pad = inner margin, lh = info line pitch. */
 typedef struct { int c, pw, t, p, s, mt, kh, pad, lh; } pm_t;
 /* What the list shows, shared by both interfaces (files_view_data.c). */
-typedef struct { const char *name, *role; int have, pct, low; char space[64]; } fs_card_t;   /* pct: used; low: < 10 % free */
+typedef struct { const char *name, *role; int have, pct, low; char space[64]; double avail, total; } fs_card_t;   /* pct: used; low: < 10 % free */
 const fs_card_t *fs_cards(int *n);                      /* sd1, sd2; n = rows to show */
 void        fs_drive_label(char *out, size_t cap);      /* crumb chip */
 const char *fs_crumb_path(void);                        /* open folder below the drive */

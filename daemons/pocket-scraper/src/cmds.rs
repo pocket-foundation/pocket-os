@@ -206,6 +206,13 @@ pub fn search(args: &Args, ctx: &Ctx, out: &mut Out) -> i32 {
     });
     let mine = mine.unwrap_or_default();
     let (hits, total) = names::search(&idx, &args.query, &mine, 7, args.limit);
+    if hits.is_empty() && !args.dry_run {
+        match ctx.net.reach(&ctx.src.image_url(sd.sys, KINDS[0].2, &args.query)) {
+            Err(NetErr::Tls(_)) => return crate::fatal(out, 4, "clock"),
+            Err(_) => return crate::fatal(out, 3, "offline"),
+            Ok(()) => {}
+        }
+    }
     for (i, tier) in &hits {
         let n = idx.name(*i);
         let tags = names::split_tags(n).1;

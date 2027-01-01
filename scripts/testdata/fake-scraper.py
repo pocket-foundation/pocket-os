@@ -63,6 +63,8 @@ elif cmd == "run":
     os.remove(JOB)
     say("done", total, 0, 0, 0, 0, 0)
     end(0)
+elif cmd == "search" and os.environ.get("FAKE_NET") == "off":
+    end(3, "fatal", 3, "offline")
 elif cmd == "job" and os.path.exists(JOB):
     os.remove(JOB)
 say("ok", cmd)

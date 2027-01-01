@@ -79,7 +79,7 @@ void fbdev_blit(const fbdev_t *fb, SDL_Surface *surf) {
  *      the next frame waits for it), so frame N+1 never lands in a page that
  *      is still waiting to be shown or being scanned out.
  * More pages are used while the gpu draws the frames itself (ahead): then one frame may wait
- * for its vblank while the next is made (two when the game is late), and the pan thread first
+ * for its vblank while the next is made (three when the game is late), and the pan thread first
  * waits for the gpu.
  * Each page remembers what it holds (g_valid: a UI frame, g_dvalid: a game
  * frame with its borders), because it is one frame behind the other. */
@@ -130,13 +130,15 @@ void fbdev_invalidate(void) {
 
 static Uint64 g_begun;   /* the last frame of the fast path started */
 
-/* A frame of the last second took longer than a vblank (not seconds: a pause). Not only the last one: at the
- * limit fast and slow frames take turns, and a wait after a fast one is time the slow ones need. */
+/* A frame of the last minute took longer than a vblank, here or on the gpu (not seconds: a pause). Not only the last one: at the
+ * limit fast and slow frames take turns, and a wait after a fast one is time the slow ones need. Giving the page
+ * back costs a picture: with one second Perfect Dark lost two or three each time the view turned past a heavy side,
+ * with ten still one now and then. */
 static int behind(void) {
     static Uint64 late;
     Uint64 now = vblank_now_us(), took = now - g_begun;
-    if (took > 16700 && took < 200000) late = now;
-    return late && now - late < 1000000;
+    if ((took > 16700 && took < 200000) || fbpan_gpu_late()) late = now;
+    return late && now - late < 60000000;
 }
 
 /* Gameplay fast path: same protocol as the dirty blit (see the top). */
@@ -147,9 +149,10 @@ void *fbdev_direct_begin(const fbdev_t *fb, int h, int *stale, int ahead) {
     Uint64 t0 = prof_on() ? prof_us() : 0;
     if (!fbpan_threaded() || fb->len < (size_t)fb->stride * (size_t)(PAGES * h)) ahead = 0;
     /* The last frame's pan (ahead: the one before) has landed: this page is free. While frames take longer
-     * than a vblank there is a page more: the gpu's end and the vblank fall as they like, and a game that
-     * is late must not wait for them as well. */
-    int page = fbpan_wait(ahead ? 1 + behind() : 0);
+     * than a vblank there are two pages more: the gpu's end and the vblank fall as they like, and a game that
+     * is late must not wait for them as well. The second one carries a game whose average just fits over its
+     * heavy moments (Perfect Dark, turning: 5 to 15 late pictures of 1000 without it, 2 to 5 with it). */
+    int page = fbpan_wait(ahead ? 1 + 2 * behind() : 0);
     vblank_frame_begin(ahead && g_sent);   /* paced game, nothing shown last frame: the next vblank (core/vblank.h) */
     g_begun = vblank_now_us();
     g_sent = 0;

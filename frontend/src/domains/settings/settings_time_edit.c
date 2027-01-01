@@ -12,6 +12,8 @@
 #include "core/prefs.h"
 #include "core/sys_hw.h"
 #include "core/kb_form.h"
+#include "domains/settings/settings_dots.h"
+#include "core/dots.h"
 #include "domains/settings/settings_ui.h"
 
 #include <stdio.h>
@@ -146,20 +148,22 @@ const char *settings_time_hint(void) {
 static void render_tz(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
-    int con = ui_console();
+    int con = ui_console(), dots = ui_dots();
     int tx = con ? PNL_X : TX, ty = con ? PNL_Y : TY, tw = con ? PNL_W : TW, thh = con ? PNL_H : TH;
-    int hy = ty + (con ? 50 : 44), tp = con ? pn_title_px() : 24, np = con ? pn_sub_px() : 16;
+    int hy = ty + (dots ? 40 : con ? 50 : 44), tp = con ? pn_title_px() : 24, np = con ? pn_sub_px() : 16;
     int rh = con ? PNL_ROW_H : 64, pitch = con ? PNL_PITCH : TPITCH, y0 = con ? PNL_LIST_Y : TY + 84;
-    int lp = con ? pn_label_px() : 20, vp = con ? pn_value_px() : 18, in = con ? 16 : 12;
-    kb_panel(r, th, tx, ty, tw, thh);
-    font_draw(f, r, "Time zone", tx + 28, kb_ty(hy, tp), tp, FONT_SEMIBOLD, th->text);
+    int lp = con ? pn_label_px() : 20, vp = con ? pn_value_px() : 18, in = dots ? 12 : con ? 16 : 12;
+    if (dots) settings_dots_page(ctx, r, "Time zone", NULL);
+    else kb_panel(r, th, tx, ty, tw, thh);
+    if (!dots) font_draw(f, r, "Time zone", tx + 28, kb_ty(hy, tp), tp, FONT_SEMIBOLD, th->text);
     char pos[24];
     snprintf(pos, sizeof(pos), "%d / %d", g_tz_sel + 1, CLOCK_TZ_COUNT);
     font_draw_tnum_right(f, r, pos, tx + tw - 28, kb_ty(hy, np), np, FONT_MEDIUM, th->muted);
     int cur = prefs_get()->time_zone;
     for (int i = 0; i < TROWS && g_tz_top + i < CLOCK_TZ_COUNT; ++i) {
         int z = g_tz_top + i, ry = y0 + i * pitch, cy = ry + rh / 2, foc = (z == g_tz_sel);
-        kb_list_row(r, th, tx + in, ry, tw - 2 * in, rh, foc);
+        if (dots) settings_dots_plate(r, th, tx + in, ry, tw - 2 * in, rh, foc);
+        else kb_list_row(r, th, tx + in, ry, tw - 2 * in, rh, foc);
         int inv = kb_row_focused(foc), mk = con ? 18 : 14;
         if (z == cur) kb_marker(r, tx + (con ? 40 : 28), cy - mk / 2, mk, inv ? th->inv_fg : th->accent);
         const char *off = clock_tz_offset(z);
@@ -176,9 +180,42 @@ static void fmt_field(int i, char *out, size_t cap, int h24) {
     else snprintf(out, cap, "%02d", g_f[i]);
 }
 
+/* The new look: a page with one large tile per part, the numbers in dots. */
+static void render_tiles(app_ctx_t *ctx, SDL_Renderer *r) {
+    static const char *const dl[3] = {"Year", "", "Day"}, *const tl[2] = {"Hour", "Minute"};
+    const theme_t *th = app_theme(ctx);
+    int h24 = prefs_get()->time_24h, date = g_mode == TE_DATE, x = 6, h = 400, y = 82, lp = ui_px(22), bp = pn_body_px();
+    settings_dots_page(ctx, r, date ? "Set date" : "Set time", clock_tz_name(prefs_get()->time_zone));
+    for (int i = 0; i < g_nf; ++i) {
+        int w = date ? (i ? 280 : 436) : 502, foc = kb_row_focused(i == g_field), cx = x + w / 2;
+        float p = date ? 15 : 21;
+        SDL_Color fg = foc ? th->inv_fg : th->text;
+        draw_rrect(r, x, y, w, h, 20, foc ? th->inv_fill : th->surface);
+        char v[16], *sp;
+        fmt_field(i, v, sizeof(v), h24);
+        const char *lbl = date ? (i == 1 ? k_mon[(g_f[1] + 11) % 12] : dl[i]) : tl[i];
+        if ((sp = strchr(v, ' '))) { *sp = '\0'; lbl = g_f[0] < 12 ? "Hour, am" : "Hour, pm"; }
+        dots_text(r, v, cx, y + h / 2 - 24 - (int)(3.5f * p), p, fg, DOTS_CENTER);
+        font_draw_center(app_font(ctx), r, lbl, cx, kb_ty(y + h - 54, lp), lp, FONT_MEDIUM, foc ? th->inv_muted : th->muted);
+        if (foc) {
+            draw_tri(r, (float)cx - 12, (float)y + 38, (float)cx + 12, (float)y + 38, (float)cx, (float)y + 25, fg);
+            draw_tri(r, (float)cx - 12, (float)(y + h) - 32, (float)cx + 12, (float)(y + h) - 32, (float)cx, (float)(y + h) - 19, fg);
+        }
+        x += w + 8;
+    }
+    char day[40] = "";
+    if (date) {
+        struct tm tm = {.tm_year = g_f[0] - 1900, .tm_mon = g_f[1] - 1, .tm_mday = g_f[2], .tm_hour = 12, .tm_isdst = -1};
+        mktime(&tm);
+        strftime(day, sizeof(day), "%A %d %B %Y", &tm);
+    } else if (g_chain) snprintf(day, sizeof(day), "The date is saved, now the time");
+    font_draw_center(app_font(ctx), r, day, SCREEN_W / 2, kb_ty(y + h + 60, bp), bp, FONT_MEDIUM, th->muted);
+}
+
 void settings_time_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (g_mode == TE_NONE) return;
     if (g_mode == TE_TZ) { render_tz(ctx, r); return; }
+    if (ui_dots()) { render_tiles(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int h24 = prefs_get()->time_24h, con = ui_console();

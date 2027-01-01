@@ -7,6 +7,7 @@ void settings_open_wifi(app_ctx_t *ctx);
 void settings_open_bt(app_ctx_t *ctx);     /* Control Center X on bluetooth: network -> bluetooth panel */
 void settings_open_wallpaper(void);        /* Control Center START on wallpaper: the picker */
 int  settings_wallpaper_open(void);        /* the picker is on screen */
+int  settings_plain_bg(void);              /* it, or "Check the controls": no wallpaper behind the page */
 /* Opens settings -> date & time (call after pushing DOMAIN_SETTINGS); edit_date
  * also opens the date editor, which goes on to the time on an unset clock. */
 void settings_open_datetime(app_ctx_t *ctx, int edit_date);

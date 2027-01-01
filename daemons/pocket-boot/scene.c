@@ -1,270 +1,188 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-#include "device.h"
+/* The field of dots and the name in it (scene.h). */
 #include "scene.h"
+#include "anim.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define SCR_W DEV_SCREEN_W
-#define SCR_H DEV_SCREEN_H
+#define P        14           /* the pitch: one cell */
+#define NAME_H   9            /* dots */
+#define LEVELS   16           /* steps of brightness of a field dot: a cell is drawn again only for a new step */
+#define UNSEEN   0xFFFFFFFFu  /* this cell was never drawn: the old picture is still there */
+#define WAVE_W   70.0         /* half the width of a wave, px */
 
-/* Plate crop: the union of every region (x 320..704, y 262..604). */
-#define PX0 320
-#define PY0 262
-#define PW  384
-#define PH  342
-
-/* Geometry printed by scripts/make-bootlogo.py (mark and lettering placement). */
-typedef struct { int x, y, w, h; } rect_t;
-enum { R_SUB, R_OS, R_WM, R_MARK, R_STEPS, R_COUNT };
-static const rect_t REG[R_COUNT] = {
-    {430, 572, 164, 28}, {583, 489, 105, 62}, {336, 489, 352, 62},
-    {424, 262, 176, 172}, {463, 576, 98, 20},
+/* The letters of the name, from frontend/src/core/dots_face.c. */
+static const char *const LETTER[8] = {
+    "#####. #....# #....# #....# #####. #..... #..... #..... #.....",   /* P */
+    "- - - .###. #...# #...# #...# #...# .###.",                        /* o */
+    "- - - .###. #...# #.... #.... #...# .###.",                        /* c */
+    "#.... #.... #.... #..#. #.#.. ##... #.#.. #..#. #...#",            /* k */
+    "- - - .###. #...# ##### #.... #...# .###.",                        /* e */
+    "- .#.. .#.. #### .#.. .#.. .#.. .#.. ..##",                        /* t */
+    ".####. #....# #....# #....# #....# #....# #....# #....# .####.",   /* O */
+    ".####. #....# #..... #..... .####. .....# .....# #....# .####.",   /* S */
 };
-#define OS_X 583   /* the coral "OS" starts here inside the wordmark rect */
 
-static uint32_t *g_plate;          /* PW x PH, 0xRRGGBB */
-static uint8_t  *g_mask;           /* PW x PH text coverage 0..255 */
-static uint32_t  g_scratch[176 * 172];   /* the largest region (mark) */
-static uint32_t  g_sig[R_COUNT][12], g_rest[R_COUNT][12];
-static int       g_have_prev;
-
-static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
-
-static inline uint32_t lerp_rgb(uint32_t a, uint32_t b, int t /* 0..256 */) {
-    uint32_t rb = (((a & 0xFF00FFu) * (uint32_t)(256 - t) + (b & 0xFF00FFu) * (uint32_t)t) >> 8) & 0xFF00FFu;
-    uint32_t g  = (((a & 0x00FF00u) * (uint32_t)(256 - t) + (b & 0x00FF00u) * (uint32_t)t) >> 8) & 0x00FF00u;
-    return rb | g;
-}
+typedef struct { float r; int8_t letter, row; int16_t col; } cell_t;   /* letter < 0: the field */
+static cell_t   *g_cell;
+static uint32_t *g_key;         /* what is on the screen in each cell */
+static int       g_nc, g_nr, g_x0, g_y0, g_sweep;
 
 static inline uint32_t pack(const canvas_t *c, uint32_t rgb) {
     uint32_t p = (((rgb >> 16) & 0xFF) << c->ro) | (((rgb >> 8) & 0xFF) << c->go) | ((rgb & 0xFF) << c->bo);
-    if (c->to >= 0) p |= 0xFFu << c->to;
-    return p;
-}
-static inline uint32_t unpack(const canvas_t *c, uint32_t p) {
-    return (((p >> c->ro) & 0xFF) << 16) | (((p >> c->go) & 0xFF) << 8) | ((p >> c->bo) & 0xFF);
+    return c->to >= 0 ? p | 0xFFu << c->to : p;
 }
 
-/* ---- BMP (24/32-bit BI_RGB, bottom-up or top-down) ---- */
-static uint32_t *load_bmp(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return NULL;
-    uint8_t h[54];
-    uint32_t *img = NULL;
-    if (fread(h, 1, 54, fp) != 54 || h[0] != 'B' || h[1] != 'M') goto out;
-    uint32_t off = h[10] | h[11] << 8 | h[12] << 16 | (uint32_t)h[13] << 24;
-    int32_t w = (int32_t)(h[18] | h[19] << 8 | h[20] << 16 | (uint32_t)h[21] << 24);
-    int32_t ht = (int32_t)(h[22] | h[23] << 8 | h[24] << 16 | (uint32_t)h[25] << 24);
-    int bpp = h[28] | h[29] << 8;
-    int top_down = ht < 0;
-    if (top_down) ht = -ht;
-    if (w != SCR_W || ht != SCR_H || (bpp != 24 && bpp != 32)) goto out;
-    size_t row = ((size_t)w * (size_t)(bpp / 8) + 3) & ~(size_t)3;
-    uint8_t *buf = malloc(row);
-    img = malloc((size_t)SCR_W * SCR_H * 4);
-    if (!buf || !img || fseek(fp, (long)off, SEEK_SET) != 0) { free(buf); free(img); img = NULL; goto out; }
-    for (int y = 0; y < SCR_H; ++y) {
-        if (fread(buf, 1, row, fp) != row) { free(img); img = NULL; break; }
-        uint32_t *dst = img + (size_t)(top_down ? y : SCR_H - 1 - y) * SCR_W;
-        for (int x = 0; x < SCR_W; ++x) {
-            const uint8_t *p = buf + (size_t)x * (size_t)(bpp / 8);
-            dst[x] = (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+static int letter_w(const char *s) {
+    int w = 0, n = 0;
+    for (;; ++s) {
+        if (*s == '#' || *s == '.') { if (++n > w) w = n; }
+        else n = 0;
+        if (!*s) return w;
+    }
+}
+
+static int grid(const canvas_t *c) {
+    int cols = -1;
+    for (int l = 0; l < 8; ++l) cols += letter_w(LETTER[l]) + 1;
+    int nx = (c->w - cols * P) / 2, ny = (c->h - NAME_H * P) / 2;   /* the name, its top left */
+    int ci = (nx + P - 1) / P, ri = (ny + P - 1) / P;               /* and its first cell */
+    g_x0 = nx - ci * P;
+    g_y0 = ny - ri * P;
+    g_nc = (c->w - g_x0 + P - 1) / P;
+    g_nr = (c->h - g_y0 + P - 1) / P;
+    size_t n = (size_t)g_nc * (size_t)g_nr;
+    g_cell = calloc(n, sizeof(*g_cell));
+    g_key = malloc(n * sizeof(*g_key));
+    if (!g_cell || !g_key) return -1;
+    memset(g_key, 0xFF, n * sizeof(*g_key));
+    for (int j = 0; j < g_nr; ++j)
+        for (int i = 0; i < g_nc; ++i) {
+            cell_t *q = &g_cell[j * g_nc + i];
+            q->r = (float)hypot(g_x0 + (i + .5) * P - c->w / 2.0, g_y0 + (j + .5) * P - c->h / 2.0);
+            q->letter = -1;
         }
-    }
-    free(buf);
-out:
-    fclose(fp);
-    return img;
-}
-
-static int in_rect(int x, int y, rect_t r) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
-
-/* Coverage of a text pixel: (px - bg) / (ink - bg) on the channel with the most contrast. */
-static uint8_t coverage(uint32_t px, uint32_t ink) {
-    int best = 0, sh = 0;
-    for (int s = 0; s <= 16; s += 8) {
-        int d = (int)((ink >> s) & 0xFF) - (int)((C_BG >> s) & 0xFF);
-        if (abs(d) > abs(best)) { best = d; sh = s; }
-    }
-    int v = (int)((px >> sh) & 0xFF) - (int)((C_BG >> sh) & 0xFF);
-    return (uint8_t)clampi(v * 255 / best, 0, 255);
-}
-
-static void rest_sigs(void);
-
-int scene_init(const char *bmp_path, canvas_t *c) {
-    uint32_t *img = load_bmp(bmp_path);
-    if (!img) { fprintf(stderr, "pocket-boot: cannot load plate %s\n", bmp_path); return -1; }
-    if (c) {   /* Is the U-Boot splash still on screen? Sample a grid. */
-        int bad = 0, n = 0;
-        for (int y = 4; y < SCR_H && y < c->h; y += 16)
-            for (int x = 4; x < SCR_W && x < c->w; x += 16, ++n) {
-                uint32_t a = img[(size_t)y * SCR_W + x];
-                uint32_t b = unpack(c, *(uint32_t *)(c->mem + (size_t)y * c->stride + (size_t)x * 4));
-                for (int s = 0; s <= 16; s += 8)
-                    if (abs((int)((a >> s) & 0xFF) - (int)((b >> s) & 0xFF)) > 12) { ++bad; break; }
+    for (int l = 0, at = 0; l < 8; at += letter_w(LETTER[l]) + 1, ++l) {
+        int i = 0, j = 0;
+        for (const char *s = LETTER[l]; *s; ++s) {
+            if (*s == ' ') { ++j; i = 0; continue; }
+            if (*s == '#' && ri + j < g_nr && ci + at + i < g_nc) {
+                cell_t *q = &g_cell[(ri + j) * g_nc + ci + at + i];
+                q->letter = (int8_t)l;
+                q->row = (int8_t)j;
+                q->col = (int16_t)(at + i);
             }
-        if (bad * 20 > n) {   /* > 5 % differ: draw the plate once (never a clear) */
-            for (int y = 0; y < SCR_H && y < c->h; ++y) {
-                uint32_t *d = (uint32_t *)(c->mem + (size_t)y * c->stride);
-                for (int x = 0; x < SCR_W && x < c->w; ++x) d[x] = pack(c, img[(size_t)y * SCR_W + x]);
-            }
-            fprintf(stderr, "pocket-boot: screen did not show the splash (%d/%d), drew the plate\n", bad, n);
+            ++i;
         }
     }
-    g_plate = malloc((size_t)PW * PH * 4);
-    g_mask = calloc((size_t)PW * PH, 1);
-    if (!g_plate || !g_mask) { free(img); return -1; }
-    for (int y = 0; y < PH; ++y)
-        for (int x = 0; x < PW; ++x) {
-            int sx = PX0 + x, sy = PY0 + y;
-            uint32_t p = img[(size_t)sy * SCR_W + sx];
-            g_plate[y * PW + x] = p;
-            if (in_rect(sx, sy, REG[R_WM])) g_mask[y * PW + x] = coverage(p, sx >= OS_X ? C_BRAND_OS : C_TEXT);
-            else if (in_rect(sx, sy, REG[R_SUB])) g_mask[y * PW + x] = coverage(p, C_MUTED);
-        }
-    free(img);
-    rest_sigs();
     return 0;
 }
 
-void scene_free(void) { free(g_plate); free(g_mask); g_plate = NULL; g_mask = NULL; }
-
-/* ---- drawing into the scratch buffer (region-local) ---- */
-typedef struct { rect_t r; uint32_t *px; } tgt_t;
-
-static void fill(tgt_t *t, uint32_t c) { for (int i = 0; i < t->r.w * t->r.h; ++i) t->px[i] = c; }
-
-/* Anti-aliased rounded box (signed distance, 1 px ramp), clipped to the target. */
-static void rbox(tgt_t *t, double x0, double y0, double x1, double y1, double rad, uint32_t col) {
-    if (x1 - x0 <= 0 || y1 - y0 <= 0) return;
-    double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = (x1 - x0) / 2, hy = (y1 - y0) / 2;
-    if (rad > hx) rad = hx;
-    if (rad > hy) rad = hy;
-    int ix0 = clampi((int)floor(x0), t->r.x, t->r.x + t->r.w), ix1 = clampi((int)ceil(x1), t->r.x, t->r.x + t->r.w);
-    int iy0 = clampi((int)floor(y0), t->r.y, t->r.y + t->r.h), iy1 = clampi((int)ceil(y1), t->r.y, t->r.y + t->r.h);
-    for (int y = iy0; y < iy1; ++y) {
-        double qy = fabs(y + 0.5 - cy) - (hy - rad);
-        uint32_t *row = t->px + (y - t->r.y) * t->r.w - t->r.x;
-        for (int x = ix0; x < ix1; ++x) {
-            double qx = fabs(x + 0.5 - cx) - (hx - rad);
-            double d;
-            if (qx <= 0 || qy <= 0) d = (qx > qy ? qx : qy) - rad;
-            else d = sqrt(qx * qx + qy * qy) - rad;
-            double cov = 0.5 - d;
-            if (cov <= 0) continue;
-            row[x] = cov >= 1 ? col : lerp_rgb(row[x], col, (int)(cov * 256 + 0.5));
-        }
-    }
-}
-
-/* The mark from the plate, its lamp dimmed towards bg (1 = the plate itself). */
-static void draw_mark(tgt_t *t, float lit) {
-    rect_t m = REG[R_MARK];
-    int a = (int)(lit * 256 + 0.5f);
-    int x0 = m.x > t->r.x ? m.x : t->r.x, x1 = m.x + m.w < t->r.x + t->r.w ? m.x + m.w : t->r.x + t->r.w;
-    int y0 = m.y > t->r.y ? m.y : t->r.y, y1 = m.y + m.h < t->r.y + t->r.h ? m.y + m.h : t->r.y + t->r.h;
-    for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x)
-            t->px[(y - t->r.y) * t->r.w + (x - t->r.x)] = lerp_rgb(C_BG, g_plate[(y - PY0) * PW + (x - PX0)], a);
-}
-
-static void draw_text(tgt_t *t, rect_t tr, uint32_t col, uint32_t col_os, float op) {
-    int a = (int)(op * 256 + 0.5f);
-    if (a <= 0) return;
-    int x0 = tr.x > t->r.x ? tr.x : t->r.x, x1 = tr.x + tr.w < t->r.x + t->r.w ? tr.x + tr.w : t->r.x + t->r.w;
-    int y0 = tr.y > t->r.y ? tr.y : t->r.y, y1 = tr.y + tr.h < t->r.y + t->r.h ? tr.y + tr.h : t->r.y + t->r.h;
-    for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x) {
-            int m = g_mask[(y - PY0) * PW + (x - PX0)];
-            if (!m) continue;
-            uint32_t *p = &t->px[(y - t->r.y) * t->r.w + (x - t->r.x)];
-            *p = lerp_rgb(*p, x >= OS_X ? col_os : col, (m * a + 128) >> 8);
+/* One cell ready to copy: a dot of diameter d on black, its edge one pixel soft. */
+static void dot(const canvas_t *c, uint32_t *px, double d, uint32_t col) {
+    for (int b = 0; b < P; ++b)
+        for (int a = 0; a < P; ++a) {
+            double dx = a + .5 - P / 2.0, dy = b + .5 - P / 2.0;
+            px[b * P + a] = pack(c, mix_rgb(C_BLACK, col, d <= 0 ? 0 : d / 2 + .5 - sqrt(dx * dx + dy * dy)));
         }
 }
 
-/* Whole scene clipped to one region, back to front. */
-static void compose(tgt_t *t, const boot_state_t *s) {
-    fill(t, C_BG);
-    draw_mark(t, s->mark);
-    draw_text(t, REG[R_WM], C_TEXT, s->os, s->wm);
-    draw_text(t, REG[R_SUB], C_MUTED, C_MUTED, s->sub);
-    for (int i = 0; i < 4; ++i) {
-        double w = 16.0 * s->step_s[i];
-        if (w <= 0.01) continue;
-        double x = 465 + i * 26 + (16 - w) / 2, y = 578 + (16 - w) / 2;
-        rbox(t, x, y, x + w, y + w, 5.0 * s->step_s[i], s->step_c[i]);
+static int put(canvas_t *c, int k, const uint32_t *px) {
+    int x = g_x0 + k % g_nc * P, y = g_y0 + k / g_nc * P;
+    int a0 = x < 0 ? -x : 0, a1 = x + P > c->w ? c->w - x : P, n = 0;
+    for (int b = 0; b < P; ++b) {
+        if (y + b < 0 || y + b >= c->h) continue;
+        memcpy(c->mem + (size_t)(y + b) * (size_t)c->stride + (size_t)(x + a0) * 4, px + b * P + a0, (size_t)(a1 - a0) * 4);
+        n += a1 - a0;
     }
+    return n;
 }
 
-/* ---- dirty tracking ---- */
-static uint32_t qf(float v, float k) { return (uint32_t)lrintf(v * k); }
-
-static void sigs(const boot_state_t *s, uint32_t out[R_COUNT][12]) {
-    memset(out, 0, sizeof(uint32_t) * R_COUNT * 12);
-    out[R_MARK][0] = qf(s->mark, 1024);
-    out[R_WM][0] = out[R_OS][0] = qf(s->wm, 1024);
-    out[R_WM][1] = out[R_OS][1] = s->os;
-    for (int k = R_SUB; k <= R_STEPS; k += R_STEPS - R_SUB) {
-        out[k][0] = qf(s->sub, 1024);
-        for (int i = 0; i < 4; ++i) { out[k][1 + 2 * i] = s->step_c[i]; out[k][2 + 2 * i] = qf(s->step_s[i], 1024); }
-    }
+static double wave(double r, double front) {
+    double l = 1 - fabs(r - front) / WAVE_W;
+    return l > 0 ? l : 0;
 }
 
-static void rest_sigs(void) {
-    boot_state_t r;
-    boot_state(0, -1, &r);
-    sigs(&r, g_rest);
-    memcpy(g_sig, g_rest, sizeof(g_sig));   /* frame 0 is the plate */
-    g_have_prev = 1;
+/* The field: dim at rest, brighter and larger on a wave. The waves go outwards from the middle. */
+static uint32_t field_key(const cell_t *q, double t, double xs) {
+    double l = fmax(wave(q->r, (t - 300) * .75), wave(q->r, (t - T_BELL) * .75));
+    if (g_sweep) l = fmax(l, wave(q->r, (t - 200) * 1.5));
+    if (t > T_LOOP) l = fmax(l, .8 * wave(q->r, fmod(t - T_LOOP, 1600) * .55));
+    double out = xs < 0 ? 0 : ease(seg(t, xs, xs + 350));
+    return (uint32_t)lround(l * LEVELS) << 8 | (uint32_t)lround(out * LEVELS);
 }
 
-static void put_plate(canvas_t *c, rect_t r) {
-    for (int y = r.y; y < r.y + r.h && y < c->h; ++y) {
-        uint32_t *d = (uint32_t *)(c->mem + (size_t)y * c->stride);
-        const uint32_t *s = g_plate + (y - PY0) * PW - PX0;
-        for (int x = r.x; x < r.x + r.w && x < c->w; ++x) d[x] = pack(c, s[x]);
-    }
+/* The name: it lights up letter by letter, each from its top, and shrinks away from the left. */
+static uint32_t name_key(const cell_t *q, double t, double xs) {
+    double at = 340 + q->letter * 265 + q->row * 16, size = t < at ? 1 : .62 + .38 * spring(t - at);
+    double out = xs < 0 ? 0 : ease(seg(t, xs + 80 + q->col * 5, xs + 330 + q->col * 5));
+    return 1u << 31 | (uint32_t)lround(ease(seg(t, at, at + 134)) * 32) << 8 | (uint32_t)lround(size * (1 - out) * 100);
 }
 
-static void put_scratch(canvas_t *c, rect_t r) {
-    for (int y = r.y; y < r.y + r.h && y < c->h; ++y) {
-        uint32_t *d = (uint32_t *)(c->mem + (size_t)y * c->stride);
-        const uint32_t *s = g_scratch + (y - r.y) * r.w - r.x;
-        for (int x = r.x; x < r.x + r.w && x < c->w; ++x) d[x] = pack(c, s[x]);
+static int paint(canvas_t *c, int k, uint32_t key) {
+    static uint32_t ready[LEVELS + 1][P * P], ready_key[LEVELS + 1], one[P * P];
+    if (key >> 31) {
+        uint32_t ink = g_cell[k].letter >= 6 ? C_LIVE : C_INK;
+        dot(c, one, P * .94 * (key & 0xFF) / 100.0, mix_rgb(C_OFF, ink, (key >> 8 & 0xFF) / 32.0));
+        return put(c, k, one);
     }
+    uint32_t n = key >> 8;   /* the field has few kinds of dots at a time: each is made once */
+    if (ready_key[n] != key + 1) {
+        double l = n / (double)LEVELS, on = 1 - (key & 0xFF) / (double)LEVELS;
+        dot(c, ready[n], on <= 0 ? 0 : P * (.3 + .25 * l), mix_rgb(C_BLACK, C_FIELD, (.28 + .72 * l) * on));
+        ready_key[n] = key + 1;
+    }
+    return put(c, k, ready[n]);
 }
 
-int scene_update(canvas_t *c, const boot_state_t *s) {
-    uint32_t now[R_COUNT][12];
-    sigs(s, now);
-    int dirty[R_COUNT], px = 0;
-    for (int k = 0; k < R_COUNT; ++k) dirty[k] = memcmp(now[k], g_sig[k], sizeof(now[k])) != 0;
-    if (dirty[R_WM]) dirty[R_OS] = 0;      /* WM contains OS */
-    if (dirty[R_SUB]) dirty[R_STEPS] = 0;  /* SUB contains STEPS */
-    for (int k = 0; k < R_COUNT; ++k) {
-        if (!dirty[k]) continue;
-        rect_t r = REG[k];
-        if (memcmp(now[k], g_rest[k], sizeof(now[k])) == 0) {
-            put_plate(c, r);
-        } else {
-            tgt_t t = {r, g_scratch};
-            compose(&t, s);
-            put_scratch(c, r);
-        }
-        px += r.w * r.h;
+int scene_update(canvas_t *c, double t, double xs) {
+    int px = 0;
+    for (int k = 0; k < g_nc * g_nr; ++k) {
+        const cell_t *q = &g_cell[k];
+        if (g_key[k] == UNSEEN && g_sweep && q->r > (t - 200) * 1.5) continue;
+        uint32_t key = q->letter < 0 ? field_key(q, t, xs) : name_key(q, t, xs);
+        if (key == g_key[k]) continue;
+        g_key[k] = key;
+        px += paint(c, k, key);
     }
-    memcpy(g_sig, now, sizeof(now));
     return px;
 }
 
-int scene_finish(canvas_t *c) {
-    boot_state_t e;
-    boot_state(0, -1, &e);   /* the mark at rest ... */
-    e.wm = 0; e.sub = 0;     /* ... on a bare canvas */
-    for (int i = 0; i < 4; ++i) { e.step_c[i] = C_BG; e.step_s[i] = 0; }
-    return scene_update(c, &e);
+/* 1 if the screen shows the first frame (a sample of it, a small difference in colour allowed). */
+static int shows_first(const canvas_t *c) {
+    uint32_t *ram = calloc((size_t)c->w * (size_t)c->h, 4);
+    if (!ram) return 0;
+    canvas_t m = {(uint8_t *)ram, c->w * 4, c->w, c->h, c->ro, c->go, c->bo, c->to};
+    scene_update(&m, 0, -1);
+    int bad = 0, n = 0;
+    for (int y = 3; y < c->h; y += 11)
+        for (int x = 3; x < c->w; x += 13, ++n) {
+            uint32_t a = ram[(size_t)y * (size_t)c->w + (size_t)x];
+            uint32_t b = ((const uint32_t *)(const void *)(c->mem + (size_t)y * (size_t)c->stride))[x];
+            const int sh[3] = {c->ro, c->go, c->bo};
+            for (int s = 0; s < 3; ++s)
+                if (abs((int)(a >> sh[s] & 0xFF) - (int)(b >> sh[s] & 0xFF)) > 12) { ++bad; break; }
+        }
+    free(ram);
+    return bad * 50 <= n;
+}
+
+int scene_init(canvas_t *c, int keep) {
+    if (grid(c) != 0) { scene_free(); return -1; }
+    if (!keep) { scene_update(c, 0, -1); return 0; }
+    if (shows_first(c)) return 0;   /* g_key now holds the first frame */
+    g_sweep = 1;
+    memset(g_key, 0xFF, (size_t)g_nc * (size_t)g_nr * sizeof(*g_key));
+    fprintf(stderr, "pocket-boot: another picture is on the screen, the first wave takes it away\n");
+    return 0;
+}
+
+void scene_free(void) {
+    free(g_cell);
+    free(g_key);
+    g_cell = NULL;
+    g_key = NULL;
 }

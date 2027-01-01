@@ -47,6 +47,7 @@ pub static SYSTEMS: &[System] = &[
     s("pcenginecd", "pcecd|tgcd", "NEC - PC Engine CD - TurboGrafx-CD", ".cue|.ccd|.chd|.m3u"),
     s("psx", "ps1|ps|psone", "Sony - PlayStation", ".cue|.chd|.pbp|.iso|.img|.mdf|.ccd|.m3u|.toc|.cbn|.bin"),
     s("psp", "playstationportable", "Sony - PlayStation Portable", ".iso|.cso|.chd|.pbp|.elf|.prx"),
+    s("saturn", "saturnjp|segasaturn", "Sega - Saturn", ".cue|.chd|.ccd|.mds|.iso"),
     s("dreamcast", "dc", "Sega - Dreamcast", ".chd|.gdi|.cdi|.cue|.m3u|.elf"),
     s("ngp", "neogeopocket", "SNK - Neo Geo Pocket", ".ngp|.ngc|.ngpc|.npc|.zip"),
     s("ngpc", "", "SNK - Neo Geo Pocket Color", ".ngc|.ngp|.ngpc|.npc|.zip"),

@@ -29,7 +29,7 @@ enum { R_DZ = 0, R_CAL, R_RESET, R_COUNT };
 
 /* Modern: 220 px windows, rows at 440. Console: the three taller rows sit at
  * the panel bottom and the windows shrink to what is left above them. */
-static int rows_y(void) { return ui_console() ? PNL_Y + PNL_H - 3 * PNL_PITCH - 6 + ui_m()->row_gap : 440; }
+static int rows_y(void) { return ui_console() ? PNL_Y + PNL_H - 3 * PNL_PITCH - 6 + PNL_PITCH - PNL_ROW_H : 440; }
 static int disp_size(void) {
     if (!ui_console()) return 220;
     int d = rows_y() - 2 * pn_sub_px() - 28 - (PNL_Y + 76);

@@ -11,6 +11,8 @@
 
 void ra_perf_core(int frames, Uint64 us);     /* one turn of the loop ran `frames` core frames in us */
 void ra_perf_shown(int skipped, int ff, double fps);   /* a new picture went out; skipped = frames run since the last one but not shown; fps = the core's */
+/* Tells a core that asks how fast to go (PPSSPP and Flycast, our patches): with fast forward it draws only what is shown. */
+int  ra_perf_env(unsigned cmd, void *data, double fps);
 double ra_perf_ff(void);                      /* fast forward: the speed reached in the last full second (2.8 = 2.8x), 0 = not known */
 /* The sound a core made: how much time passed in the game, whatever was drawn ("speed" in the log). */
 void ra_perf_dry(void);       /* the sound queue ran empty: a gap was heard */

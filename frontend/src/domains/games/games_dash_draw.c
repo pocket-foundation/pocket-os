@@ -129,7 +129,7 @@ static rgeo_t geo(void) {
     return g;
 }
 
-int games_dash_page(void) { rgeo_t g = geo(); return ui_rows_fit(g.bot - g.top + (g.pitch - g.h), g.h, g.pitch - g.h); }
+int games_dash_page(void) { if (ui_dots()) return games_dash_dots_page(); rgeo_t g = geo(); return ui_rows_fit(g.bot - g.top + (g.pitch - g.h), g.h, g.pitch - g.h); }
 
 static void row(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const rgeo_t *g, int y, const game_stat_t *s, int list, int foc) {
     int con = ui_console(), sys = games_stat_con(s), cy = y + g->h / 2, px = g->x + g->in, py = cy - g->cover / 2;
@@ -264,6 +264,7 @@ void games_dash_render(app_ctx_t *ctx, SDL_Renderer *r) {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     achv_pic_begin();
     games_cover_begin_frame();
+    if (ui_dots()) { games_dash_dots_render(ctx, r, d); return; }
     if (!games_dash_any()) {
         int con = ui_console();
         two_lines(r, f, th, con ? SCREEN_W / 2 : GM_X + GM_W / 2, 380, "No play time yet", "Play any game. Its time is counted here automatically.", con ? 960 : GM_W);

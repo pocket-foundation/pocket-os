@@ -4,21 +4,23 @@
  * "what you changed" and by find. Rows are drawn by settings_view_con.c, the
  * categories by settings_view_grid.c. */
 #include "domains/settings/settings_priv.h"
+#include "domains/settings/settings_dots.h"
+#include "core/dots.h"
 #include "core/kb.h"
 #include "core/kb_form.h"
 #include "core/ui.h"
 
 #include <stdio.h>
 
-int settings_row_px(void)   { return ui_console() ? ui_px(68) : 60; }
-int settings_label_px(void) { return ui_console() ? ui_m()->primary_px : 22; }
-int settings_value_px(void) { return ui_console() ? ui_m()->secondary_px : 20; }
-int settings_help_px(void)  { return ui_console() ? ui_px(22) : 18; }
+int settings_row_px(void)   { return ui_dots() ? ui_px(54) : ui_console() ? ui_px(68) : 60; }
+int settings_label_px(void) { return ui_dots() ? ui_px(23) : ui_console() ? ui_m()->primary_px : 22; }
+int settings_value_px(void) { return ui_dots() ? ui_px(19) : ui_console() ? ui_m()->secondary_px : 20; }
+int settings_help_px(void)  { return ui_dots() ? ui_px(20) : ui_console() ? ui_px(22) : 18; }
 int settings_help_lines(void) { return ui_px(100) >= 130 ? 3 : 2; }   /* extra large: the same words need one more */
 
 static int gap_px(void)     { return ui_console() ? 8 : 0; }
 static int head_h(void)     { return ui_console() ? ui_px(36) : 34; }
-static int head_px(void)    { return ui_console() ? ui_px(20) : 18; }
+static int head_px(void)    { return ui_dots() ? ui_px(18) : ui_console() ? ui_px(20) : 18; }
 static int help_line(void)  { return settings_help_px() * 4 / 3 + (ui_console() ? 0 : 2); }
 
 /* Height of line i with its heading; the first one shown always starts with its own. */
@@ -56,8 +58,8 @@ void settings_list_draw(app_ctx_t *ctx, SDL_Renderer *r, set_list_t *ls, const v
                         int sel, int x, int w, int focused) {
     if (n <= 0) return;
     const theme_t *th = app_theme(ctx);
-    int con = ui_console(), rh = settings_row_px(), pad = con ? 24 : 20;
-    int top = con ? ui_content_top() + 12 : 84, bot = ui_content_bot() - (con ? 4 : 2);
+    int con = ui_console(), rh = settings_row_px(), dots = ui_dots(), pad = dots ? 18 : con ? 24 : 20;
+    int top = dots ? 82 : con ? ui_content_top() + 12 : 84, bot = ui_content_bot() - (con ? 4 : 2);
     int room = bot - top - settings_help_lines() * help_line() - 10;
     if (ls->key != key || ls->n != n) { ls->first = 0; ls->scroll.init = ls->focus.init = 0; ls->key = key; ls->n = n; }
     if (sel < ls->first) ls->first = sel;
@@ -74,8 +76,8 @@ void settings_list_draw(app_ctx_t *ctx, SDL_Renderer *r, set_list_t *ls, const v
     }
     seen -= gap_px();
     int scroll = above, fy = sel_y;
-    if (con) { scroll = motion_follow(&ls->scroll, above, MO_SCROLL); fy = motion_follow(&ls->focus, sel_y, MO_FOCUS); }
-    int arrived = !con || (!motion_running(&ls->scroll) && !motion_running(&ls->focus));
+    if (con) { scroll = motion_follow(&ls->scroll, above, MO_SCROLL); fy = dots ? sel_y : motion_follow(&ls->focus, sel_y, MO_FOCUS); }
+    int arrived = !con || dots || (!motion_running(&ls->scroll) && !motion_running(&ls->focus));
     /* the focus spring swings a little past its row: 6 px of air above and below the list */
     SDL_Rect clip = {0, top - 6, SCREEN_W, seen + 12};
     SDL_RenderSetClipRect(r, &clip);
@@ -84,25 +86,30 @@ void settings_list_draw(app_ctx_t *ctx, SDL_Renderer *r, set_list_t *ls, const v
             int ry = y + (lines[i].head ? head_h() : 0);
             if (ry + rh <= top - 6 || y >= top + seen + 6) continue;
             if (pass == 0) {
-                if (con) kb_row(r, th, x, ry, w, rh, 0);
+                if (dots && i < n - 1 && !lines[i + 1].head) dots_line(r, x + pad, ry + rh + gap_px() / 2, w - 2 * pad, th->track);
+                else if (con && !dots) kb_row(r, th, x, ry, w, rh, 0);
                 continue;
             }
             if (lines[i].head)
-                font_draw_ellipsis(app_font(ctx), r, lines[i].head, x + (con ? 6 : pad), kb_ty(ry - head_h() / 2, head_px()),
+                font_draw_ellipsis(app_font(ctx), r, lines[i].head, x + (dots ? pad : con ? 6 : pad), kb_ty(ry - head_h() / 2, head_px()),
                                    w - 2 * pad, head_px(), FONT_SEMIBOLD, th->muted);
             set_line_draw(ctx, r, &lines[i], x, ry, w, rh, focused && i == sel && arrived);
         }
         if (pass == 0 && focused) kb_focus_row(r, th, x, top - scroll + fy, w, rh);
     }
     SDL_RenderSetClipRect(r, NULL);
-    if (all - gap_px() > room) track(r, th, top, seen, above, seen, all - gap_px());
-    if (focused) help(ctx, r, lines[sel].it, x + (con ? 6 : pad), top + (all - gap_px() > room ? room : seen) + 8, w - 2 * (con ? 6 : pad));
+    if (all - gap_px() > room && !dots) track(r, th, top, seen, above, seen, all - gap_px());
+    if (focused) help(ctx, r, lines[sel].it, x + (dots ? pad : con ? 6 : pad), top + (dots || all - gap_px() > room ? room : seen) + 8, w - 2 * (dots ? pad : con ? 6 : pad));
 }
 
 /* A category; home = the focus is on the categories. */
 void settings_view_render(app_ctx_t *ctx, SDL_Renderer *r, int cat, int row, int home) {
     static set_list_t list;
     int con = ui_console(), n = set_cat_rows(cat);
+    if (ui_dots()) {
+        if (home) { settings_dots_grid(ctx, r, cat); return; }
+        settings_dots_head(ctx, r, g_cat_names[cat], row + 1, n);
+    }
     if (con && home) { settings_grid_render(ctx, r, cat); return; }
     set_line_t lines[16];
     if (n > 16) n = 16;
@@ -111,5 +118,5 @@ void settings_view_render(app_ctx_t *ctx, SDL_Renderer *r, int cat, int row, int
         lines[i] = (set_line_t){it, it->head, NULL};
     }
     if (!con) settings_rail_render(ctx, r, cat, home);
-    settings_list_draw(ctx, r, &list, g_cat_names[cat], lines, n, row, con ? 32 : 336, con ? 960 : 656, !home);
+    settings_list_draw(ctx, r, &list, g_cat_names[cat], lines, n, row, ui_dots() ? 12 : con ? 32 : 336, ui_dots() ? 1000 : con ? 960 : 656, !home);
 }

@@ -28,6 +28,7 @@
 #include "i2c_stick.h"
 #include "input_conf.h"
 #include "jack.h"
+#include "pad_test.h"
 #include "port_watchdog.h"
 #include "port_levels.h"
 #include "port_rest.h"
@@ -72,6 +73,7 @@ static volatile sig_atomic_t g_running = 1, g_reload = 0, g_resync = 0;
 static void on_signal(int sig) {
     if (sig == SIGHUP) g_reload = 1;
     else if (sig == SIGCONT) g_resync = 1;
+    else if (sig == SIGPIPE) return;   /* the control check went away (pad_test.c); not SIG_IGN: programs we start would keep that */
     else g_running = 0;
 }
 
@@ -127,6 +129,7 @@ static void set_pin(int i, int pressed, long now) {
     if (g_debug) fprintf(stderr, "pocket-inputd: %s %s\n", g_pins[i].name, pressed ? "down" : "up");
     if (i == PIN_FN) { side_switch_level(pressed, now); return; }   /* debounced, side_switch.c */
     g_btn_at = now;
+    if (pad_test_on()) { g_ps[i].pass = 0; pad_test_button(g_pins[i].name, pressed); return; }
     int pass = hk_button(i, pressed, now);
     if (pressed) g_ps[i].pass = pass && !g_quiet;
     if (i >= PIN_UP) update_hat();
@@ -136,6 +139,7 @@ static void set_pin(int i, int pressed, long now) {
 /* Level -> state: buttons and the D-pad are active-low; FN reports its raw level. */
 static void emit_side(int raw) {
     uinput_pad_emit(&g_pad, EV_SW, SW_TABLET_MODE, raw); g_dirty = 1;
+    pad_test_side(raw);
     port_side_flip(raw, port_rest_dark(), now_ms());   /* only while a port runs */
 }
 
@@ -213,11 +217,17 @@ static void poll_stick(int fd, unsigned addr, const stick_cal_t *cal, unsigned s
     if (sy != *ly) { *ly = sy; uinput_pad_emit(&g_pad, EV_ABS, ay, sy); g_dirty = 1; g_stick_at = now; }
 }
 
+static int quiet_now(void) { return port_rest_quiet() || pad_test_on(); }
+
 static void quiet_check(void) {
-    int q = port_rest_quiet();
+    int q = quiet_now();
     if (q == g_quiet) return;
     if (q) { let_go(); zero_sticks(); hk_configure(&g_conf); }   /* no hotkey half pressed either */
     g_quiet = q;
+    if (pad_test_on()) {
+        for (int i = 0; i < PIN_FN; ++i) if (g_ps[i].prev) pad_test_held(g_pins[i].name);
+        pad_test_side(side_switch_raw() > 0);
+    }
     sync_merged();
     if (g_dirty) { uinput_pad_sync(&g_pad); g_dirty = 0; }   /* the port must find it there when it goes on */
 }
@@ -242,6 +252,12 @@ static void read_pad(long now) {   /* rumble, asked for through the pad */
     while (read(g_pad.fd, &e, sizeof(e)) == (ssize_t)sizeof(e)) rumble_event(g_pad.fd, e.type, e.code, e.value, now);
 }
 
+static void test_sticks(int fd, long now) {
+    int v[4];
+    if (i2c_stick_read_raw(fd, DEV_STICK_ADDR_L, &v[0], &v[1]) == 0 && i2c_stick_read_raw(fd, DEV_STICK_ADDR_R, &v[2], &v[3]) == 0)
+        pad_test_sticks(v[0], v[1], v[2], v[3], now);
+}
+
 static long min_wait(long a, long b) {
     if (a < 0) return b;
     if (b < 0) return a;
@@ -258,7 +274,7 @@ static int setup_signals(void) {
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
     return sigaction(SIGINT, &sa, NULL) | sigaction(SIGTERM, &sa, NULL) |
-           sigaction(SIGHUP, &sa, NULL) | sigaction(SIGCONT, &sa, NULL);
+           sigaction(SIGHUP, &sa, NULL) | sigaction(SIGPIPE, &sa, NULL) | sigaction(SIGCONT, &sa, NULL);
 }
 
 int main(int argc, char **argv) {
@@ -321,14 +337,16 @@ int main(int argc, char **argv) {
     run_watch_open();
     port_state(now_ms());
 
-    struct pollfd pfd[4 + PIN_COUNT];
-    int pin_of[4 + PIN_COUNT];
+    struct pollfd pfd[5 + PIN_COUNT];
+    int pin_of[5 + PIN_COUNT];
     int nfds = 0;
     pfd[nfds].fd = jack_open(); pin_of[nfds++] = -1;
     pfd[nfds].fd = run_watch_fd(); pin_of[nfds++] = -2;
     int power = nfds;   /* the power button, while a port runs */
     pfd[nfds].fd = port_rest_fd(); pin_of[nfds++] = -3;
     pfd[nfds].fd = g_pad.fd; pin_of[nfds++] = -4;
+    int page = nfds;    /* "Check the controls" */
+    pfd[nfds].fd = -1; pin_of[nfds++] = -5;
     for (int i = 0; i < PIN_COUNT; ++i)
         if (g_ps[i].fd >= 0) { pfd[nfds].fd = g_ps[i].fd; pin_of[nfds++] = i; }
     for (int i = 0; i < nfds; ++i) pfd[i].events = POLLIN;
@@ -352,6 +370,7 @@ int main(int argc, char **argv) {
         }
         if (run_watch_fd() < 0 && now >= next_watch) { run_watch_refresh(); next_watch = now + NOWATCH_MS; }
         port_state(now);
+        pad_test_check(run_watch_flag(RW_PADTEST), now);
         quiet_check();
         hk_set_game(run_watch_flag(RW_GAME));
         if (run_watch_flag(RW_SCREEN_OFF) != screen_off) {
@@ -368,8 +387,11 @@ int main(int argc, char **argv) {
             next_btn = now + ((active || held) ? FAST_MS : BTN_IDLE_MS);
         }
 
-        int sticks_on = !screen_off && !g_quiet;
-        if (sticks_on && now >= next_stick) {
+        int sticks_on = !screen_off && (!g_quiet || pad_test_on());
+        if (sticks_on && now >= next_stick && pad_test_on()) {
+            test_sticks(i2c_fd, now);
+            next_stick = now + pad_test_stick_ms(now);
+        } else if (sticks_on && now >= next_stick) {
             poll_stick(i2c_fd, DEV_STICK_ADDR_L, &g_conf.left, ABS_X, ABS_Y, &g_lx, &g_ly, now);
             poll_stick(i2c_fd, DEV_STICK_ADDR_R, &g_conf.right, ABS_RX, ABS_RY, &g_rx, &g_ry, now);
             int fast = g_lx || g_ly || g_rx || g_ry || now - g_stick_at < ACTIVE_MS;
@@ -386,8 +408,9 @@ int main(int argc, char **argv) {
         wait = min_wait(wait, port_levels_tick(g_emitted[0], g_emitted[1], now));
         wait = min_wait(wait, port_rest_tick(now));
         wait = min_wait(wait, rumble_tick(now));
-        if (port_rest_quiet() != g_quiet) wait = 0;   /* the side switch just moved: once more round */
+        if (quiet_now() != g_quiet) wait = 0;   /* the side switch just moved: once more round */
         pfd[power].fd = port_rest_fd();
+        pfd[page].fd = pad_test_fd();
         if (g_dirty) { uinput_pad_sync(&g_pad); g_dirty = 0; }
 
         if (sticks_on) wait = min_wait(wait, next_stick > now ? next_stick - now : 0);
@@ -408,6 +431,7 @@ int main(int argc, char **argv) {
             else if (pin_of[i] == -2) run_watch_refresh();
             else if (pin_of[i] == -3) port_rest_read(now);
             else if (pin_of[i] == -4) read_pad(now);
+            else if (pin_of[i] == -5) pad_test_stop();
             else irq_pin(pin_of[i], now);
         }
     }
@@ -417,6 +441,7 @@ int main(int argc, char **argv) {
     port_rest_active(0, now_ms());   /* never leave a port standing in the dark */
     port_side_active(0);
     port_levels_active(0);
+    pad_test_stop();
     rumble_stop();
     run_watch_close();
     jack_close();

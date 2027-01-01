@@ -8,13 +8,16 @@
  * area-averaged once), so no cover is scaled per frame. Textures live in a
  * small LRU; at most one cached cover is read per frame, and uncached ones
  * decode on a worker thread. A card with the older cropped covers (.cov)
- * shows those at once and replaces each with the whole cover when it is in view. */
+ * shows those at once and replaces each with the whole cover when it is in view.
+ * The new look draws a cover in several sizes at once (eb_cover_at): each is made once from the
+ * pixels kept in the slot; the one book shown large has its own cover of 312 x 468 (.cv3). */
 #include "domains/ebook/ebook_cover.h"
 #include "domains/ebook/ebook_arc.h"
 #include "domains/ebook/ebook_epub.h"
 #include "domains/ebook/ebook_img.h"
 #include "domains/ebook/ebook_pdf.h"
 #include "domains/ebook/ebook_store.h"
+#include "core/ui.h"
 #include "core/wake.h"
 
 #include <pthread.h>
@@ -31,8 +34,12 @@
 #define COV_BYTES  (ES_COV2_W * ES_COV2_H * 3)   /* also holds an older 160x240 cover */
 
 /* want: 1 = a decode is wanted (nothing cached, or only the older cropped cover), 2 = it is running. */
-typedef struct { char path[512]; SDL_Texture *tex; unsigned stamp; int used, want; } slot_t;
+typedef struct { int box; SDL_Texture *t; } size_px_t;
+#define SIZES 4
+/* rgb (new look only): the cached pixels, w x h made for a box bw wide, and the textures made from them. */
+typedef struct { char path[512]; SDL_Texture *tex; unsigned stamp; int used, want; unsigned char *rgb; int w, h, bw; size_px_t sz[SIZES]; } slot_t;
 static slot_t        g_slot[SLOTS];
+static slot_t        g_big;               /* the large cover of one book: tex stays NULL */
 static unsigned      g_clock;
 static int           g_budget = 1;
 static SDL_Renderer *g_r;
@@ -60,51 +67,52 @@ int eb_book_meta(const char *path, char *title, size_t tcap, char *author, size_
 }
 
 /* Decoded image bytes -> cover; 1 on success. */
-static int cover_from_bytes(const unsigned char *data, size_t n, unsigned char *rgb, int *cw, int *ch) {
+static int cover_from_bytes(const unsigned char *data, size_t n, unsigned char *rgb, int big, int *cw, int *ch) {
     int w = 0, h = 0;
     unsigned char *img = ei_decode(data, n, SRC_MAX_W, SRC_MAX_H, (long)SRC_MAX_W * SRC_MAX_H, &w, &h);
     if (!img) return 0;
-    ei_fit(img, w, h, rgb, ES_COV2_W, ES_COV2_H, cw, ch);
+    int ok = !big || w >= ES_COV3_W || h >= ES_COV3_H;   /* a small picture gains nothing from the large box */
+    if (ok) ei_fit(img, w, h, rgb, big ? ES_COV3_W : ES_COV2_W, big ? ES_COV3_H : ES_COV2_H, cw, ch);
     free(img);
-    return 1;
+    return ok;
 }
 
-static int cover_epub(const char *path, unsigned char *rgb, int *cw, int *ch) {
+static int cover_epub(const char *path, unsigned char *rgb, int big, int *cw, int *ch) {
     ep_book_t b;
     if (ep_open(&b, path, 0) != 0) return 0;
     size_t n = 0;
     unsigned char *data = b.cover >= 0 ? (unsigned char *)ez_read(&b.zip, b.cover, IMG_CAP, &n) : NULL;
-    int ok = data && cover_from_bytes(data, n, rgb, cw, ch);
+    int ok = data && cover_from_bytes(data, n, rgb, big, cw, ch);
     free(data);
     ep_close(&b);
     return ok;
 }
 
-static int cover_comic(const char *path, unsigned char *rgb, int *cw, int *ch) {
+static int cover_comic(const char *path, unsigned char *rgb, int big, int *cw, int *ch) {
     ca_t a;
     if (ca_open(&a, path) != 0) return 0;
     size_t n = 0;
     unsigned char *data = ca_read(&a, 0, CA_PAGE_CAP, &n);
-    int ok = data && cover_from_bytes(data, n, rgb, cw, ch);
+    int ok = data && cover_from_bytes(data, n, rgb, big, cw, ch);
     free(data);
     ca_close(&a);
     return ok;
 }
 
-static int cover_pdf(const char *path, unsigned char *rgb, int *cw, int *ch) {
+static int cover_pdf(const char *path, unsigned char *rgb, int big, int *cw, int *ch) {
     int w = 0, h = 0;
-    unsigned char *img = pf_cover(path, ES_COV_W * 2, &w, &h);
+    unsigned char *img = pf_cover(path, big ? ES_COV3_W : ES_COV_W * 2, &w, &h);
     if (!img) return 0;
-    ei_fit(img, w, h, rgb, ES_COV2_W, ES_COV2_H, cw, ch);
+    ei_fit(img, w, h, rgb, big ? ES_COV3_W : ES_COV2_W, big ? ES_COV3_H : ES_COV2_H, cw, ch);
     free(img);
     return 1;
 }
 
 /* 1 = rgb filled; 0 = the book has no usable cover. Worker thread (no SDL). */
-static int decode_cover(const char *path, unsigned char *rgb, int *cw, int *ch) {
-    if (has_ext(path, ".epub")) return cover_epub(path, rgb, cw, ch);
-    if (has_ext(path, ".pdf")) return cover_pdf(path, rgb, cw, ch);
-    return ca_supported(path) && cover_comic(path, rgb, cw, ch);
+static int decode_cover(const char *path, unsigned char *rgb, int big, int *cw, int *ch) {
+    if (has_ext(path, ".epub")) return cover_epub(path, rgb, big, cw, ch);
+    if (has_ext(path, ".pdf")) return cover_pdf(path, rgb, big, cw, ch);
+    return ca_supported(path) && cover_comic(path, rgb, big, cw, ch);
 }
 
 /* ---- cover worker: one uncached book at a time, off the main thread ----
@@ -120,6 +128,7 @@ static int             g_live;            /* main thread: a worker was started a
 static int             g_done, g_ok;      /* guarded by g_mx */
 static char            g_job[512];        /* the book being decoded (set before the start) */
 static unsigned char  *g_job_rgb;
+static int             g_job_big;         /* it is made for the large box */
 static int             g_job_w, g_job_h;  /* the cover's size (worker writes, read after g_done) */
 static SDL_TimerID     g_timer;
 static volatile int    g_seq;             /* job number: a late timer never stops the next job */
@@ -134,8 +143,8 @@ static Uint32 timeout_cb(Uint32 ms, void *seq) {
 
 static void *cover_worker(void *arg) {
     (void)arg;
-    int ok = decode_cover(g_job, g_job_rgb, &g_job_w, &g_job_h);
-    es_cover2_save(g_job, ok ? g_job_rgb : NULL, g_job_w, g_job_h);
+    int ok = decode_cover(g_job, g_job_rgb, g_job_big, &g_job_w, &g_job_h);
+    es_cover2_save(g_job, g_job_big, ok ? g_job_rgb : NULL, g_job_w, g_job_h);
     pthread_mutex_lock(&g_mx);
     g_ok = ok;
     g_done = 1;
@@ -144,24 +153,38 @@ static void *cover_worker(void *arg) {
     return NULL;
 }
 
+/* Everything a slot holds; it is free afterwards. */
+static void slot_free(slot_t *s) {
+    if (s->tex) SDL_DestroyTexture(s->tex);
+    for (int i = 0; i < SIZES; ++i) if (s->sz[i].t) SDL_DestroyTexture(s->sz[i].t);
+    free(s->rgb);
+    memset(s, 0, sizeof(*s));
+}
+
 /* Slot for path (reused if already there, else the least recently used). */
-static SDL_Texture *put_slot(const char *path, SDL_Texture *t) {
+static slot_t *put_slot(const char *path, SDL_Texture *t) {
     int v = -1;
     for (int i = 0; i < SLOTS && v < 0; ++i) if (g_slot[i].used && strcmp(g_slot[i].path, path) == 0) v = i;
     for (int i = 0; i < SLOTS && v < 0; ++i) if (!g_slot[i].used) v = i;
     if (v < 0) { v = 0; for (int i = 1; i < SLOTS; ++i) if (g_slot[i].stamp < g_slot[v].stamp) v = i; }
-    if (g_slot[v].tex) SDL_DestroyTexture(g_slot[v].tex);
+    slot_free(&g_slot[v]);
     g_slot[v].tex = t;
     g_slot[v].stamp = ++g_clock;
     g_slot[v].used = 1;
-    g_slot[v].want = 0;
     snprintf(g_slot[v].path, sizeof(g_slot[v].path), "%s", path);
-    return t;
+    return &g_slot[v];
 }
 
-/* w x h RGB24 as cached (box bw wide) -> a texture at the size the shelf draws. */
-static SDL_Texture *texture_of(SDL_Renderer *r, const unsigned char *rgb, int w, int h, int bw) {
-    int dw = w * g_box / bw, dh = h * g_box / bw;
+/* The new look keeps the pixels of a cover for its other sizes; else they go. */
+static void keep_rgb(slot_t *s, unsigned char *rgb, int w, int h, int bw) {
+    if (!ui_dots()) { free(rgb); return; }
+    free(s->rgb);
+    s->rgb = rgb; s->w = w; s->h = h; s->bw = bw;
+}
+
+/* w x h RGB24 as cached (box bw wide) -> a texture for a box `box` wide. */
+static SDL_Texture *texture_of(SDL_Renderer *r, const unsigned char *rgb, int w, int h, int bw, int box) {
+    int dw = w * box / bw, dh = h * box / bw;
     if (dw < 1) dw = 1;
     if (dh < 1) dh = 1;
     unsigned char *sc = NULL;
@@ -185,17 +208,23 @@ static void job_poll(SDL_Renderer *r) {
     pthread_join(g_th, NULL);
     if (g_timer) { SDL_RemoveTimer(g_timer); g_timer = 0; }
     g_live = 0;
-    if (ok) put_slot(g_job, texture_of(r, g_job_rgb, g_job_w, g_job_h, ES_COV2_W));
-    else for (int i = 0; i < SLOTS; ++i)   /* no cover: an older one on show stays */
+    if (g_job_big) {
+        if (!strcmp(g_big.path, g_job)) { g_big.want = 0; if (ok) { keep_rgb(&g_big, g_job_rgb, g_job_w, g_job_h, ES_COV3_W); g_job_rgb = NULL; } }
+    } else if (ok) {
+        slot_t *s = put_slot(g_job, texture_of(r, g_job_rgb, g_job_w, g_job_h, ES_COV2_W, g_box));
+        keep_rgb(s, g_job_rgb, g_job_w, g_job_h, ES_COV2_W);
+        g_job_rgb = NULL;
+    } else for (int i = 0; i < SLOTS; ++i)   /* no cover: an older one on show stays */
         if (g_slot[i].used && strcmp(g_slot[i].path, g_job) == 0) g_slot[i].want = 0;
     free(g_job_rgb);
     g_job_rgb = NULL;
 }
 
-static void job_start(const char *path) {
-    if (!(g_job_rgb = malloc(COV_BYTES))) return;
+static void job_start(const char *path, int big) {
+    if (!(g_job_rgb = malloc(big ? (size_t)ES_COV3_W * ES_COV3_H * 3 : (size_t)COV_BYTES))) return;
+    g_job_big = big;
     snprintf(g_job, sizeof(g_job), "%s", path);
-    es_cover2_save(g_job, NULL, 0, 0);   /* the marker first (see above) */
+    es_cover2_save(g_job, big, NULL, 0, 0);   /* the marker first (see above) */
     g_done = g_ok = 0;
     ++g_seq;
     if (pthread_create(&g_th, NULL, cover_worker, NULL) == 0) {
@@ -205,7 +234,7 @@ static void job_start(const char *path) {
     }
     free(g_job_rgb);   /* no thread: the slot keeps what it shows, never retried this run */
     g_job_rgb = NULL;
-    for (int i = 0; i < SLOTS; ++i) if (g_slot[i].used && strcmp(g_slot[i].path, path) == 0) g_slot[i].want = 0;
+    for (int i = 0; !big && i < SLOTS; ++i) if (g_slot[i].used && strcmp(g_slot[i].path, path) == 0) g_slot[i].want = 0;
 }
 
 void eb_cover_begin_frame(void) { g_budget = 1; }
@@ -214,17 +243,12 @@ void eb_cover_size(int box_w) {
     if (box_w < 16 || box_w > ES_COV2_W) box_w = ES_COV2_W;
     if (box_w == g_box) return;
     g_box = box_w;
-    for (int i = 0; i < SLOTS; ++i) {   /* made for the other size: load again */
-        if (g_slot[i].tex) SDL_DestroyTexture(g_slot[i].tex);
-        memset(&g_slot[i], 0, sizeof(g_slot[i]));
-    }
+    for (int i = 0; i < SLOTS; ++i) slot_free(&g_slot[i]);   /* made for the other size: load again */
 }
 
 void eb_cover_flush(void) {
-    for (int i = 0; i < SLOTS; ++i) {
-        if (g_slot[i].tex) SDL_DestroyTexture(g_slot[i].tex);
-        memset(&g_slot[i], 0, sizeof(g_slot[i]));
-    }
+    for (int i = 0; i < SLOTS; ++i) slot_free(&g_slot[i]);
+    slot_free(&g_big);
     g_r = NULL;
 }
 
@@ -239,26 +263,61 @@ SDL_Texture *eb_cover_get(SDL_Renderer *r, const char *path) {
         slot_t *s = &g_slot[i];
         if (!s->used || strcmp(s->path, path) != 0) continue;
         s->stamp = ++g_clock;
-        if (s->want == 1 && !g_live) { s->want = 2; job_start(path); }   /* the worker's wake brings the next frame */
+        if (s->want == 1 && !g_live) { s->want = 2; job_start(path, 0); }   /* the worker's wake brings the next frame */
         return s->tex;
     }
     if (g_budget <= 0) { wake_signal(); return NULL; }   /* next frame: ask for one, even with no input */
     --g_budget;
     unsigned char *rgb = malloc(COV_BYTES);
     if (!rgb) return NULL;
-    int w = 0, h = 0, c = es_cover2_load(path, rgb, &w, &h);
-    SDL_Texture *t = NULL;
-    if (c > 0) t = put_slot(path, texture_of(r, rgb, w, h, ES_COV2_W));
-    else {   /* no whole cover yet: the older cropped one shows meanwhile, or decides "no cover" */
-        int old = es_cover_load(path, rgb);
-        t = put_slot(path, old > 0 ? texture_of(r, rgb, ES_COV_W, ES_COV_H, ES_COV_W) : NULL);
-        if (c < 0 && old != 0) {
-            for (int i = 0; i < SLOTS; ++i) if (g_slot[i].used && strcmp(g_slot[i].path, path) == 0) g_slot[i].want = 1;
-            wake_signal();   /* the next frame starts its decode when the worker is free */
-        }
+    int w = 0, h = 0, c = es_cover2_load(path, 0, rgb, &w, &h);
+    if (c > 0) {
+        slot_t *s = put_slot(path, texture_of(r, rgb, w, h, ES_COV2_W, g_box));
+        keep_rgb(s, rgb, w, h, ES_COV2_W);
+        return s->tex;
+    }
+    /* no whole cover yet: the older cropped one shows meanwhile, or decides "no cover" */
+    int old = es_cover_load(path, rgb);
+    slot_t *s = put_slot(path, old > 0 ? texture_of(r, rgb, ES_COV_W, ES_COV_H, ES_COV_W, g_box) : NULL);
+    if (c < 0 && old != 0) {
+        s->want = 1;
+        wake_signal();   /* the next frame starts its decode when the worker is free */
     }
     free(rgb);
-    return t;
+    return s->tex;
+}
+
+/* s's pixels as a texture for a box `box` wide, made once per size. */
+static SDL_Texture *sized(SDL_Renderer *r, slot_t *s, int box) {
+    int v = 0;
+    for (int i = 0; i < SIZES; ++i) if (s->sz[i].t && s->sz[i].box == box) return s->sz[i].t;
+    while (v < SIZES - 1 && s->sz[v].t) ++v;
+    if (s->sz[v].t) SDL_DestroyTexture(s->sz[v].t);
+    s->sz[v].box = box;
+    return s->sz[v].t = texture_of(r, s->rgb, s->w, s->h, s->bw, box);
+}
+
+/* The new look: the cover for a box of any width. Past the cached size it is the large cover of that one book;
+ * until that is there, or when it has none, the cached one, which the caller scales. */
+SDL_Texture *eb_cover_at(SDL_Renderer *r, const char *path, int box) {
+    SDL_Texture *t = eb_cover_get(r, path);
+    slot_t *s = NULL;
+    for (int i = 0; t && i < SLOTS && !s; ++i) if (g_slot[i].used && !strcmp(g_slot[i].path, path)) s = &g_slot[i];
+    if (!s) return t;
+    if (box <= ES_COV2_W) { SDL_Texture *z = s->rgb ? sized(r, s, box) : NULL; return z ? z : t; }
+    if (strcmp(g_big.path, path)) {
+        if (g_budget <= 0) { wake_signal(); return t; }
+        --g_budget;
+        slot_free(&g_big);
+        snprintf(g_big.path, sizeof(g_big.path), "%s", path);
+        unsigned char *rgb = malloc((size_t)ES_COV3_W * ES_COV3_H * 3);
+        int w = 0, h = 0, c = rgb ? es_cover2_load(path, 1, rgb, &w, &h) : 0;
+        if (c > 0) keep_rgb(&g_big, rgb, w, h, ES_COV3_W); else free(rgb);
+        g_big.want = c < 0;
+    }
+    if (g_big.want == 1 && !g_live && !s->want) { g_big.want = 2; job_start(path, 1); }
+    SDL_Texture *z = g_big.rgb ? sized(r, &g_big, box) : NULL;
+    return z ? z : t;
 }
 
 /* 1 = settled: the texture, or none, is final (0 while its decode is wanted or running). */

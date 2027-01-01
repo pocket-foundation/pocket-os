@@ -1,0 +1,430 @@
+Sound: sleep instead of spin, run on behind the emulation, a faster DSP.
+
+- The sound thread spun and kept a CPU core busy. It now sleeps when there is less than a sample to do.
+- Emulation and sound waited for each other at the end of every frame. The counter runs on over the frames now and the
+  sound may be two thirds of a frame late, so a busy frame and a light one share the time.
+- The steps of a DSP program run in one function with their state in registers. Same results.
+
+--- a/yabause/src/scsp.c
++++ b/yabause/src/scsp.c
+@@ -174,6 +174,9 @@
+ u32 m68kcycle = 0;
+ #endif
+ 
++#include <pthread.h>
++#include <time.h>
++#include <sys/prctl.h>
+ extern volatile u64 saved_m68k_cycles;
+ extern YabEventQueue * q_scsp_frame_start;
+ extern YabEventQueue * q_scsp_finish;
+@@ -1512,8 +1515,7 @@
+ 	   scsp_dsp.updated = 0;
+    }
+ 
+-   for (i = 0; i < scsp_dsp.last_step; i++)
+-      ScspDspExec(&scsp_dsp, i, SoundRam);
++   ScspDspRun(&scsp_dsp, scsp_dsp.last_step, SoundRam);
+ 
+    if (!scsp_dsp.mdec_ct){
+      scsp_dsp.mdec_ct = (0x2000 << rbl);
+@@ -5178,7 +5180,6 @@
+   thread_running = 0; 
+ #if defined(ASYNC_SCSP)
+   //if (q_scsp_finish) YabAddEventQueue(q_scsp_finish, 0);
+-  if (q_scsp_frame_start)YabAddEventQueue(q_scsp_frame_start, 0);
+   YabThreadWait(YAB_THREAD_SCSP);
+ #endif
+ 
+@@ -5493,82 +5494,72 @@
+ #include <inttypes.h>
+ #define __STDC_FORMAT_MACROS
+ 
+-void ScspAsynMainCpuTime( void * p ){
++static volatile u64 scsp_done = 0;       // cycles the sound has played
++static volatile int scsp_waited_for = 0;
++static pthread_mutex_t scsp_done_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t scsp_done_cond = PTHREAD_COND_INITIALIZER;
++
++// Called by the emulation at the end of a frame: sleep until the sound has come this far.
++void ScspWaitUntil(u64 cycles) {
++  if (scsp_done >= cycles || !thread_running) return;
++  pthread_mutex_lock(&scsp_done_mutex);
++  scsp_waited_for = 1;
++  while (scsp_done < cycles && thread_running) {
++    struct timespec t;
++    clock_gettime(CLOCK_REALTIME, &t);
++    t.tv_nsec += 20000000;
++    if (t.tv_nsec >= 1000000000) { t.tv_nsec -= 1000000000; t.tv_sec++; }
++    pthread_cond_timedwait(&scsp_done_cond, &scsp_done_mutex, &t);
++  }
++  scsp_waited_for = 0;
++  pthread_mutex_unlock(&scsp_done_mutex);
++}
+ 
+-  u64 before;
+-  u64 now;
+-  u64 difftime;
++void ScspAsynMainCpuTime( void * p ){
+   const int samplecnt = 256; // 11289600/44100
+-  const int step = 16;
++  const int framecnt = 188160; // 11289600/60
+   int frame = 0;
+-  int frame_count = 0;
+-  int i;
+-  int frame_div = 1; // g_scsp_sync_count_per_frame;
+-  int framecnt = 188160 / frame_div; // 11289600/60
+-  int hzcheck = 0;
++  u64 done = 0;
+ 
+ #if defined(ARCH_IS_LINUX)
+-  struct timespec tm;
+   setpriority( PRIO_PROCESS, 0, -20);
++  prctl(PR_SET_TIMERSLACK, 1000);   // the sleeps below are short
+ #endif
+-  YabThreadSetCurrentThreadAffinityMask( 0x03 );
+-  before = YabauseGetTicks() * 1000000000 / yabsys.tickfreq;
+-  u32 wait_clock = 0;
+-  u64 pre_m68k_cycle = 0;
+-  u64 m68k_inc = 0;
+-  
+-  framecnt = 188160; // 11289600/60
+ 
+-  //YabWaitEventQueue(q_scsp_frame_start);
+-  now = 0;
+-  before = 0;
+   while (thread_running){
+-    while (g_scsp_lock) { YabThreadUSleep(1000); }
+-    u64 m68k_done_counter = 0;
+-    u64 m68k_integer_part = 0;
+-    u64 m68k_cycle = 0;
+-    do {
+-      m68k_integer_part = getM68KCounter() >> SCSP_FRACTIONAL_BITS;
+-      m68k_cycle = m68k_integer_part - pre_m68k_cycle;
+-      if (thread_running == 0) break;
+-    } while (m68k_cycle == 0);
+-
+-    m68k_inc += m68k_cycle;
+-    pre_m68k_cycle = m68k_integer_part;
+-
+-    // Sync 44100KHz
+-    while (m68k_inc >= samplecnt) {
+-      m68k_inc = m68k_inc - samplecnt;
+-      //LOG("[SCSP] MM68KExec %d", samplecnt);
+-      MM68KExec(samplecnt);
+-      if (use_new_scsp) {
+-        new_scsp_exec((samplecnt << 1));
+-      }
+-      else {
+-        scsp_update_timer(1);
+-      }
+-      hzcheck++;
++    while (g_scsp_lock && thread_running) { YabThreadUSleep(1000); }
+ 
+-      frame += samplecnt;
+-      if (frame >= framecnt) {
+-        frame = frame - framecnt;
+-        ScspInternalVars->scsptiming2 = 0;
+-        ScspInternalVars->scsptiming1 = scsplines;
+-        ScspExecAsync();
++    // Less than a sample to do: sleep for about three of them. This used to spin and kept a CPU core busy.
++    if ((getM68KCounter() >> SCSP_FRACTIONAL_BITS) < done + samplecnt) {
++      struct timespec t = { 0, 60000 };
++      nanosleep(&t, NULL);
++      continue;
++    }
+ 
+-        YabAddEventQueue( q_scsp_finish , 0);
+-        pre_m68k_cycle = 0;
+-        m68k_inc = 0;
+-        //LOG("[SCSP] WAIT SH2");
+-        YabWaitEventQueue(q_scsp_frame_start);
+-        now = YabauseGetTicks() * 1000000000 / yabsys.tickfreq;
+-        //LOG(" SCSPTIME = %d/16666666 %d/735", (s32)(now - before), hzcheck);
+-        hzcheck = 0;
+-        before = now;
+-        break;
+-      }
++    MM68KExec(samplecnt);
++    if (use_new_scsp) {
++      new_scsp_exec((samplecnt << 1));
++    }
++    else {
++      scsp_update_timer(1);
++    }
++
++    frame += samplecnt;
++    if (frame >= framecnt) {
++      frame = frame - framecnt;
++      ScspInternalVars->scsptiming2 = 0;
++      ScspInternalVars->scsptiming1 = scsplines;
++      ScspExecAsync();
++    }
++
++    done += samplecnt;
++    scsp_done = done;
++    setM68kDoneCounter(done);
++    if (scsp_waited_for) {
++      pthread_mutex_lock(&scsp_done_mutex);
++      pthread_cond_broadcast(&scsp_done_cond);
++      pthread_mutex_unlock(&scsp_done_mutex);
+     }
+-    setM68kDoneCounter(pre_m68k_cycle);
+   }
+   YabThreadWake(YAB_THREAD_SCSP);
+ }
+@@ -5748,6 +5739,7 @@
+ void ScspExec(){
+   if (thread_running == 0){
+     thread_running = 1;
++    scsp_done = 0;
+     if (g_scsp_main_mode == 0) {
+       YabThreadStart(YAB_THREAD_SCSP, (void * (*)(void *))ScspAsynMainCpuTime, NULL);
+     }
+--- a/yabause/src/scspdsp.c
++++ b/yabause/src/scspdsp.c
+@@ -288,6 +288,174 @@
+   }
+ }
+ 
++// All steps of the program for one sample. The same as ScspDspExec() for each of them, but what goes from step to step
++// stays in registers: this runs up to 5.6 million steps a second.
++void ScspDspRun(ScspDsp* dsp, int steps, u8 * sound_ram)
++{
++  u16* sound_ram_16 = (u16*)sound_ram;
++  const int mdec_ct = dsp->mdec_ct, rbl = dsp->rbl, rbp = dsp->rbp;
++  __typeof__(dsp->inputs) r_inputs = dsp->inputs;
++  __typeof__(dsp->shift_reg) r_shift_reg = dsp->shift_reg;
++  __typeof__(dsp->frc_reg) r_frc_reg = dsp->frc_reg;
++  __typeof__(dsp->y_reg) r_y_reg = dsp->y_reg;
++  __typeof__(dsp->adrs_reg) r_adrs_reg = dsp->adrs_reg;
++  __typeof__(dsp->read_pending) r_read_pending = dsp->read_pending;
++  __typeof__(dsp->read_value) r_read_value = dsp->read_value;
++  __typeof__(dsp->write_pending) r_write_pending = dsp->write_pending;
++  __typeof__(dsp->write_value) r_write_value = dsp->write_value;
++  __typeof__(dsp->io_addr) r_io_addr = dsp->io_addr;
++  __typeof__(dsp->product) r_product = dsp->product;
++  int step;
++
++  for (step = 0; step < steps; step++)
++  {
++    u64 mul_temp = 0;
++    int nofl = 0;
++    u32 x_temp = 0;
++    s32 y_extended = 0;
++    union ScspDspInstruction inst;
++    u32 address = 0;
++    s32 shift_temp = 0;
++
++    inst.all = dsp->mpro[step];
++
++    const unsigned TEMPWriteAddr = (inst.part.twa + mdec_ct) & 0x7F;
++    const unsigned TEMPReadAddr = (inst.part.tra + mdec_ct) & 0x7F;
++
++    if (inst.part.ira & 0x20) {
++      if (inst.part.ira & 0x10) {
++        if (!(inst.part.ira & 0xE))
++          r_inputs = dsp->exts[inst.part.ira & 0x1] << 8;
++      }else{
++        r_inputs = dsp->mixs[inst.part.ira & 0xF] << 4;
++      }
++    }else{
++      r_inputs = dsp->mems[inst.part.ira & 0x1F];
++    }
++
++    const int INPUTS = sign_x_to_s32(24, r_inputs);
++    const int TEMP = sign_x_to_s32(24, dsp->temp[TEMPReadAddr]);
++    const int X_SEL_Inputs[2] = { TEMP, INPUTS };
++    const u16 Y_SEL_Inputs[4] = { 
++      r_frc_reg, dsp->coef[inst.part.coef],
++      (u16)((r_y_reg >> 11) & 0x1FFF), 
++      (u16)((r_y_reg >> 4) & 0x0FFF) 
++    };
++    const u32 SGA_Inputs[2] = { (u32)TEMP, r_shift_reg }; // ToDO:?
++
++    if (inst.part.yrl) {
++      r_y_reg = INPUTS & 0xFFFFFF;
++    }
++
++    int ShifterOutput;
++
++    ShifterOutput = (u32)sign_x_to_s32(26, r_shift_reg) << (inst.part.shift0 ^ inst.part.shift1);
++
++    if (!inst.part.shift1)
++    {
++      if(ShifterOutput > 0x7FFFFF)
++        ShifterOutput = 0x7FFFFF;
++      else if(ShifterOutput < -0x800000)
++        ShifterOutput = 0x800000;
++    }
++    ShifterOutput &= 0xFFFFFF;
++
++    if (inst.part.ewt)
++      dsp->efreg[inst.part.ewa] = (ShifterOutput >> 8);
++
++    if (inst.part.twt)
++      dsp->temp[TEMPWriteAddr] = ShifterOutput;
++
++    if (inst.part.frcl)
++    {
++      const unsigned F_SEL_Inputs[2] = { (unsigned)(ShifterOutput >> 11), (unsigned)(ShifterOutput & 0xFFF) };
++
++      r_frc_reg = F_SEL_Inputs[inst.part.shift0 & inst.part.shift1];
++      //printf("FRCL: 0x%08x\n", DSP.FRC_REG);
++    }
++
++    r_product = ((s64)sign_x_to_s32(13, Y_SEL_Inputs[inst.part.ysel]) * X_SEL_Inputs[inst.part.xsel]) >> 12;
++
++    u32 SGAOutput;
++
++    SGAOutput = SGA_Inputs[inst.part.bsel];
++
++    if (inst.part.negb)
++      SGAOutput = -SGAOutput;
++
++    if (inst.part.zero)
++      SGAOutput = 0;
++
++    r_shift_reg = (r_product + SGAOutput) & 0x3FFFFFF;
++    //
++    //
++    if (inst.part.iwt)
++    {
++      dsp->mems[inst.part.iwa] = r_read_value;
++    }
++
++    if (r_read_pending)
++    {
++      u16 tmp = sound_ram_16[r_io_addr];
++      r_read_value = (r_read_pending == 2) ? (tmp << 8) : float_to_int(tmp);
++      r_read_pending = 0;
++    }
++    else if (r_write_pending)
++    {
++      if (!(r_io_addr & 0x40000))
++        sound_ram_16[r_io_addr] = r_write_value;
++      r_write_pending = 0;
++    }
++    {
++      u16 addr;
++
++      addr = dsp->madrs[inst.part.masa];
++      addr += inst.part.nxadr;
++
++      if (inst.part.adreb)
++      {
++        addr += sign_x_to_s32(12, r_adrs_reg);
++      }
++
++      if (!inst.part.table)
++      {
++        addr += mdec_ct;
++        addr &= (0x2000 << rbl) - 1;
++      }
++
++      r_io_addr = (addr + (rbp << 12)) & 0x3FFFF;
++
++      if (inst.part.mrd)
++      {
++        r_read_pending = 1 + inst.part.nofl;
++      }
++      if (inst.part.mwt)
++      {
++        r_write_pending = 1;
++        r_write_value = inst.part.nofl ? (ShifterOutput >> 8) : int_to_float(ShifterOutput);
++      }
++      if (inst.part.adrl)
++      {
++        const u16 A_SEL_Inputs[2] = { (u16)((INPUTS >> 16) & 0xFFF), (u16)(ShifterOutput >> 12) };
++
++        r_adrs_reg = A_SEL_Inputs[inst.part.shift0 & inst.part.shift1];
++      }
++    }
++  }
++
++  dsp->inputs = r_inputs;
++  dsp->shift_reg = r_shift_reg;
++  dsp->frc_reg = r_frc_reg;
++  dsp->y_reg = r_y_reg;
++  dsp->adrs_reg = r_adrs_reg;
++  dsp->read_pending = r_read_pending;
++  dsp->read_value = r_read_value;
++  dsp->write_pending = r_write_pending;
++  dsp->write_value = r_write_value;
++  dsp->io_addr = r_io_addr;
++  dsp->product = r_product;
++}
++
+ 
+ int ScspDspAssembleGetValue(char* instruction)
+ {
+--- a/yabause/src/scspdsp.h
++++ b/yabause/src/scspdsp.h
+@@ -184,6 +184,7 @@
+ 
+ void ScspDspDisasm(u8 addr, char *outstring);
+ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram);
++void ScspDspRun(ScspDsp* dsp, int steps, u8 * sound_ram);
+ 
+ extern ScspDsp scsp_dsp;
+ 
+--- a/yabause/src/yabause.c
++++ b/yabause/src/yabause.c
+@@ -131,6 +131,8 @@
+ 
+ u32 saved_scsp_cycles = 0;//fixed point
+ volatile u64 saved_m68k_cycles = 0;//fixed point
++#define M68K_FRAME (44100 * 256 / 60)
++static u64 m68k_frames = 0;   // all frames before this one, fixed point
+ static u32 g_scsp_main_mode = 1;
+ 
+ //////////////////////////////////////////////////////////////////////////////
+@@ -188,6 +190,8 @@
+   q_scsp_frame_start = YabThreadCreateQueue(1);
+   q_scsp_finish = YabThreadCreateQueue(1);
+   setM68kCounter(0);
++  m68k_frames = 0;
++  saved_m68k_cycles = 0;
+ 
+ #if !(defined(__LIBRETRO__))
+   if( init->playRecordPath && strlen(init->playRecordPath) != 0) {
+@@ -638,6 +642,7 @@
+ }
+ 
+ //#define YAB_STATICS
++void ScspWaitUntil(u64 cycles);
+ void SyncCPUtoSCSP();
+ u64 getM68KCounter();
+ u64 g_m68K_dec_cycle = 0;
+@@ -781,7 +786,6 @@
+          if (yabsys.LineCount == yabsys.VBlankLineCount) {
+ 
+ #if defined(ASYNC_SCSP)
+-            setM68kCounter((u64)(44100 * 256 / 60) << SCSP_FRACTIONAL_BITS);
+ #endif
+             PROFILE_START("vblankin");
+             // VBlankIN
+@@ -852,7 +856,7 @@
+ #else
+       {
+         saved_m68k_cycles  += m68k_cycles_per_deciline;
+-        setM68kCounter(saved_m68k_cycles);
++        setM68kCounter(m68k_frames + saved_m68k_cycles);
+ #endif
+       }
+       PROFILE_STOP("Total Emulation");
+@@ -903,10 +907,12 @@
+ void SyncCPUtoSCSP() {
+   //LOG("[SH2] WAIT SCSP");
+   if (g_scsp_main_mode == 0) {
+-    YabWaitEventQueue(q_scsp_finish);
++    // The counter runs on over the frames. The sound may be two thirds of a frame late: a frame with little work here
++    // and the busier one after it share the time, instead of waiting for each other at every frame.
++    m68k_frames += (u64)M68K_FRAME << SCSP_FRACTIONAL_BITS;
+     saved_m68k_cycles = 0;
+-    setM68kCounter(saved_m68k_cycles);
+-    YabAddEventQueue(q_scsp_frame_start, 0);
++    setM68kCounter(m68k_frames);
++    ScspWaitUntil((m68k_frames >> SCSP_FRACTIONAL_BITS) - M68K_FRAME * 2 / 3);
+   }
+   //LOG("[SH2] START SCSP");
+ }

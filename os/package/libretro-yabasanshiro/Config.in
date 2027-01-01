@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_YABASANSHIRO
+	bool "libretro-yabasanshiro"
+	depends on BR2_PACKAGE_BRICK_PRO_VENDOR # libEGL, libGLESv2
+	depends on BR2_PACKAGE_SDL2 # the Khronos headers it bundles
+	depends on BR2_PACKAGE_LIBRETRO_FLYCAST # its OpenGL ES 3 headers
+	help
+	  libretro core: Sega Saturn (YabaSanshiro, ARM64 JIT, OpenGL ES
+	  3.1). Installs /usr/lib/libretro/yabasanshiro_libretro.so for the
+	  PocketOS in-process libretro host. Draws with the GPU
+	  (retroarch_hw.c). Needs a BIOS file. Systems: saturn.
+
+	  https://github.com/libretro/yabause (branch yabasanshiro)

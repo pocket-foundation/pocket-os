@@ -1,0 +1,480 @@
+SH2 recompiler: skip waiting loops, keep the code together, a quick check for writes.
+
+- One CPU waits for the other in a loop that reads main memory and counts its turns: 90 % of all blocks run in one
+  game. The recompiler left such loops out because of the counter. Main memory only changes between the time slices,
+  so the turns up to the end of the slice are counted instead of run: registers and cycles end up the same.
+- Every block had 4 KB of its own. They now lie one after the other: far fewer cache and TLB misses.
+- Every write looked for translated code in a table of 12 MB. A bit for each instruction says there is none.
+
+--- a/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.h
++++ b/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.h
+@@ -26,6 +26,7 @@
+ #include <string>
+ #include <unordered_map>
+ 
++#include <string.h>
+ #include <sys/types.h>
+ #include <stdint.h>
+ 
+@@ -90,20 +91,35 @@
+ const int NUMOFBLOCKS = 1024*4;
+ //const int MAXBLOCKSIZE = 3072-(4*4);
+ const int MAXBLOCKSIZE = 4096;
++const u32 ARENA_SIZE = 16 * 1024 * 1024;
+ #define MAINMEMORY_SIZE (0x100000);
+ #define ROM_SIZE (0x80000);
+ 
++// A loop that only waits for memory to change (and may count its turns)
++struct SpinInfo
++{
++  u8  loads;       // number of addresses it reads
++  u8  base[4];     // register with the address; 16 = GBR
++  u8  disp[4];
++  u8  counters;    // number of registers it counts in
++  u8  reg[4];
++  s8  add[4];
++};
++
+ struct Block
+ {
+-  u8  code[MAXBLOCKSIZE];
++  u8 *code;     // in the arena, one block after the other
++  u32 room;     // bytes that are its own there
+   u32 b_addr; //beginning PC
+   u32 e_addr; //ending PC
+   u32 id;
+   u32 flags;
++  SpinInfo spin;
+ };
+ 
+ #define BLOCK_LOOP  (0x01)
+ #define BLOCK_WRITE (0x02)
++#define BLOCK_SPIN  (0x04)
+ 
+ #define IN_INFINITY_LOOP (-1)
+ 
+@@ -205,11 +221,18 @@
+     remove_count_ = 0;
+   }
+   ~CompileBlocks(){
+-    FREEMEM(dCode, sizeof(Block)*NUMOFBLOCKS);
++    FREEMEM(arena_, ARENA_SIZE);
++    delete [] g_CompleBlock;
+   }
+-  static CompileBlocks * instance_;
+   bool show_code_ = false;
++  u8 * arena_;
++  u32 arena_used_;
++  u8 scratch_[MAXBLOCKSIZE + 256];
++  // One bit for each instruction: is there translated code? Most writes are to data, and the tables are megabytes.
++  u8 has_code_[(0x100000 >> 1) >> 3];
++  u8 has_code_low_[(0x100000 >> 1) >> 3];
+ public:
++  static CompileBlocks * instance_;
+   void setShowCode( bool b ){ show_code_ = b; }
+   static CompileBlocks * getInstance(){
+     if( instance_ == NULL ){
+@@ -230,12 +253,31 @@
+   Block* LookupTableRom[0x80000>>1];
+   Block* LookupTableLow[0x100000>>1];
+   Block* LookupTableC[0x8000>>1];
+-  Block * dCode;
+   
+   std::unordered_map<u32, int> self_modify_block;
+ 
++  void ForgetAll();
++  inline void setLowDirty(u32 addr) {
++    addr = adress_mask(addr);
++    if (!(has_code_low_[addr >> 3] & (1 << (addr & 7)))) return;
++    has_code_low_[addr >> 3] &= ~(1 << (addr & 7));
++    LookupTableLow[addr] = NULL;
++  }
++  // No translated code in the 128 bytes from here? (copies write a lot)
++  inline bool noCode128(u32 addr) {
++    u64 bits;
++    memcpy(&bits, has_code_ + (adress_mask(addr) >> 3), 8);
++    return bits == 0;
++  }
++  inline void markLow(u32 addr) {
++    addr = adress_mask(addr);
++    has_code_low_[addr >> 3] |= 1 << (addr & 7);
++  }
++
+   inline void setDirty(u32 addr) {
+     addr = adress_mask(addr);
++    if (!(has_code_[addr >> 3] & (1 << (addr & 7)))) return;
++    has_code_[addr >> 3] &= ~(1 << (addr & 7));
+     if (LookupParentTable[addr].size() == 0) return;
+     for (auto it = LookupParentTable[addr].begin(); it != LookupParentTable[addr].end(); it++) {
+       if (LookupTable[*it] != NULL) {
+@@ -264,6 +306,7 @@
+ 
+   int findFreeBlock(u32 pc);
+   int EmmitCode(Block *page, addrs * ParentT = NULL);
++  bool FindSpin(Block *page);
+ 
+   // statics
+   u32 compile_count_ ;
+@@ -327,6 +370,8 @@
+ 
+   void ResetCPU();  
+   void ExecuteCount(u32 Count );
++  void SkipSpin(const u32 * before, u32 targetcnt);
++  Block * last_block_ = NULL;
+   int Execute();
+   void Undecoded();
+ 
+--- a/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.cpp
++++ b/yabause/src/sh2_dynarec_devmiyax/DynarecSh2.cpp
+@@ -723,8 +723,11 @@
+ 
+ void CompileBlocks::Init()
+ {
+-  dCode = (Block*)ALLOCATE(sizeof(Block)*NUMOFBLOCKS);
+-  memset((void*)dCode, 0, sizeof(Block)*NUMOFBLOCKS);
++  arena_ = (u8*)ALLOCATE(ARENA_SIZE);
++  arena_used_ = 0;
++  g_CompleBlock = new Block[NUMOFBLOCKS]();
++  memset(has_code_, 0, sizeof(has_code_));
++  memset(has_code_low_, 0, sizeof(has_code_low_));
+ 
+   memset(LookupTable, 0, sizeof(LookupTable));
+   memset(LookupTableRom, 0, sizeof(LookupTableRom));
+@@ -734,13 +737,35 @@
+   blockCount = 0;
+   LastMakeBlock = 0;
+ 
+-  g_CompleBlock = dCode;
+   for (int i = 0; i < NUMOFBLOCKS; i++ ) {
+     g_CompleBlock[i].id = i;
+   }
+   return;
+ }
+ 
++// The arena is full: start again with nothing translated.
++void CompileBlocks::ForgetAll()
++{
++  memset(LookupTable, 0, sizeof(LookupTable));
++  memset(LookupTableRom, 0, sizeof(LookupTableRom));
++  memset(LookupTableLow, 0, sizeof(LookupTableLow));
++  memset(LookupTableC, 0, sizeof(LookupTableC));
++  memset(has_code_, 0, sizeof(has_code_));
++  memset(has_code_low_, 0, sizeof(has_code_low_));
++  if (LookupParentTable) {
++    for (u32 i = 0; i < (0x100000 >> 1); i++) LookupParentTable[i].clear();
++  }
++  self_modify_block.clear();
++  for (int i = 0; i < NUMOFBLOCKS; i++) {
++    g_CompleBlock[i].code = NULL;
++    g_CompleBlock[i].room = 0;
++    g_CompleBlock[i].b_addr = 0;
++    g_CompleBlock[i].flags = 0;
++  }
++  LastMakeBlock = 0;
++  arena_used_ = 0;
++}
++
+ int CompileBlocks::opcodeIndex(u16 op)
+ {
+   /*register*/ int i = 0;
+@@ -766,6 +791,7 @@
+ Block * CompileBlocks::CompileBlock(u32 pc, addrs * ParentT = NULL)
+ {
+   compile_count_++;
++  if (arena_used_ + MAXBLOCKSIZE + 256 > ARENA_SIZE) ForgetAll();
+ 
+   auto block_index = self_modify_block.find(pc);
+   if( block_index != self_modify_block.end()  ){
+@@ -898,7 +924,7 @@
+   u32 calsize;
+   std::unordered_map<u32, uintptr_t> addr_map;
+ 
+-  startptr = ptr = page->code;
++  startptr = ptr = scratch_;
+ 
+   i = 0;
+   j = 0;
+@@ -948,6 +974,7 @@
+       u32 keepaddr = adress_mask(addr);
+       ParentT[keepaddr].push_back(adress_mask(start_addr));
+       ParentT[keepaddr].unique();
++      has_code_[keepaddr >> 3] |= 1 << (keepaddr & 7);
+     }
+ #endif
+ 
+@@ -1126,6 +1153,7 @@
+         u32 keepaddr = adress_mask(addr);
+         ParentT[keepaddr].push_back(adress_mask(start_addr));
+         ParentT[keepaddr].unique();
++        has_code_[keepaddr >> 3] |= 1 << (keepaddr & 7);
+       }
+ #endif
+       addr += 2;
+@@ -1238,6 +1266,7 @@
+   if (write_memory_counter > 0) {
+     page->flags |= BLOCK_WRITE;
+   }
++  if (!(page->flags & BLOCK_LOOP) && FindSpin(page)) page->flags |= BLOCK_SPIN;
+ 
+ #ifdef BUILD_INFO 
+   //LOG("*********** end block size = %08X *************\n", (ptr - startptr));
+@@ -1247,8 +1276,16 @@
+   }
+ #endif 
+ 
++  // To its place: where this block was before if it fits, else at the end of the arena. All jumps in it are relative.
++  const u32 codesize = (u32)(ptr - startptr);
++  if (codesize > page->room) {
++    page->code = arena_ + arena_used_;
++    page->room = (codesize + 63) & ~63u;
++    arena_used_ += page->room;
++  }
++  memcpy(page->code, startptr, codesize);
+ #if defined(ARCH_IS_LINUX)
+-  cacheflush((uintptr_t)page->code,(uintptr_t)ptr,0);
++  cacheflush((uintptr_t)page->code,(uintptr_t)page->code + codesize,0);
+ #endif
+ 
+ #if 0 //defined(BUILD_INFO) // Dump code
+@@ -1316,6 +1353,109 @@
+   m_IntruptTbl.clear();
+ }
+ 
++// Is this block a loop to its own start that only reads memory, tests, and counts its turns?
++bool CompileBlocks::FindSpin(Block *page) {
++  SpinInfo & sp = page->spin;
++  memset(&sp, 0, sizeof(sp));
++  const u32 n = (page->e_addr - page->b_addr) / 2 + 1;
++  if (n < 2 || n > 12) return false;
++  u32 used = 0, written = 0, counted = 0, loaded = 0;  // registers, one bit each
++  bool back = false;
++  for (u32 k = 0; k < n; k++) {
++    const u32 pc = page->b_addr + k * 2;
++    const u16 op = MappedMemoryReadWord(pc, NULL);
++    const u32 rn = (op >> 8) & 15, rm = (op >> 4) & 15;
++    u32 rd = 0, wr = 0;
++    int base = -1, disp = 0;
++    switch (op >> 12) {
++    case 0x0:
++      if (op != 0x0009) return false;                                    // nop
++      break;
++    case 0x2:
++      if ((op & 15) != 8 && (op & 15) != 9) return false;                // tst, and
++      rd = (1u << rn) | (1u << rm);
++      if ((op & 15) == 9) wr = 1u << rn;
++      break;
++    case 0x3:
++      if ((op & 15) != 0 && (op & 15) != 2 && (op & 15) != 3 && (op & 15) != 6 && (op & 15) != 7) return false;  // cmp
++      rd = (1u << rn) | (1u << rm);
++      break;
++    case 0x4:
++      if ((op & 0xFF) != 0x11 && (op & 0xFF) != 0x15) return false;      // cmp/pz, cmp/pl
++      rd = 1u << rn;
++      break;
++    case 0x5: base = rm; disp = (op & 15) * 4; wr = 1u << rn; break;     // mov.l @(disp,Rm),Rn
++    case 0x6:
++      wr = 1u << rn;
++      if ((op & 15) <= 2) base = rm;                                     // mov @Rm,Rn
++      else if ((op & 15) == 3 || (op & 15) >= 12) rd = 1u << rm;         // mov, extu, exts
++      else return false;
++      break;
++    case 0x7:                                                            // add #imm,Rn
++      if ((counted & (1u << rn)) || sp.counters >= 4) return false;
++      counted |= 1u << rn;
++      sp.reg[sp.counters] = rn;
++      sp.add[sp.counters++] = (s8)(op & 0xFF);
++      break;
++    case 0x8:
++      switch (rn) {
++      case 0x4: base = rm; disp = op & 15; wr = 1; break;                // mov.b @(disp,Rm),R0
++      case 0x5: base = rm; disp = (op & 15) * 2; wr = 1; break;          // mov.w @(disp,Rm),R0
++      case 0x8: rd = 1; break;                                           // cmp/eq #imm,R0
++      case 0x9: case 0xB: case 0xD: case 0xF:                            // bt, bf, bt/s, bf/s
++        if (back || pc + 4 + ((s32)(s8)(op & 0xFF)) * 2 != page->b_addr) return false;
++        if (k != n - (rn >= 0xD ? 2 : 1)) return false;
++        back = true;
++        break;
++      default: return false;
++      }
++      break;
++    case 0xC:
++      if (rn >= 4 && rn <= 6) { base = 16; disp = (op & 0xFF) << (rn - 4); wr = 1; }  // mov @(disp,GBR),R0
++      else if (rn == 8) rd = 1;                                          // tst #imm,R0
++      else if (rn == 9) { rd = 1; wr = 1; }                              // and #imm,R0
++      else return false;
++      break;
++    case 0xE: wr = 1u << rn; break;                                      // mov #imm,Rn
++    default: return false;
++    }
++    if (base >= 0) {
++      if (sp.loads >= 4 || disp > 255) return false;
++      sp.base[sp.loads] = base;
++      sp.disp[sp.loads++] = disp;
++      if (base < 16) rd |= 1u << base;
++    }
++    // an address has to be in its register still when the loop has ended
++    if (base >= 0 && base < 16) loaded |= 1u << base;
++    if (wr & loaded) return false;
++    used |= rd;
++    written |= wr;
++  }
++  return back && (counted & (used | written)) == 0;
++}
++
++// The loop came back to its start. When nothing but its counters has changed, the turns up to the end of this time
++// slice would all be the same: main memory only changes between the slices. Count them instead of running them.
++void DynarecSh2::SkipSpin(const u32 * before, u32 targetcnt) {
++  const Block * b = last_block_;
++  const SpinInfo & sp = b->spin;
++  const u32 count = m_pDynaSh2->SysReg[4];
++  if (GET_PC() != b->b_addr || count >= targetcnt || count <= before[17] || GET_SR() != before[16]) return;
++  u32 skip = 0;
++  for (int i = 0; i < sp.counters; i++) skip |= 1u << sp.reg[i];
++  for (int i = 0; i < 16; i++) {
++    if (!(skip & (1u << i)) && m_pDynaSh2->GenReg[i] != before[i]) return;
++  }
++  for (int i = 0; i < sp.loads; i++) {
++    const u32 a = ((sp.base[i] == 16 ? GET_GBR() : m_pDynaSh2->GenReg[sp.base[i]]) + sp.disp[i]) & 0xDFF00000;
++    if (a != 0x06000000 && a != 0x00200000) return;
++  }
++  const u32 turn = count - before[17];
++  const u32 turns = (targetcnt - count + turn - 1) / turn;
++  for (int i = 0; i < sp.counters; i++) m_pDynaSh2->GenReg[sp.reg[i]] += (u32)((s32)sp.add[i]) * turns;
++  m_pDynaSh2->SysReg[4] = count + turn * turns;
++}
++
+ void DynarecSh2::ExecuteCount( u32 Count ) {
+   u32 targetcnt = 0;
+   
+@@ -1344,13 +1484,23 @@
+   //  this->CheckInterupt();
+   //}
+   memcycle_ = 0;
++  u32 before[18];
+   while (m_pDynaSh2->SysReg[4] < targetcnt) {
++    const u32 start_pc = GET_PC();
++    // the same waiting loop again?
++    const bool spin = last_block_ != NULL && (last_block_->flags & BLOCK_SPIN) && last_block_->b_addr == start_pc;
++    if (spin) {
++      memcpy(before, m_pDynaSh2->GenReg, sizeof(u32) * 16);
++      before[16] = GET_SR();
++      before[17] = m_pDynaSh2->SysReg[4];
++    }
+     if (Execute() == IN_INFINITY_LOOP ) {
+         SET_COUNT(targetcnt);
+         loopskip_cnt_++;
+     }
+     m_pDynaSh2->SysReg[4] += memcycle_;
+     memcycle_ = 0;
++    if (spin && last_block_->b_addr == start_pc && (last_block_->flags & BLOCK_SPIN)) SkipSpin(before, targetcnt);
+     //printf("%d/%d\n",GET_COUNT(),targetcnt);
+   }
+ 
+@@ -1400,6 +1550,7 @@
+ 
+   Block * pBlock = NULL;
+ 
++
+   m_pCompiler->exec_count_++;
+ #if defined(EXECUTE_STAT)
+   m_pCompiler->setShowCode( is_slave_ );
+@@ -1470,6 +1621,7 @@
+           return IN_INFINITY_LOOP;
+         }
+         m_pCompiler->LookupTableLow[(GET_PC() & 0x000FFFFF) >> 1] = pBlock;
++        m_pCompiler->markLow(GET_PC());
+       }
+       break;
+ 
+@@ -1491,6 +1643,7 @@
+ 
+       // Cache
+     default:
++      
+       pBlock = m_pCompiler->CompileBlock(GET_PC());
+       if (pBlock == NULL) {
+         Undecoded();
+@@ -1499,6 +1652,7 @@
+       break;
+     }
+   }
++  last_block_ = pBlock;
+     
+ #if 0
+     static FILE * fp = NULL;
+--- a/yabause/src/sh2_dynarec_devmiyax/DynarecSh2CInterface.cpp
++++ b/yabause/src/sh2_dynarec_devmiyax/DynarecSh2CInterface.cpp
+@@ -27,6 +27,7 @@
+ #include <stdint.h>
+ #include "../sh2core.h"
+ #include "DynarecSh2.h"
++int sat_watch;
+ #include "../debug.h"
+ #include "yabause.h"
+ 
+@@ -354,13 +355,16 @@
+   // Low Memory
+   case 0x00200000:
+     for (u32 addr = start; addr< start + length; addr += 2)
+-      block->LookupTableLow[ (addr&0x000FFFFF)>>1 ] = NULL;
++      block->setLowDirty(addr);
+     break;
+     // High Memory
+   case 0x06000000:
+     for( u32 addr = start; addr< start+length; addr+=2 )
+ #if defined(SET_DIRTY)
+-    block->setDirty(addr);
++    {
++      if ((addr & 0x7F) == 0 && addr + 0x80 <= start + length && block->noCode128(addr)) { addr += 0x7E; continue; }
++      block->setDirty(addr);
++    }
+ #else
+     block->LookupTable[ (addr&0x000FFFFF)>>1 ] = NULL;
+ #endif
+@@ -402,12 +406,12 @@
+   dynaLock();
+   u32 cycle = 0;
+   //LOG("memSetWord %08X, %08X\n", addr, data);
+-  CompileBlocks * block = CompileBlocks::getInstance();
++  CompileBlocks * block = CompileBlocks::instance_;
+   switch (addr & 0xDFF00000)
+   {
+   // Low Memory
+   case 0x00200000:
+-    block->LookupTableLow[  (addr&0x000FFFFF)>>1 ] = NULL;
++    block->setLowDirty(addr);
+     T2WriteByte(LowWram, addr & 0xFFFFF, data);
+     if (addr & 0x20000000) DynarecSh2::CurrentContext->memcycle_ += 7;
+     dynaFree();
+@@ -444,12 +448,12 @@
+   u32 cycle = 0;
+   //LOG("memSetWord %08X, %08X\n", addr, data);
+ 
+-  CompileBlocks * block = CompileBlocks::getInstance();
++  CompileBlocks * block = CompileBlocks::instance_;
+   switch (addr & 0xDFF00000)
+   {
+   // Low Memory
+    case 0x00200000:
+-    block->LookupTableLow[ (addr&0x000FFFFF)>>1 ] = NULL;
++    block->setLowDirty(addr);
+     T2WriteWord(LowWram, addr & 0xFFFFF, data);
+     if (addr & 0x20000000) DynarecSh2::CurrentContext->memcycle_ += 7;
+     dynaFree();
+@@ -486,13 +490,13 @@
+   //LOG("memSetLong %08X, %08X\n", addr, data);
+   u32 cycle = 0;
+ 
+-  CompileBlocks * block = CompileBlocks::getInstance();
++  CompileBlocks * block = CompileBlocks::instance_;
+   switch (addr & 0xDFF00000)
+   {  
+     // Low Memory
+   case 0x00200000:
+-    block->LookupTableLow[ (addr & 0x000FFFFF)>>1  ] = NULL;
+-    block->LookupTableLow[ ((addr & 0x000FFFFF)>>1) + 1 ] = NULL;
++    block->setLowDirty(addr);
++    block->setLowDirty(addr + 2);
+     T2WriteLong(LowWram, addr & 0xFFFFF, data);
+     if(addr&0x20000000) DynarecSh2::CurrentContext->memcycle_ += 7;
+     dynaFree();

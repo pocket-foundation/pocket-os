@@ -5,6 +5,7 @@
  * transport. Split from media_session.c (file size budget). */
 #include "core/prefs.h"
 #include "core/recents.h"
+#include "domains/media/media_dots.h"
 #include "domains/media/media_session.h"
 #include "domains/media/media_session_priv.h"
 #include "domains/media/media_library.h"
@@ -220,6 +221,7 @@ static const music_track_t *mq_item(int idx) {
     const music_track_t *q = media_session_queue(&n);
     return (q && idx >= 0 && idx < n) ? &q[idx] : NULL;
 }
+int media_vq_lib(int idx) { return g_mq_on || g_vq_on ? -1 : idx; }
 const char *media_vq_title(int idx) {
     if (g_mq_on) { const music_track_t *t = mq_item(idx); return t ? t->title : ""; }
     if (!g_vq_on) return media_video_title(idx);

@@ -2,6 +2,7 @@
 /* The reel of games played last: its cards, how they move and are drawn (games_reel.h). */
 #include "domains/games/games_reel.h"
 #include "core/dev_mode.h"
+#include "core/dots.h"
 #include "core/draw.h"
 #include "core/fun.h"
 #include "core/job1.h"
@@ -34,7 +35,13 @@
 #define ENTER_MS 250      /* longest wait for the middle card before it slides in */
 #define KEEP 5            /* the middle, two on each side */
 
-const SDL_Color games_reel_ground = {8, 9, 12, 255};
+/* The new look: a smaller card, the ones beside it half as large, the words on a tile of their own (games_reel_dots.c). */
+static const SDL_Rect DOTS_AT = {152, 6, 720, 540};
+#define ART_W (CW - 30)
+#define ART_H (CH - 30)
+
+SDL_Color games_reel_ground(void) { return ui_dots() ? theme_console(0)->bg : (SDL_Color){8, 9, 12, 255}; }
+SDL_Rect games_reel_place(void) { return ui_dots() ? DOTS_AT : (SDL_Rect){CX, CY, CW, CH}; }
 
 /* ---- cards ---- */
 
@@ -44,9 +51,9 @@ typedef struct {
     char      shot[800], cover[640];   /* "" = not to be used */
     uint32_t  ground;                  /* a card without a picture */
     uint32_t *px;                      /* CW x CH ARGB */
-    int       has;
+    int       has, big, w, h;          /* big: the cover may fill the card; w, h: its size there */
 } bake_t;
-typedef struct { Uint32 key, used; SDL_Texture *t; int has; } card_t;
+typedef struct { Uint32 key, used; SDL_Texture *t; int has, w, h; } card_t;
 
 static card_t        g_card[KEEP];
 static SDL_Renderer *g_r;
@@ -65,7 +72,8 @@ static void put_cover(bake_t *b) {
     int ok = a.px != NULL, iw = a.iw, ih = a.ih;
     free(a.px);
     if (!ok || iw < 1 || ih < 1) return;
-    float s = (float)ART / (float)(iw > ih ? iw : ih);
+    float s = (float)ART / (float)(iw > ih ? iw : ih), sw = (float)ART_W / (float)iw, sh_ = (float)ART_H / (float)ih;
+    if (b->big) s = sw < sh_ ? sw : sh_;
     int w = (int)((float)iw * s + 0.5f), h = (int)((float)ih * s + 0.5f);
     if (w < 1) w = 1;
     if (h < 1) h = 1;
@@ -79,7 +87,7 @@ static void put_cover(bake_t *b) {
             *d = o;
         }
     free(c);
-    b->has = HAS_COVER;
+    b->has = HAS_COVER; b->w = w; b->h = h;
 }
 
 static void bake(void *job) {
@@ -155,7 +163,7 @@ static void put(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, bake_
 #if SDL_VERSION_ATLEAST(2, 0, 12)
     SDL_SetTextureScaleMode(c->t, SDL_ScaleModeLinear);
 #endif
-    c->key = b->key; c->has = b->has; c->used = ++g_tick;
+    c->key = b->key; c->has = b->has; c->w = b->w; c->h = b->h; c->used = ++g_tick;
 }
 
 /* Until the screen of the game stands as its card: nothing else is loaded meanwhile, it would jerk. */
@@ -191,7 +199,8 @@ static void want(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, int 
         if (b.px) { put(r, th, rom, &b); return; }
     }
     if (!dev_snapshot_active() && !job1_idle(&W)) return;
-    SDL_Color g = games_hero_card(th, glook_fam(rom->con));
+    SDL_Color g = ui_dots() ? th->surface_2 : games_hero_card(th, glook_fam(rom->con));
+    b.big = ui_dots();
     b.ground = 0xFF000000u | (uint32_t)g.r << 16 | (uint32_t)g.g << 8 | g.b;
     if (games_has_spot(rom)) games_saves_thumb_path(rom, b.shot, sizeof(b.shot));
     if (b.shot[0] && games_state_writes(b.shot)) { motion_poke(); return; }   /* it comes after its state: not the older one, nor none */
@@ -199,8 +208,6 @@ static void want(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, int 
     if (dev_snapshot_active()) { bake(&b); put(r, th, rom, &b); }
     else job1_submit(&W, &b);
 }
-
-SDL_Rect games_reel_place(void) { return (SDL_Rect){CX, CY, CW, CH}; }
 
 SDL_Texture *games_reel_left(SDL_Renderer *r, const game_rom_t *rom, SDL_Texture *screen) {
     bake_t b;
@@ -217,12 +224,14 @@ SDL_Texture *games_reel_left(SDL_Renderer *r, const game_rom_t *rom, SDL_Texture
 }
 
 void games_reel_corners(SDL_Renderer *r, SDL_Rect c) {
+    if (ui_dots()) { dots_round(r, c, 20, games_reel_ground()); return; }
+    SDL_Color g = games_reel_ground();
     if (!g_corner) {
         uint32_t px[4 * RAD * RAD];
         for (int y = 0; y < 2 * RAD; ++y)
             for (int x = 0; x < 2 * RAD; ++x)
-                px[y * 2 * RAD + x] = (uint32_t)((1 - glook_cov(x, y, 2 * RAD, 2 * RAD, RAD)) * 255 + 0.5f) << 24 | (uint32_t)games_reel_ground.r << 16 |
-                                      (uint32_t)games_reel_ground.g << 8 | games_reel_ground.b;
+                px[y * 2 * RAD + x] = (uint32_t)((1 - glook_cov(x, y, 2 * RAD, 2 * RAD, RAD)) * 255 + 0.5f) << 24 | (uint32_t)g.r << 16 |
+                                      (uint32_t)g.g << 8 | g.b;
         g_corner = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 2 * RAD, 2 * RAD);
         if (!g_corner) return;
         SDL_UpdateTexture(g_corner, NULL, px, 2 * RAD * 4);
@@ -239,7 +248,9 @@ SDL_Texture *games_reel_card(const game_rom_t *rom, SDL_Rect *at, int *pic) {
     *pic = 0;
     if (!c) return NULL;
     *pic = c->has == HAS_PIC;
-    *at = *pic ? (SDL_Rect){CX, CY, CW, CH} : (SDL_Rect){(SCREEN_W - ART) / 2, CY + (CH - ART) / 2, ART, ART};
+    SDL_Rect p = games_reel_place();
+    int side = ui_dots() ? (c->w > c->h ? c->w : c->h) * p.w / CW : ART;
+    *at = *pic ? p : (SDL_Rect){p.x + (p.w - side) / 2, p.y + (p.h - side) / 2, side, side};
     return c->t;
 }
 
@@ -261,25 +272,55 @@ void games_reel_enter(int sel, int how) {
 
 /* back: 1 = as always; under 1 the camera is still nearer, at 0 the middle card fills the screen. */
 static void draw_card(SDL_Renderer *r, const theme_t *th, const game_rom_t *rom, float d, int live, float back) {
-    float z = 1 + ((float)SCREEN_W / CW - 1) * (1 - back), my = SCREEN_H / 2.0f + (CY + CH / 2.0f - SCREEN_H / 2.0f) * back;
-    float n = fabsf(d) < 1 ? fabsf(d) : 1, k = 1 - 0.08f * n, w = CW * k * z, h = CH * k * z;
-    SDL_Rect q = {(int)floorf(SCREEN_W / 2.0f + d * (CW + GAP - CW * 0.04f) * z - w / 2 + 0.5f), (int)floorf(my - h / 2 + 0.5f), (int)(w + 0.5f), (int)(h + 0.5f)};
+    const SDL_Rect p = games_reel_place();
+    int dots = ui_dots();
+    float z = 1 + ((float)SCREEN_W / (float)p.w - 1) * (1 - back), my = SCREEN_H / 2.0f + ((float)p.y + (float)p.h / 2.0f - SCREEN_H / 2.0f) * back;
+    float n = fabsf(d) < 1 ? fabsf(d) : 1, k = 1 - (dots ? 0.5f : 0.08f) * n, w = (float)p.w * k * z, h = (float)p.h * k * z;
+    float step = dots ? 556 : CW + GAP - CW * 0.04f;
+    SDL_Rect q = {(int)floorf(SCREEN_W / 2.0f + d * step * z - w / 2 + 0.5f), (int)floorf(my - h / 2 + 0.5f), (int)(w + 0.5f), (int)(h + 0.5f)};
     if (q.x >= SCREEN_W || q.x + q.w <= 0) return;
     card_t *c = live ? find(g_live_key) : card_of(rom);
     if (live && g_full) SDL_RenderCopy(r, g_full, NULL, &q);
     else if (c) SDL_RenderCopy(r, c->t, NULL, &q);
     else draw_rect(r, q.x, q.y, q.w, q.h, th->surface);   /* on its way */
     if (n > 0.01f) {
-        SDL_Color v = games_reel_ground;
-        v.a = (Uint8)(140 * n + 0.5f);
+        SDL_Color v = games_reel_ground();
+        v.a = (Uint8)((float)(!dots ? 140 : ui_light() ? 51 : 97) * n + 0.5f);
         draw_rect(r, q.x, q.y, q.w, q.h, v);
     }
     if (back > 0) games_reel_corners(r, q);
 }
 
-void games_reel_draw(app_ctx_t *ctx, SDL_Renderer *r, const wall_ref_t *refs, int n, int sel, int live, const char *hint) {
+/* Title, system and when, the buttons and which one it is. */
+static void words(app_ctx_t *ctx, SDL_Renderer *r, const game_rom_t *rom, int now, float a, int sel, int n, const char *hint) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
+    int tpx = ui_px(32), spx = ui_px(20), cy = 652;
+    if (a > 0) {   /* covered before */
+        SDL_Color tx = th->text, mu = th->muted, wc = now ? th->esc : games_block(rom) ? th->play : th->muted;
+        tx.a = mu.a = wc.a = (Uint8)(255 * a + 0.5f);
+        char when[48];
+        if (now) snprintf(when, sizeof(when), "Playing now");
+        else if (games_block(rom)) kb_sentence(when, sizeof(when), games_block(rom));
+        else games_when_text(rom, when, sizeof(when));
+        int ww = when[0] ? font_measure(f, when, spx, FONT_SEMIBOLD) : 0, room = CW - ww - 24;
+        const char *sys = games_wall_label(rom->con);
+        int sw = font_measure(f, sys, spx, FONT_SEMIBOLD) + 16, tw = font_measure(f, rom->title, tpx, FONT_BOLD);
+        if (tw + sw > room) { sys = games_lib_console(rom->con)->tag; sw = font_measure(f, sys, spx, FONT_SEMIBOLD) + 16; }
+        if (tw > room - sw) tw = room - sw;
+        font_draw_ellipsis(f, r, rom->title, CX, kb_ty(cy, tpx), tw + 2, tpx, FONT_BOLD, tx);
+        font_draw(f, r, sys, CX + tw + 16, kb_ty(cy + 3, spx), spx, FONT_SEMIBOLD, mu);
+        if (ww) font_draw_right(f, r, when, CX + CW, kb_ty(cy + 3, spx), spx, FONT_SEMIBOLD, wc);
+    }
+    char cnt[24];
+    snprintf(cnt, sizeof(cnt), "%d / %d", sel + 1, n);
+    int cw = font_measure(f, cnt, spx, FONT_SEMIBOLD);
+    shell_draw_hints(ctx, r, CX, HINTS_Y, CX + CW - cw - 16, hint);
+    font_draw_right(f, r, cnt, CX + CW, kb_ty(SCREEN_H - HINTBAR_H / 2, spx), spx, FONT_SEMIBOLD, th->muted);
+}
+
+void games_reel_draw(app_ctx_t *ctx, SDL_Renderer *r, const wall_ref_t *refs, int n, int sel, int live, const char *hint) {
+    const theme_t *th = app_theme(ctx);
     if (g_r != r) { memset(g_card, 0, sizeof(g_card)); g_corner = g_full = NULL; g_r = r; }
     g_seen = SDL_GetTicks() | 1u;
     int still = g_enter && SDL_GetTicks() - g_enter < ENTER_MS && !(live == sel && g_full) && !(live == sel ? find(g_live_key) : card_of(games_wall_rom(&refs[sel])));
@@ -312,37 +353,24 @@ void games_reel_draw(app_ctx_t *ctx, SDL_Renderer *r, const wall_ref_t *refs, in
         if (at >= 0 && at < n && live != at && !card_of(games_wall_rom(&refs[at]))) g_ready = 0;
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);   /* opaque: a blended fill takes four times as long */
-    SDL_SetRenderDrawColor(r, games_reel_ground.r, games_reel_ground.g, games_reel_ground.b, 255);
+    SDL_Color gc = games_reel_ground();
+    SDL_SetRenderDrawColor(r, gc.r, gc.g, gc.b, 255);
     SDL_RenderFillRect(r, NULL);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
     const game_rom_t *rom = games_wall_rom(&refs[sel]);
-    int now = live == sel, tpx = ui_px(32), spx = ui_px(20), cy = 652;
+    int now = live == sel;
     snprintf(g_mid.path, sizeof(g_mid.path), "%s", rom->path);
     g_mid.key = now ? g_live_key : key_of(rom);
     float a = 1 - fabsf(pos - (float)sel) * 2.5f;
-    if (a > 0 && back > 0.5f) {   /* covered before */
-        SDL_Color tx = th->text, mu = th->muted, wc = now ? th->esc : games_block(rom) ? th->play : th->muted;
-        tx.a = mu.a = wc.a = (Uint8)(255 * a + 0.5f);
-        char when[48];
-        if (now) snprintf(when, sizeof(when), "Playing now");
-        else if (games_block(rom)) kb_sentence(when, sizeof(when), games_block(rom));
-        else games_when_text(rom, when, sizeof(when));
-        int ww = when[0] ? font_measure(f, when, spx, FONT_SEMIBOLD) : 0, room = CW - ww - 24;
-        const char *sys = games_wall_label(rom->con);
-        int sw = font_measure(f, sys, spx, FONT_SEMIBOLD) + 16, tw = font_measure(f, rom->title, tpx, FONT_BOLD);
-        if (tw + sw > room) { sys = games_lib_console(rom->con)->tag; sw = font_measure(f, sys, spx, FONT_SEMIBOLD) + 16; }
-        if (tw > room - sw) tw = room - sw;
-        font_draw_ellipsis(f, r, rom->title, CX, kb_ty(cy, tpx), tw + 2, tpx, FONT_BOLD, tx);
-        font_draw(f, r, sys, CX + tw + 16, kb_ty(cy + 3, spx), spx, FONT_SEMIBOLD, mu);
-        if (ww) font_draw_right(f, r, when, CX + CW, kb_ty(cy + 3, spx), spx, FONT_SEMIBOLD, wc);
-    }
-    char cnt[24];
-    snprintf(cnt, sizeof(cnt), "%d / %d", sel + 1, n);
-    int cw = font_measure(f, cnt, spx, FONT_SEMIBOLD);
-    shell_draw_hints(ctx, r, CX, HINTS_Y, CX + CW - cw - 16, hint);
-    font_draw_right(f, r, cnt, CX + CW, kb_ty(SCREEN_H - HINTBAR_H / 2, spx), spx, FONT_SEMIBOLD, th->muted);
-    for (int i = (int)floorf(pos) + 2; i >= (int)floorf(pos) - 1; --i)   /* last: a screen that steps back uncovers the words */
+    if (ui_dots()) games_reel_words(ctx, r, rom, now, a > 0.5f && back > 0.5f, sel, n, hint);
+    else words(ctx, r, rom, now, back > 0.5f ? a : 0, sel, n, hint);
+    int at0 = (int)floorf(pos);
+    if (ui_dots())   /* the middle one over the ones beside it */
+        for (int i = at0 - 1; i <= at0 + 2; ++i) if (i >= 0 && i < n && i != sel) draw_card(r, th, games_wall_rom(&refs[i]), (float)i - pos, live == i, back);
+    if (ui_dots()) draw_card(r, th, rom, (float)sel - pos, now, back);
+    else for (int i = at0 + 2; i >= at0 - 1; --i)   /* last: a screen that steps back uncovers the words */
         if (i >= 0 && i < n) draw_card(r, th, games_wall_rom(&refs[i]), (float)i - pos, live == i, back);
+    if (ui_dots() && now && back >= 1 && pos == (float)sel) games_reel_running(ctx, r, games_reel_place());
     if (back < 1 || g_full || !job1_idle(&W) || pos != (float)sel) motion_poke();
 }

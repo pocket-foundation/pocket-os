@@ -8,6 +8,7 @@
  * cache (media_artwork.c): asked for only while the cell is on screen. */
 #include "domains/media/media_browse_priv.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/icons.h"
 #include "core/sprite.h"
 #include "core/ui.h"
@@ -27,6 +28,7 @@ static void geo(wall_geo_t *g) {
     g->cell_h = g->pad + g->cover + (con ? 12 : 8) + g->tpx + 6 + g->spx + 4 + g->pad;
     g->x = L.x; g->y = L.y; g->h = L.bot - L.y;
     g->rows = ui_rows_fit(g->h, g->cell_h, g->gap);
+    if (ui_dots()) g->cols = g->rows = 3;   /* media_dots_wall.c */
 }
 
 int mw_cols(void) { wall_geo_t g; geo(&g); return g.cols; }

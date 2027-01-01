@@ -32,7 +32,7 @@ void ft_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     header(ctx, r);
     int x, y, w, h;
     ft_area(&x, &y, &w, &h);
-    int note = ft_note_h(), mp = ui_meta_px();
+    int note = ft_note_h();
     draw_rrect(r, 32, y - note - 14, SCREEN_W - 64, h + note + 28, ui_console() ? 22 : 16, th->surface);
     if (ft.notext) {
         empty_state_t es = {PH_FILE_TEXT, "This doesn't look like text.", "It may be a program or a picture: viewing it shows symbols.",
@@ -45,6 +45,14 @@ void ft_draw(app_ctx_t *ctx, SDL_Renderer *r) {
         empty_state_render(r, f, th, 32, y, SCREEN_W - 64, h, &es);
         return;
     }
+    ft_page(ctx, r);
+}
+
+/* The rows of text in ft_area(), scrolled. */
+void ft_page(app_ctx_t *ctx, SDL_Renderer *r) {
+    const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
+    int x, y, w, h, note = ft_note_h(), mp = ui_meta_px();
+    ft_area(&x, &y, &w, &h);
     if (note) {   /* above the text: the rest of the file is not read */
         int ny = y - note;
         draw_rrect(r, x - 8, ny - 4, w + 16, mp + 18, 10, th->track);

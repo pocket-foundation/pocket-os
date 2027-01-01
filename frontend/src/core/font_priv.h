@@ -9,7 +9,7 @@
 #include FT_FREETYPE_H
 
 /* Face slots: match the public FONT_* styles. */
-enum { FS_BOLD = 0, FS_SERIF, FS_REG, FS_SEMI, FS_MED, FS_BI, FS_IT, FS_SI, FS_SB, FS_PX, FS_COUNT };
+enum { FS_BOLD = 0, FS_SERIF, FS_REG, FS_SEMI, FS_MED, FS_BI, FS_IT, FS_SI, FS_SB, FS_PX, FS_MONO, FS_COUNT };
 
 /* Cached glyph id: a Unicode code point, or FG_INDEX | glyph index (e.g. the
  * tabular-figure glyphs "zero.tf".."nine.tf"). */
@@ -39,6 +39,7 @@ struct font_ctx {
     int           cur_px[FS_COUNT];   /* last FT_Set_Pixel_Sizes per slot */
     FT_UInt       tf[FS_COUNT][10];   /* tabular digit glyph ids (0 = none) */
     font_cache_t *cache;
+    int           look;               /* ui_dots() the sans faces were loaded for */
     /* Experimental pixel face (core/font_pixel.c); FS_PX is NULL when off. */
     int           px_unit;            /* font units per grid pixel (0 = not a strict grid) */
     int           px_cap;             /* cap height: grid pixels, or font units when px_unit = 0 */

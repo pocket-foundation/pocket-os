@@ -6,7 +6,7 @@
 #   scripts/bench-game.sh 192.168.7.2 ppsspp_libretro.so /tmp/test.iso 25
 #
 # It stops the normal UI, starts one on the game with its own files in /tmp/pocket-bench (saves, states and
-# settings of the card are not used), prints the result, and starts the normal UI again. It refuses while a
+# settings of the card are not used) and without sound, prints the result, and starts the normal UI again. It refuses while a
 # game is open. Env, all optional:
 #   LOOK=<n>    picture: 0 sharp (default), 1 lcd, 2 scanlines, 4 soft (retroarch_fx.h)
 #   FROM=<n>    the average starts at this second (default 9: loading and the first seconds are listed, not counted)
@@ -44,7 +44,7 @@ done_() { trap - EXIT; [ -z "$U" ] || { kill "$U"; wait "$U"; } 2> /dev/null; rm
 trap done_ EXIT; trap 'exit 1' HUP INT TERM
 rm -rf /tmp/pocket-bench; mkdir -p $D/run $D/roms $D/states/ports
 printf 'ports\t%s\t0\t1\t0\n' "$LOOK" > $D/game-display.tsv
-printf 'ui_mode=0\ngame_resume=1\nscreen_off=0\n' > $D/settings.conf; echo 1 > $D/setup-done   # no first-boot question; go on from STATE
+printf 'ui_mode=0\ngame_resume=1\nscreen_off=0\nmaster_vol=0\ngame_volume=0\n' > $D/settings.conf; echo 1 > $D/setup-done   # no first-boot question; go on from STATE
 [ -z "$CACHE" ] || { mkdir -p "$CACHE" $D/.pocketos; ln -s "$CACHE" $D/.pocketos/cache; }
 printf 'domain=games\n' > $D/run/resume                  # the games screen starts POCKET_DIRECT_CORE
 b=${GAME##*/}; [ -z "$STATE" ] || cp "$STATE" "$D/states/ports/${b%.*}.state.auto"
@@ -54,7 +54,7 @@ env POCKETOS_GAME_STATS=1 POCKETOS_CORE_OPTS="$OPTS" POCKET_RESUME=1 POCKET_DIRE
     POCKET_SD2_ROOT=$D/none POCKET_RUN_DIR=$D/run POCKETOS_PREFS=$D/settings.conf POCKETOS_RECENTS=$D/recents.tsv POCKET_MUSIC_SOCK=/run/pocket-musicd.sock HOME=/root "$UI" > $D/log 2>&1 < /dev/null &
 U=$!; i=0
 while [ "$(grep -c 'second:' $D/log)" -lt "$SECS" ] && [ $i -lt $((SECS + 20)) ] && kill -0 $U 2> /dev/null; do sleep 1; i=$((i + 1)); done
-kill -0 $U 2> /dev/null || { echo "# the UI ended early:"; tail -3 $D/log | sed 's/^/# /'; }
+kill -0 $U 2> /dev/null || { wait $U; echo "# the UI ended early (exit code $?, above 128 is a crash):"; tail -3 $D/log | sed 's/^/# /'; }
 echo "# end at $(temp) C, clock $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq) kHz"
 grep 'second:' $D/log
 EOS

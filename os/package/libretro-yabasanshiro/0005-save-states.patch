@@ -1,0 +1,29 @@
+Save states: loading one no longer crashes or runs old code.
+
+- A state saved while the game read from the disc lost the partition it read from: a crash on the next word.
+- The translated code of what was in memory before stayed in use.
+
+--- a/yabause/src/cs2.c
++++ b/yabause/src/cs2.c
+@@ -4355,6 +4355,9 @@
+       Cs2Area->outconhost = Cs2Area->filter + Cs2Area->outconhostnum;
+ 
+    yread(&check, (void *)&Cs2Area->datatranspartitionnum, 1, 1, fp);
++   // The partition a transfer was reading from: without it the next word read from the disc crashes
++   if (Cs2Area->datatranspartitionnum < MAX_SELECTORS)
++      Cs2Area->datatranspartition = Cs2Area->partition + Cs2Area->datatranspartitionnum;
+    yread(&check, (void *)&Cs2Area->datatransoffset, 4, 1, fp);
+    yread(&check, (void *)&Cs2Area->datanumsecttrans, 4, 1, fp);
+    yread(&check, (void *)&Cs2Area->datatranssectpos, 2, 1, fp);
+--- a/yabause/src/memory.c
++++ b/yabause/src/memory.c
+@@ -1829,6 +1829,9 @@
+    fseek(fp, 0x10000, SEEK_CUR ); // skip this data
+    yread(&check, (void *)HighWram, 0x100000, 1, fp);
+    yread(&check, (void *)LowWram, 0x100000, 1, fp);
++   // Other programs are in memory now: forget what was translated
++   SH2WriteNotify(0x06000000, 0x100000);
++   SH2WriteNotify(0x00200000, 0x100000);
+ 
+    yread(&check, (void *)&yabsys.DecilineCount, sizeof(int), 1, fp);
+    yread(&check, (void *)&yabsys.LineCount, sizeof(int), 1, fp);

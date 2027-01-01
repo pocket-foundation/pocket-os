@@ -117,7 +117,7 @@ static void open_search(void) {
 static void page(int d) {
     g_gc.fld = 0;
     const ui_metrics_t *m = ui_m();
-    int rows = ui_rows_fit(m->console ? 430 : 504, m->row_h, m->row_gap);
+    int rows = ui_dots() ? gc_dots_page() : ui_rows_fit(m->console ? 430 : 504, m->row_h, m->row_gap);
     for (int i = 0; i < rows; ++i) move(d);
 }
 

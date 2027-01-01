@@ -4,7 +4,7 @@
  * comic / PDF: ebook_pgview.c), the "no book open" and unsupported-file
  * states, the demo sample pages, and the paper colours. The shelf level is
  * ebook_wall.c. */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "core/empty_state.h"
 #include "core/kb.h"
 #include "domains/ebook/ebook_turn.h"
@@ -67,6 +67,13 @@ static void render_reader_body(app_ctx_t *ctx, SDL_Renderer *r) {
     int fs = shell_is_fullscreen(ctx);
     int top = fs ? 0 : TOPBAR_H;
     int bot = fs ? SCREEN_H : (SCREEN_H - HINTBAR_H);
+    if (ui_dots()) {
+        int have = eb_book_cnt > 0 && eb_open_idx >= 0 && eb_open_idx < eb_book_cnt;
+        top = 0;
+        if (!have) { ebd_cant(ctx, r, "No book open", "Choose a book from your shelf to start reading."); return; }
+        if (!eb_readable(&eb_books[eb_open_idx])) { ebd_cant(ctx, r, "Can't open this book", "This file type isn't supported yet."); return; }
+        if (eb_open_failed) { ebd_cant(ctx, r, "Can't open this book", eb_open_reason()); return; }
+    }
     if (eb_book_cnt <= 0 || eb_open_idx < 0 || eb_open_idx >= eb_book_cnt) {
         empty_state_t es = {PH_BOOK, "No book open",
             "Choose a book from your shelf to start reading.", "Open Shelf", "[A] Open Shelf  [B] Back"};
@@ -133,7 +140,8 @@ void ebook_render(app_ctx_t *ctx, SDL_Renderer *r) {
          * line still (eb_read_render: bot - 80 / - 40), pdf / comic pages run to the hints */
         int bot = SCREEN_H - HINTBAR_H, kind = eb_open_idx >= 0 ? eb_books[eb_open_idx].kind : 0;
         if (kind != BK_PDF && kind != BK_COMIC) bot = (fs ? SCREEN_H - 80 : SCREEN_H - HINTBAR_H - 40) - 12;
-        eb_turn_overlay(r, fs ? 0 : TOPBAR_H, bot);
+        if (ui_dots() && kind == BK_EPUB) bot = DK_BOT;   /* the chapter and the percent under it stay put */
+        eb_turn_overlay(r, fs || ui_dots() ? 0 : TOPBAR_H, bot);
     }
     else eb_shelf_render(ctx, r);
 }

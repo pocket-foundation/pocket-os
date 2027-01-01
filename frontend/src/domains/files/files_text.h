@@ -34,3 +34,4 @@ int  ft_note_h(void);             /* height that note takes, 0 none */
 int  ft_rows(font_ctx_t *f, int i, int *starts, int max);
 void ft_tick(app_ctx_t *ctx);     /* one frame of scrolling */
 void ft_draw(app_ctx_t *ctx, SDL_Renderer *r);  /* files_text_draw.c */
+void ft_page(app_ctx_t *ctx, SDL_Renderer *r);  /* only the text */

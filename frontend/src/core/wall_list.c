@@ -9,12 +9,14 @@
 #include "core/wallpaper.h"
 #include "core/clock.h"
 #include "core/prefs.h"
+#include "core/ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
-static const char *const NAMES[WALL_STOCK_N] = {
+static const char *const NAMES[WALL_ID_MAX] = {
     "hills", "keycaps", "waves", "rings", "stripes", "dots",                                         /* 1..6 */
     "fjord", "pines", "dunes", "reef", "birch", "jungle", "mesa", "koi", "tulips", "river",          /* 7..16 */
     "clouds", "crescent", "aurora", "sunset", "saturn", "balloons", "comet", "eclipse", "storm", "rainbow",   /* 17..26 */
@@ -23,9 +25,18 @@ static const char *const NAMES[WALL_STOCK_N] = {
     "catnap", "lamp", "teacup", "paperboat", "cassette", "umbrella", "socks", "bicycle", "fishbowl", "books", /* 47..56 */
     "gamepad", "arcade", "handheld", "cartridges", "joystick", "lives", "platforms", "racer", "starship",     /* 57..65 */
     "bricks", "dungeon", "dice",                                                                     /* 66..68 */
+    /* For Console UI, drawn in dots (2027-01-01). 100 and 101 are WALL_CUSTOM and WALL_PLAIN: no names there. */
+    "tuner", "gauge", "dimmer", "bezel", "level", "mercury", "metronome", "hourglass", "cradle", "punchtape",
+    "moon", "orbits", "atlas", "galaxy", "satellite", "starwhale", "phases", "startrails", "corona", "gravity",
+    "swell", "spectrum", "ripple", "sonar", "tremor", "vinyl", "faders", "meters", "tincan", "scope",
+    "peaks",
+    NULL, NULL,
+    "skyline", "lighthouse", "nightdrive", "bridge", "firstsnow", "volcano", "turbines", "fireflies", "tide", "wire",
+    "sheep", "cactus", "octopus", "dandelion", "ants", "dominoes", "ladybird", "peas", "cobweb",
 };
 
-static const char *const TABS[WALL_TAB_N] = {"Yours", "Nature", "Sky", "Shapes", "Patterns", "Little things", "Games"};
+static const char *const TABS[WALL_TAB_N] = {"Yours", "Nature", "Sky", "Shapes", "Patterns", "Little things", "Games",
+                                               "Dials", "Space", "Signals", "Places", "Dot life"};
 /* The order on screen; 0 ends a row. */
 static const unsigned char SETS[WALL_TAB_N][WALL_SET_MAX] = {
     {0},
@@ -35,15 +46,33 @@ static const unsigned char SETS[WALL_TAB_N][WALL_SET_MAX] = {
     {6, 5, 42, 38, 41, 40, 39, 44, 46, 37, 43, 45},
     {2, 54, 56, 51, 47, 55, 48, 50, 53, 49, 52},
     {57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68},
+    {69, 70, 71, 72, 73, 74, 75, 76, 77, 78},
+    {79, 80, 81, 82, 83, 84, 85, 86, 87, 88},
+    {89, 90, 91, 92, 93, 94, 95, 96, 97, 98},
+    {99, 102, 103, 104, 105, 106, 107, 108, 109, 110},
+    {111, 112, 113, 114, 115, 116, 117, 118, 119, 120},
 };
 
-int wall_is_stock(int id) { return id >= 1 && id <= WALL_STOCK_N; }
+/* Console UI shows its own collections first, Classic UI last: places on screen, never saved. */
+#define OWN_TABS 5
+int wall_tab_at(int pos) {
+    if (pos <= 0 || pos >= WALL_TAB_N || !ui_dots()) return pos;
+    return pos <= OWN_TABS ? WALL_TAB_N - OWN_TABS - 1 + pos : pos - OWN_TABS;
+}
+int wall_tab_pos(int tab) {
+    for (int i = 0; i < WALL_TAB_N; ++i) if (wall_tab_at(i) == tab) return i;
+    return 0;
+}
+
+int wall_is_stock(int id) { return id >= 1 && id <= WALL_ID_MAX && NAMES[id - 1]; }
 static int valid(int id)  { return wall_is_stock(id) || id == WALL_CUSTOM || id == WALL_PLAIN; }
 
 const char *wall_file(int id) { return NAMES[wall_is_stock(id) ? id - 1 : 0]; }
 
 const char *wall_name(int id) {
+    static const char *const two[][2] = {{"punchtape", "Punch tape"}, {"starwhale", "Star whale"}, {"startrails", "Star trails"}, {"tincan", "Tin can"}, {"nightdrive", "Night drive"}, {"firstsnow", "First snow"}};
     static char shown[24];   /* the file's name, written as a title */
+    for (size_t i = 0; wall_is_stock(id) && i < sizeof(two) / sizeof(two[0]); ++i) if (!strcmp(NAMES[id - 1], two[i][0])) return two[i][1];
     if (wall_is_stock(id)) { snprintf(shown, sizeof(shown), "%s", NAMES[id - 1]); shown[0] = (char)(shown[0] - 'a' + 'A'); }
     return wall_is_stock(id) ? shown : id == WALL_CUSTOM ? "My photo" : id == WALL_PLAIN ? "Plain" : "";
 }
@@ -108,6 +137,13 @@ static int set_wall(int id, int keep_daily) {
     p.lock_wall = valid(id) ? id : WALL_NONE;
     if (!keep_daily) p.wall_daily = 0;
     else if (p.wall_daily) p.wall_day = today();
+    return commit(&p);
+}
+
+int wall_first_look(int dots) {
+    sys_prefs_t p = *prefs_get();
+    p.ui_look = dots;
+    if (p.lock_wall == WALL_NONE || p.lock_wall == WALL_CONSOLE) p.lock_wall = dots ? WALL_CONSOLE : WALL_NONE;
     return commit(&p);
 }
 
@@ -179,18 +215,18 @@ static int recent(int id) {
 
 int wall_surprise(int not_id) {
     static int seeded;
-    int pick[WALL_STOCK_N], n = 0;
+    int pick[WALL_ID_MAX], n = 0;
     if (!seeded) { srand((unsigned)time(NULL) ^ SDL_GetTicks()); seeded = 1; }
-    for (int id = 1; id <= WALL_STOCK_N; ++id)
+    for (int id = 1; id <= WALL_ID_MAX; ++id)
         if (id != not_id && !recent(id) && wall_readable(id)) pick[n++] = id;
     return n ? pick[rand() % n] : wall_current();
 }
 
 /* The daily picture walks its set, so each one comes once before any repeats;
- * "from all" walks in steps of 19 (no common factor with the 68 pictures), which jumps between the collections. */
+ * "from all" walks in steps of 19 (no common factor with the 118 pictures), which jumps between the collections. */
 static int next_daily(int mode) {
-    int ids[WALL_STOCK_N], n = 0, at = -1, step = 1, cur = wall_current();
-    if (mode == WALL_DAILY_ALL) { step = 19; for (int id = 1; id <= WALL_STOCK_N; ++id) ids[n++] = id; }
+    int ids[WALL_ID_MAX], n = 0, at = -1, step = 1, cur = wall_current();
+    if (mode == WALL_DAILY_ALL) { step = 19; for (int id = 1; id <= WALL_ID_MAX; ++id) if (wall_is_stock(id)) ids[n++] = id; }
     else n = wall_tab_items(mode - 1, ids);
     for (int i = 0; i < n; ++i) if (ids[i] == cur) at = i;
     for (int i = 1; i <= n; ++i) {

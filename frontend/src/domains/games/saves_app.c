@@ -192,7 +192,7 @@ static void render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (sheet || files || achv) kb_focus_suppress(0);
     if (achv) achv_tab_sheet_render(ctx, r);
     if (sheet) saves_sheet_render(ctx, r, saves_game());
-    if (files) { kb_veil(r, app_theme(ctx), 0, 0, SCREEN_W, ui_content_bot()); games_prompt_render(ctx, r); }
+    if (files) { if (!ui_dots()) kb_veil(r, app_theme(ctx), 0, 0, SCREEN_W, ui_content_bot()); games_prompt_render(ctx, r); }
 }
 
 static const char *hint_text(const app_ctx_t *ctx) {
@@ -213,11 +213,11 @@ static const char *hint_meta(const app_ctx_t *ctx) {
     const save_game_t *g = saves_game();
     (void)ctx;
     if (saves_sheet_shown() || bios_files()) return NULL;
-    if (V.page == SP_BIOS) { int n, at = games_bios_all_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return n > 0 ? m : NULL; }
-    if (V.page == SP_SYSTEMS) { int n, at = games_sys_all_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return m; }
-    if (V.page == SP_ACHV) { int n, at = achv_tab_at(&n); snprintf(m, sizeof(m), "%d / %d", at + 1, n); return n > 0 && !achv_tab_sheet() ? m : NULL; }
+    if (V.page == SP_BIOS) { int n, at = games_bios_all_at(&n); snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", at + 1, n); return n > 0 ? m : NULL; }
+    if (V.page == SP_SYSTEMS) { int n, at = games_sys_all_at(&n); snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", at + 1, n); return m; }
+    if (V.page == SP_ACHV) { int n, at = achv_tab_at(&n); snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", at + 1, n); return n > 0 && !achv_tab_sheet() ? m : NULL; }
     if (!g) return NULL;
-    snprintf(m, sizeof(m), "%d / %d", (V.inside ? V.save : V.game) + 1, V.inside ? g->n : saves_set()->n);
+    snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", (V.inside ? V.save : V.game) + 1, V.inside ? g->n : saves_set()->n);
     return m;
 }
 
@@ -230,6 +230,7 @@ static const char *breadcrumb(const app_ctx_t *ctx) {
     return b;
 }
 
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
 static int modal_open(const app_ctx_t *ctx) { (void)ctx; return saves_sheet_shown() || bios_files() || (V.page == SP_ACHV && achv_tab_sheet()); }
 
 static const screen_vtable_t g_vtable = {
@@ -242,6 +243,7 @@ static const screen_vtable_t g_vtable = {
     .breadcrumb = breadcrumb,
     .modal_open = modal_open,
     .hint_meta = hint_meta,
+    .bare = bare,
     .on_return = on_return,
 };
 

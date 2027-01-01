@@ -56,7 +56,7 @@ static void dev_close(void) {
     audio_out_give();   /* no-op unless audio_out_take() released music */
 }
 
-void ra_aud_open(int rate, int heavy) { g_rate = g_core_rate = rate; g_open = 1; g_held = 0; g_skew = 1.0; g_one_n = 0; g_ahead = 0; g_slow_ok = heavy; dev_open(); }
+void ra_aud_open(int rate, int heavy) { g_rate = g_core_rate = rate; g_open = 1; g_held = 0; g_skew = 1.0; g_one_n = 0; g_ahead = 0; g_slow_ok = g_drc.learn = heavy; g_drc.trim = 0; dev_open(); }
 void ra_aud_close(void) { dev_close(); g_open = g_held = 0; }
 void ra_aud_skew(double skew) { g_skew = skew > 0.9 && skew < 1.1 ? skew : 1.0; }
 
@@ -91,7 +91,7 @@ size_t ra_aud_batch(const int16_t *data, size_t frames) {
     if (!g_dev || !data || frames == 0) return frames;
     if (ra_fx_cfg()->ff_mult > 1) return frames;   /* fast forward: no sound */
     Uint32 q = SDL_GetQueuedAudioSize(g_dev) / 4;
-    if (q > g_target * 3) return frames;   /* far behind (a stall caught up on wall-clock pacing): drop */
+    if (q > g_target * (g_slow_ok ? 5 : 3)) return frames;   /* far behind (a stall caught up on wall-clock pacing): drop */
     if (q == 0) { ra_perf_dry(); prime(); q = g_slow_ok ? g_target : g_target / 2; }   /* ran dry (fast forward, a long stall) */
     double ratio = ra_drc_ratio(&g_drc, (double)q, (double)g_target, g_skew);
     for (size_t off = 0; g_slow_ok && off < frames;) {

@@ -2,14 +2,14 @@
 #define _POSIX_C_SOURCE 200809L
 /* Comic / PDF reading level: the strip (ebook_stripview.c), the hint band until
  * the first button press, and the "can't open" state. */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_pages.h"
 #include "core/empty_state.h"
 #include "core/kb.h"
 
 static int g_hints = 1;
 
-void eb_pages_opened(void) { g_hints = 1; eb_strip_opened(); }
+void eb_pages_opened(void) { g_hints = 1; ebd_opened(); eb_strip_opened(); }
 
 void eb_pages_action(app_ctx_t *ctx, input_action_t act) {
     g_hints = 0;

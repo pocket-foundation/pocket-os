@@ -6,9 +6,11 @@ from concurrent.futures import ThreadPoolExecutor
 D, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 SOME = ["wait"] * 40
 LONG = ["wait"] * 110
-WALL = ["a", "down", "a"] + SOME               # Home, Games on the first system, its wall
-SNES = ["a", "down", "right", "a"] + SOME + ["y", "right", "a"]   # the second system, Y, Covers under this system
-SHELF = {"console": ["a", "down", "left", "a"], "modern": ["a", "left", "up", "a"]}
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # the new look: other places on the shelf of Games
+FIRST = ["down"] if DOTS else ["down", "right", "right"]
+WALL = ["a"] + FIRST + ["a"] + SOME               # Home, Games on the first system, its wall
+SNES = ["a"] + FIRST + ["right", "a"] + SOME + ["y", "right", "a"]   # the second system, Y, Covers under this system
+SHELF = {"console": ["a"] + (["right"] * 3 if DOTS else ["down"]) + ["a"], "modern": ["a", "left", "up", "a"]}
 
 
 class Card:

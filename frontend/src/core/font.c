@@ -38,6 +38,7 @@ static int pick_slot(const font_ctx_t *ctx, int style) {
     if (ctx->face[FS_PX] && (style == FONT_PIXEL || style == FONT_PIXEL_BOLD || (ctx->px_all && ui_console() && style != FS_SERIF &&
                                                      style != FS_SI && style != FS_SB)))
         return FS_PX;   /* experimental pixel face (core/font_pixel.c) */
+    if (style == FONT_MONO) return ctx->face[FS_MONO] ? FS_MONO : ctx->face[FS_MED] ? FS_MED : FS_BOLD;
     if (style >= FS_SERIF && style <= FS_SB && ctx->face[style]) return style;
     if ((style == FS_SI || style == FS_SB) && ctx->face[FS_SERIF]) return FS_SERIF;
     if (style == FS_IT && ctx->face[FS_REG]) return FS_REG;
@@ -57,12 +58,12 @@ static void find_tabular(font_ctx_t *ctx, int slot) {
     memcpy(ctx->tf[slot], ids, sizeof(ids));
 }
 
-font_ctx_t *font_init(void) {
-    font_ctx_t *ctx = calloc(1, sizeof(*ctx));
-    if (!ctx) return NULL;
-    if (FT_Init_FreeType(&ctx->ft) != 0) { free(ctx); return NULL; }
-
+/* The smooth letters of the interface: Geist in the new look, Space Grotesk in Classic UI. */
+static void load_sans(font_ctx_t *ctx) {
+    static const char *const geist[] = {"/usr/share/pocketos/fonts/Geist.ttf", "assets/fonts/Geist.ttf", "frontend/assets/fonts/Geist.ttf"};
+    static const char *const mono[] = {"/usr/share/pocketos/fonts/GeistMono.ttf", "assets/fonts/GeistMono.ttf", "frontend/assets/fonts/GeistMono.ttf", NULL};
     const char *inter_paths[] = {
+        NULL, NULL, NULL,   /* geist, when it is wanted */
         "/usr/share/pocketos/fonts/SpaceGrotesk.ttf",
         "assets/fonts/SpaceGrotesk.ttf",
         "frontend/assets/fonts/SpaceGrotesk.ttf",
@@ -72,6 +73,60 @@ font_ctx_t *font_init(void) {
         "/usr/share/fonts/noto/NotoSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", NULL
     };
+    const char **sans = inter_paths + 3;
+    ctx->look = ui_dots();
+    if (ctx->look) { memcpy(inter_paths, geist, sizeof(geist)); sans = inter_paths; }
+    FT_Face *fc = ctx->face;
+    fc[FS_BOLD] = try_load_face(ctx->ft, sans);
+    fc[FS_REG]  = try_load_face(ctx->ft, sans);
+    set_var_weight(fc[FS_BOLD], 700);
+    set_var_weight(fc[FS_REG], 450);
+    /* SemiBold / Medium only exist on the variable Inter face; static fallbacks
+     * resolve to the bold face via pick_slot(). */
+    if (fc[FS_BOLD] && FT_HAS_MULTIPLE_MASTERS(fc[FS_BOLD])) {
+        fc[FS_SEMI] = try_load_face(ctx->ft, sans);
+        fc[FS_MED]  = try_load_face(ctx->ft, sans);
+        set_var_weight(fc[FS_SEMI], 600);
+        set_var_weight(fc[FS_MED], 500);
+    }
+    /* Bundled Inter has no italic axis: shear a bold instance (x += 0.21 * y). */
+    fc[FS_BI] = try_load_face(ctx->ft, sans);
+    if (fc[FS_BI]) {
+        set_var_weight(fc[FS_BI], 700);
+        FT_Matrix shear = {0x10000, 0x3600, 0, 0x10000};
+        FT_Set_Transform(fc[FS_BI], &shear, NULL);
+    }
+    fc[FS_IT] = try_load_face(ctx->ft, sans);
+    if (fc[FS_IT]) {
+        set_var_weight(fc[FS_IT], 450);
+        FT_Matrix shear = {0x10000, 0x3600, 0, 0x10000};
+        FT_Set_Transform(fc[FS_IT], &shear, NULL);
+    }
+    if (ctx->look && (fc[FS_MONO] = try_load_face(ctx->ft, (const char **)mono)) != NULL) set_var_weight(fc[FS_MONO], 500);
+    if (!fc[FS_REG]) fc[FS_REG] = fc[FS_BOLD];
+}
+
+void font_look(font_ctx_t *ctx) {
+    static const int own[] = {FS_BOLD, FS_REG, FS_SEMI, FS_MED, FS_BI, FS_IT, FS_MONO};
+    if (!ctx || ctx->look == ui_dots()) return;
+    fcache_flush(ctx->cache);
+    for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); ++i) {
+        int s = own[i], shared = 0;
+        for (int j = 0; j < FS_COUNT; ++j) shared |= j != s && ctx->face[j] == ctx->face[s];
+        if (ctx->face[s] && !shared) FT_Done_Face(ctx->face[s]);
+        ctx->face[s] = NULL;
+        ctx->cur_px[s] = 0;
+        memset(ctx->tf[s], 0, sizeof(ctx->tf[s]));
+    }
+    load_sans(ctx);
+    for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); ++i) find_tabular(ctx, own[i]);
+}
+
+font_ctx_t *font_init(void) {
+    font_ctx_t *ctx = calloc(1, sizeof(*ctx));
+    if (!ctx) return NULL;
+    if (FT_Init_FreeType(&ctx->ft) != 0) { free(ctx); return NULL; }
+
     const char *serif_paths[] = {
         "/usr/share/pocketos/fonts/Literata-Regular.ttf",
         "assets/fonts/Literata-Regular.ttf",
@@ -80,32 +135,8 @@ font_ctx_t *font_init(void) {
         "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", NULL
     };
 
+    load_sans(ctx);
     FT_Face *fc = ctx->face;
-    fc[FS_BOLD] = try_load_face(ctx->ft, inter_paths);
-    fc[FS_REG]  = try_load_face(ctx->ft, inter_paths);
-    set_var_weight(fc[FS_BOLD], 700);
-    set_var_weight(fc[FS_REG], 450);
-    /* SemiBold / Medium only exist on the variable Inter face; static fallbacks
-     * resolve to the bold face via pick_slot(). */
-    if (fc[FS_BOLD] && FT_HAS_MULTIPLE_MASTERS(fc[FS_BOLD])) {
-        fc[FS_SEMI] = try_load_face(ctx->ft, inter_paths);
-        fc[FS_MED]  = try_load_face(ctx->ft, inter_paths);
-        set_var_weight(fc[FS_SEMI], 600);
-        set_var_weight(fc[FS_MED], 500);
-    }
-    /* Bundled Inter has no italic axis: shear a bold instance (x += 0.21 * y). */
-    fc[FS_BI] = try_load_face(ctx->ft, inter_paths);
-    if (fc[FS_BI]) {
-        set_var_weight(fc[FS_BI], 700);
-        FT_Matrix shear = {0x10000, 0x3600, 0, 0x10000};
-        FT_Set_Transform(fc[FS_BI], &shear, NULL);
-    }
-    fc[FS_IT] = try_load_face(ctx->ft, inter_paths);
-    if (fc[FS_IT]) {
-        set_var_weight(fc[FS_IT], 450);
-        FT_Matrix shear = {0x10000, 0x3600, 0, 0x10000};
-        FT_Set_Transform(fc[FS_IT], &shear, NULL);
-    }
     fc[FS_SERIF]    = try_load_face(ctx->ft, serif_paths);
     /* Reader emphasis: Literata italic (sheared) and bold (variable weight only). */
     fc[FS_SI] = try_load_face(ctx->ft, serif_paths);
@@ -116,7 +147,6 @@ font_ctx_t *font_init(void) {
     fc[FS_SB] = try_load_face(ctx->ft, serif_paths);
     if (fc[FS_SB] && FT_HAS_MULTIPLE_MASTERS(fc[FS_SB])) set_var_weight(fc[FS_SB], 700);
     else if (fc[FS_SB]) { FT_Done_Face(fc[FS_SB]); fc[FS_SB] = NULL; }
-    if (!fc[FS_REG])      fc[FS_REG] = fc[FS_BOLD];
     if (!fc[FS_SERIF])    fc[FS_SERIF] = fc[FS_REG];
     font_pixel_init(ctx);   /* FS_PX: only with POCKETOS_FONT_PIXEL */
     for (int s = 0; s < FS_COUNT; ++s) find_tabular(ctx, s);

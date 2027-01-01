@@ -15,6 +15,9 @@
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY    31
 #define RETRO_ENVIRONMENT_SET_GEOMETRY          37
 #define RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE (47 | 0x10000)   /* int: bit 0 video, bit 1 audio */
+#define RETRO_ENVIRONMENT_GET_THROTTLE_STATE     (71 | 0x10000)   /* how fast the frontend wants to run */
+#define RETRO_THROTTLE_FAST_FORWARD 2
+struct retro_throttle_state { unsigned mode; float rate; };
 #define RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE         13
 #define RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION 57
 #define RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE     58

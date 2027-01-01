@@ -40,9 +40,11 @@ void leds_refresh(void);
  * still shows (pocket-led checks the battery first). Not saved. */
 void leds_set_dark(int on);
 int  leds_dark(void);
-/* Turbo in a game: the light of F1 (1) or F2 (2) blinks in its own colour, 0 = steady again. The low-battery colour and
- * "lights off" win. */
+/* Turbo in a game: the light of F1 (1) or F2 (2) blinks in its own colour, 0 = steady again. With the
+ * lights off (setting or side switch) that key alone blinks, in yellow (the owner, 2026-12-31); dark with the screen off. */
 void leds_blink(int fkey);
+/* "Check the controls" has the lights: all dark, then plat_leds_frame() (platform.h) writes them. 0 = as set again. */
+void leds_test(int on);
 /* Live preview of template idx in the picker (not saved); leds_refresh() restores. */
 void leds_preview(int idx);
 /* For a port, where pocket-inputd runs pocket-led: the same settings as two files in dir, leds-lit.conf and

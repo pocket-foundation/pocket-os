@@ -16,8 +16,7 @@ define POCKET_BOOT_BUILD_CMDS
 		LDFLAGS="$(TARGET_LDFLAGS)"
 endef
 
-# The rest plate is the same BMP U-Boot shows (frame 0 of the animation); the
-# BOOT partition copy is not mounted yet when S02pocket-boot starts.
+# The picture U-Boot shows: pocket-bootlogo puts it on the BOOT partition after an update.
 define POCKET_BOOT_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/pocket-boot $(TARGET_DIR)/usr/bin/pocket-boot
 	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_POCKETOS_PATH)/board/$(POCKETOS_DEVICE)/bootlogo.bmp \

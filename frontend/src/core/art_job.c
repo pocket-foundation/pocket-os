@@ -40,6 +40,7 @@ int art_job_fake(void) {
     return dev_snapshot_active() && f && f[0];
 }
 int art_job_available(void) { return art_job_fake() || art_proc_bin() != NULL; }
+int art_job_online(void) { return art_job_fake() ? g_art_st.why != ART_WHY_WIFI : wifi_ok(); }
 void art_toast(const char *msg) { snprintf(g_toast, sizeof(g_toast), "%s", msg); }
 const char *art_job_take_toast(void) {
     static char out[160];

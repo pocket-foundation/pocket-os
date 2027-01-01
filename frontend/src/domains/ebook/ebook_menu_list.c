@@ -2,7 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 /* Reader menu lists: bookmarks (A jump, Y remove) and search results (live
  * while the search worker runs; B cancels). Shared panel chrome too. */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_menu_priv.h"
 #include "domains/ebook/ebook_doc.h"
 #include "domains/ebook/ebook_find.h"
@@ -121,7 +121,7 @@ void eb_marks_action(app_ctx_t *ctx, input_action_t act) {
     }
 }
 
-static const char *chapter_label(int ch) {
+const char *em_chapter_label(int ch) {
     const ep_book_t *b = ed_book();
     const char *t = NULL;
     int best = -1;
@@ -133,6 +133,7 @@ static const char *chapter_label(int ch) {
 }
 
 void eb_marks_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
+    if (ui_dots()) { ebd_marks(ctx, r, g_msel); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int x, w, list_y, vis, pb, n = bm_count();
@@ -147,7 +148,7 @@ void eb_marks_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
         char v[24];
         snprintf(v, sizeof(v), "%d%%", m->pm / 10);
         int vw = font_measure_tnum(f, v, vp, FONT_MEDIUM);
-        const char *chap = pd_is_open() ? NULL : chapter_label(m->ch);
+        const char *chap = pd_is_open() ? NULL : em_chapter_label(m->ch);
         int lw = rw - 56 - vw - 24 - (chap ? cw + 16 : 0);
         font_draw_ellipsis(f, r, m->label, rx + 28, kb_ty(cy, lp), lw, lp, FONT_MEDIUM, kb_row_fg(th, foc));
         if (chap) font_draw_ellipsis(f, r, chap, rx + rw - 28 - vw - 24 - cw, kb_ty(cy, mp), cw, mp, FONT_MEDIUM, kb_row_muted(th, foc));
@@ -174,6 +175,7 @@ void eb_query_action(app_ctx_t *ctx, input_action_t act) {
     snprintf(q, sizeof(q), "%s", osk_text());
     osk_reset();
     if (sr_start(ed_book(), q) != 0) { shell_toast(ctx, "Search couldn't start", 1); em_set_view(MV_MAIN); return; }
+    ebd_found_note();
     eb_hits_enter();
     em_set_view(MV_HITS);
 }
@@ -193,10 +195,11 @@ void eb_hits_enter(void) { g_hsel = 0; g_hscroll = 0; }
 
 void eb_hits_action(app_ctx_t *ctx, input_action_t act) {
     (void)ctx;
-    int n = sr_count();
+    int n = ui_dots() && !ebd_found_here() ? 0 : sr_count();
     if (act == ACT_BACK) { sr_cancel(); em_set_view(MV_MAIN); return; }
     if (act == ACT_SEC) { sr_cancel(); eb_menu_close(); return; }
     ui_list_nav(act, &g_hsel, n, 6);
+    if (ui_dots() && act == ACT_CONFIRM && n == 0 && !sr_running()) { em_set_view(MV_OSK); eb_query_open(); return; }   /* nothing to go to: the keyboard */
     if (act == ACT_CONFIRM && n > 0) {
         const sr_hit_t *h = sr_hit(g_hsel);
         sr_cancel();
@@ -206,6 +209,7 @@ void eb_hits_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 void eb_hits_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
+    if (ui_dots()) { ebd_hits(ctx, r, g_hsel); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int done, total, capped, n = sr_count(), run = sr_running();
@@ -224,7 +228,7 @@ void eb_hits_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot) {
         const sr_hit_t *h = sr_hit(i);
         if (!h) break;
         int ry = list_y + (i - g_hscroll) * p, cy = ry + rh / 2, foc = (i == g_hsel);
-        const char *chap = chapter_label(h->ch);
+        const char *chap = em_chapter_label(h->ch);
         char cbuf[24];
         if (!chap) { snprintf(cbuf, sizeof(cbuf), "Part %d", h->ch + 1); chap = cbuf; }
         font_draw_ellipsis(f, r, h->snip, rx + 28, kb_ty(cy, vp), rw - 56 - cw - 16, vp, FONT_REGULAR, kb_row_fg(th, foc));

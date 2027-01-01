@@ -7,7 +7,7 @@
  * first picture with the name on a band under it. A file that can't be shown
  * names itself on a plain tile. Rows glide (MO_SCROLL); focus is the kit's
  * ring around the cell, which glides in Console UI (MO_FOCUS). */
-#include "domains/photos/photos_priv.h"
+#include "domains/photos/photos_dots.h"
 #include "core/empty_state.h"
 #include "core/fsx.h"
 #include "core/kb.h"
@@ -20,26 +20,28 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const char *sep(void) { return ui_dots() ? ", " : " \xC2\xB7 "; }
+
 /* "9 photos", "2 albums · 9 photos", "empty"; "" until the folder was looked at. */
-static void album_facts(const ph_entry_t *e, char *out, size_t cap) {
+void ph_album_facts(const ph_entry_t *e, char *out, size_t cap) {
     out[0] = '\0';
     if (!e->probed) return;
     char a[40] = "", p[40] = "";
     if (e->n_dirs > 0) snprintf(a, sizeof(a), "%d album%s", e->n_dirs, e->n_dirs == 1 ? "" : "s");
     if (e->n_photos > 0) snprintf(p, sizeof(p), "%d photo%s", e->n_photos, e->n_photos == 1 ? "" : "s");
     if (!a[0] && !p[0]) snprintf(out, cap, "%s", e->n_photos < 0 ? "" : "Empty");
-    else snprintf(out, cap, "%s%s%s", a, a[0] && p[0] ? " \xC2\xB7 " : "", p);
+    else snprintf(out, cap, "%s%s%s", a, a[0] && p[0] ? sep() : "", p);
 }
 
-static void photo_facts(const ph_entry_t *e, char *out, size_t cap) {
+void ph_photo_facts(const ph_entry_t *e, char *out, size_t cap) {
     static const char *const mon[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     char when[32] = "", sz[24], lsz[24];
     struct tm tmv;
     if (e->mtime > 0 && localtime_r(&e->mtime, &tmv))
-        snprintf(when, sizeof(when), "%d %s %d \xC2\xB7 ", tmv.tm_mday % 100, mon[tmv.tm_mon % 12], (tmv.tm_year + 1900) % 10000);
+        snprintf(when, sizeof(when), "%d %s %d%s", tmv.tm_mday % 100, mon[tmv.tm_mon % 12], (tmv.tm_year + 1900) % 10000, sep());
     str_size(sz, sizeof(sz), (long long)e->size);
     kb_copy(lsz, sizeof(lsz), sz);
-    snprintf(out, cap, "%s%s%s", e->bad ? "Can't be shown \xC2\xB7 " : "", when, lsz);
+    snprintf(out, cap, "%s%s%s%s", e->bad ? "Can't be shown" : "", e->bad ? sep() : "", when, lsz);
 }
 
 /* The line above the wall: the focused item's name, and what is known about it on the right. */
@@ -49,8 +51,8 @@ static void head_line(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const p
     int days = ph_trash ? pht_days(ph_sel) : -1;
     if (days > 0) snprintf(facts, sizeof(facts), "Goes in %d day%s", days, days == 1 ? "" : "s");
     else if (ph_trash) snprintf(facts, sizeof(facts), "%s", days ? "" : "Goes soon");
-    else if (e->is_dir) album_facts(e, facts, sizeof(facts));
-    else photo_facts(e, facts, sizeof(facts));
+    else if (e->is_dir) ph_album_facts(e, facts, sizeof(facts));
+    else ph_photo_facts(e, facts, sizeof(facts));
     int fw = font_measure_tnum(f, facts, fp, FONT_MEDIUM);
     font_draw_ellipsis(f, r, e->name, 32, kb_ty(cy, np), SCREEN_W - 64 - fw - 28, np, FONT_SEMIBOLD, th->text);
     font_draw_tnum_right(f, r, facts, SCREEN_W - 32, kb_ty(cy, fp), fp, FONT_MEDIUM, th->muted);
@@ -104,6 +106,7 @@ static void empty(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 void ph_grid_render(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { phd_wall(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     if (ph_count == 0) { empty(ctx, r); return; }

@@ -5,6 +5,7 @@
 #include "core/motion.h"
 #include "core/ui.h"
 #include "domains/games/games_cell.h"
+#include "domains/games/games_dots.h"
 #include "domains/games/games_facts.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_spot.h"
@@ -24,6 +25,7 @@ static rgeo_t geo(games_view_t v) {
 }
 
 int games_rows_page(games_view_t v) {
+    if (ui_dots()) return gd_rows_page();
     rgeo_t g = geo(v);
     return ui_rows_fit(g.bot - g.top, g.h, g.pitch - g.h);
 }

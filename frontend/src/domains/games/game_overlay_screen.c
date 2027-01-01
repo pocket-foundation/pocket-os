@@ -5,11 +5,13 @@
 #include "domains/games/game_overlay_priv.h"
 #include "domains/games/games_bios.h"
 #include "domains/games/games_direct.h"
+#include "domains/games/games_big.h"
 #include "domains/games/games_browse.h"
 #include "domains/games/games_cover.h"
 #include "domains/games/games_fx_sys.h"
 #include "domains/games/games_facts.h"
 #include "domains/games/games_ff.h"
+#include "domains/games/games_home.h"
 #include "domains/games/games_hotkeys.h"
 #include "domains/games/games_turbo.h"
 #include "domains/games/games_library.h"
@@ -29,6 +31,7 @@
 #include "domains/games/games_dash.h"
 #include "domains/games/games_marks.h"
 #include "domains/games/games_shot.h"
+#include "domains/games/games_suggest.h"
 #include "domains/games/games_direct.h"
 #include "domains/games/cheat_store.h"
 #include "domains/games/games_wall.h"
@@ -36,6 +39,7 @@
 #include "domains/games/retroarch_fx.h"
 #include "core/draw.h"
 #include "core/launcher.h"
+#include "core/ui.h"
 #include "core/open_request.h"
 #include "core/recents.h"
 #include "core/rescan.h"
@@ -57,7 +61,7 @@ static int           g_away = 0;                /* paused game under the music a
 void game_overlay_shutdown(void) {
     games_shot_renderer(NULL);
     games_time_shutdown(); games_index_shutdown(); games_art_shutdown(); games_state_wait(); games_state_unbind(); games_prompt_close();
-    retroarch_stop(); games_leave_free(); games_open_free(); games_reel_shutdown(); games_wall_shutdown(); games_pause_release();
+    retroarch_stop(); games_leave_free(); games_open_free(); games_reel_shutdown(); games_home_shutdown(); games_big_shutdown(); games_suggest_shutdown(); games_wall_shutdown(); games_pause_release();
 }
 
 void game_overlay_begin(app_ctx_t *ctx) { games_cover_cancel(); GO.state = STATE_PLAYING; games_pause_reset_cursor(); games_pause_release(); shell_set_fullscreen(ctx, 1); }
@@ -91,6 +95,8 @@ static void poll_states(app_ctx_t *ctx) {
  * (play hold, covers pop in, rescan after a run). 1 while saves are written. */
 int game_overlay_bg_tick(app_ctx_t *ctx) {
     game_overlay_opened(ctx);
+    if (GO.state != STATE_LIBRARY || shell_current(ctx) != DOMAIN_GAMES) games_big_tick();
+    games_suggest_tick(ctx, GO.state == STATE_LIBRARY && shell_current(ctx) == DOMAIN_GAMES && games_browse_cards() && !games_open_active());
     if (!games_open_active() && GO.state != STATE_PAUSE && !(GO.state == STATE_LIBRARY && games_browse_full() && shell_current(ctx) == DOMAIN_GAMES)) games_reel_tick();
     poll_states(ctx);
     if (GO.sram_at && (GO.state == STATE_LIBRARY || (Sint32)(SDL_GetTicks() - GO.sram_at) >= 0)) { GO.sram_at = 0; retroarch_save_sram(); }
@@ -196,7 +202,7 @@ static void open_music_app(app_ctx_t *ctx) {
 
 /* Back from the music app: the drawer, as it was left (its music list). */
 static void on_return(app_ctx_t *ctx, domain_id_t from) {
-    (void)from; g_away = 0;
+    g_away = 0; games_browse_back(from);
     if (GO.state != STATE_LIBRARY) shell_set_fullscreen(ctx, GO.state != STATE_RESUME);
 }
 
@@ -298,8 +304,8 @@ static void render(app_ctx_t *ctx, SDL_Renderer *r) {
         games_browse_render(ctx, r, games_prompt_open() != PROMPT_NONE);
         games_prompt_render(ctx, r);
         if (GO.state == STATE_LIBRARY && games_browse_full() && (games_prompt_open() || games_browse_modal())) {   /* the shell draws no bar there */
-            draw_rect(r, 0, SCREEN_H - HINTBAR_H, SCREEN_W, HINTBAR_H, games_reel_ground);
-            shell_draw_hints(ctx, r, 32, HINTS_Y, SCREEN_W - 32, hint_text(ctx));
+            draw_rect(r, 0, SCREEN_H - HINTBAR_H, SCREEN_W, HINTBAR_H, games_reel_ground());
+            shell_draw_hints(ctx, r, ui_dots() ? 16 : 32, HINTS_Y, SCREEN_W - 32, hint_text(ctx));
         }
     }
     else                          render_playing(ctx, r);
@@ -325,12 +331,19 @@ static const char *games_hint_meta(const app_ctx_t *ctx) {
     return GO.state != STATE_LIBRARY || games_prompt_open() ? NULL : games_browse_meta(ctx);
 }
 
-static int damage(app_ctx_t *ctx, SDL_Rect *out) { return GO.state == STATE_REWIND || games_leave_active() || game_overlay_opening() ? 0 : games_pause_damage(ctx, out); }
+static int damage(app_ctx_t *ctx, SDL_Rect *out) {
+    if (GO.state == STATE_LIBRARY && !games_modal_open(ctx)) return games_browse_damage(out);
+    return GO.state == STATE_REWIND || games_leave_active() || game_overlay_opening() ? 0 : games_pause_damage(ctx, out);
+}
+
+static int own_select(const app_ctx_t *ctx) { (void)ctx; return GO.state == STATE_LIBRARY && games_browse_cards(); }
+
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
 
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_GAMES, .name = "Games", .on_enter = on_enter, .on_return = on_return, .on_action = on_action,
     .render = render, .hint_text = hint_text, .breadcrumb = games_breadcrumb, .modal_open = games_modal_open,
-    .hint_meta = games_hint_meta, .damage = damage,   /* paused drawer: partial frames */
+    .hint_meta = games_hint_meta, .damage = damage, .own_select = own_select, .bare = bare,   /* paused drawer: partial frames */
 };
 
 const screen_vtable_t *game_overlay_screen_vtable(void) { return &g_vtable; }
@@ -343,7 +356,7 @@ void game_overlay_register(app_ctx_t *shell, void (*reg)(app_ctx_t *, const scre
     reg(shell, covers_app_vtable());
     reg(shell, saves_app_vtable());
     recents_set_art(REC_GAME, games_cover_for_recent);
-    recents_set_done(REC_GAME, game_done);
+    recents_set_done(REC_GAME, game_done); games_home_register();
     recents_on_forget(games_time_clear);
     rescan_register(games_browse_rescan);   /* music › options › rescan */   /* home's continue card shows the cover */
 }

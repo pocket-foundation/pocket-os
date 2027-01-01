@@ -10,8 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "domains/files/files_priv.h"
-#include "domains/files/files_xfer.h"
+#include "domains/files/files_dots.h"
 #include "domains/files/files_netfs.h"
 #include "core/kb.h"
 #include "core/open_request.h"
@@ -162,7 +161,7 @@ static const char *top_b(const app_ctx_t *ctx, const char *h) {
     return buf;
 }
 
-static const char *hint_text(const app_ctx_t *ctx) {
+static const char *hint_words(const app_ctx_t *ctx) {
     const char *xh = fs_xfer_hint();
     if (xh) return xh;
     if (fs_sheet == SHEET_NAME)  return fs_name_hint();
@@ -182,7 +181,9 @@ static const char *hint_text(const app_ctx_t *ctx) {
     return fs_at_top() ? "[A] Open   [X] Mark   [Y] File Ops   [B] Back" : "[A] Open   [X] Mark   [Y] File Ops   [B] Up";
 }
 
-static const char *hint_meta(const app_ctx_t *ctx) {
+static const char *hint_text(const app_ctx_t *ctx) { const char *h = hint_words(ctx); return ui_dots() ? fs_dots_hint(h) : h; }
+
+static const char *meta_words(const app_ctx_t *ctx) {
     (void)ctx; static char m[48];
     const char *xm = fs_xfer_meta();
     if (xm && fs_sheet == SHEET_NONE) return xm;
@@ -197,6 +198,14 @@ static const char *hint_meta(const app_ctx_t *ctx) {
     if (base && fs_sel == 0) return NULL;
     snprintf(m, sizeof(m), "%d / %d", fs_sel + 1 - base, fs_count - base); return m;
 }
+static const char *hint_meta(const app_ctx_t *ctx) {
+    static char b[64];
+    const char *m = meta_words(ctx), *s = m && ui_dots() ? strstr(m, " / ") : NULL;
+    if (!s) return m;
+    snprintf(b, sizeof(b), "%.*s of %s", (int)(s - m), m, s + 3);
+    return b;
+}
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
 static int modal_open(const app_ctx_t *ctx) {
     (void)ctx;
     if (fs_sheet == SHEET_TEXT && !fs_xfer_modal()) return fs_text_modal();   /* a viewer: global keys still work */
@@ -214,7 +223,7 @@ static const char *breadcrumb(const app_ctx_t *ctx) {
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_FILES, .name = "Files", .on_enter = on_enter, .on_return = on_return,
     .on_action = on_action, .render = render, .hint_text = hint_text,
-    .breadcrumb = breadcrumb, .modal_open = modal_open, .hint_meta = hint_meta,
+    .breadcrumb = breadcrumb, .modal_open = modal_open, .hint_meta = hint_meta, .bare = bare,
 };
 
 const screen_vtable_t *files_screen_vtable(void) { return &g_vtable; }

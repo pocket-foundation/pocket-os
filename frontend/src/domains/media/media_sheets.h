@@ -38,7 +38,7 @@ const char *media_sheet_hint(const media_sheet_state_t *st);
 
 /* Options panel rows (docs/ux/01-media-apps.md §2.2.1 / §3.2.2): the everyday
  * rows, then from media_options_more() on the compact "more options" rows.
- * Music: info, up next, stop, add to playlist, favourite, sleep timer | fullscreen
+ * Music: info, up next, stop, add to playlist, favorite, sleep timer | fullscreen
  * visualiser, display & visualiser, equaliser, crossfade, replaygain, save
  * queue as playlist. Video: info, up next, stop, subtitles, audio track, sleep
  * timer | repeat, speed, aspect. kind: 0 = value, 1 = opens a panel,

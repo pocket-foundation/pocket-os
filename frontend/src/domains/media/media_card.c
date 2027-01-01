@@ -12,6 +12,8 @@
  * media_transport() is the one place that knows what previous / play / next do;
  * the hotkey chords (shell_music.c) use it too. */
 #include "domains/media/media_session.h"
+#include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/audio_out.h"
 #include "core/fun.h"
 #include "core/kb.h"
@@ -137,7 +139,8 @@ unsigned media_card_sig(void) {
     unsigned h = hash(hash(2166136261u, c.title), c.sub);
 #define MIX(v) (h = (h ^ (unsigned)(v)) * 16777619u)
     MIX(c.playing); MIX(c.next); MIX(c.has); MIX(vol_now());
-    MIX(c.frac * 400.0 + 1.0);   /* about one step per pixel of the bar */
+    MIX((int)(c.frac * 400.0 + 1.0));   /* about one step per pixel of the bar */
+    if (ui_dots()) MIX(media_session_status()->pos_sec);   /* it shows the seconds */
     MIX(motion_get(&g_pulse) * 255.0f); MIX(motion_get(&g_slide) * 255.0f);
 #undef MIX
     return h;
@@ -151,27 +154,7 @@ static SDL_Texture *cover(SDL_Renderer *r, int sz) {
     if (!src || sz > COVER_MAX) return NULL;
     if (g_tex && src == g_src && sz == g_tex_sz && g_tex_key == g_title_key) return g_tex;   /* a freed cover's address is reused */
     media_card_shutdown();
-    Uint32 *px = malloc((size_t)sz * (size_t)sz * 4);
-    if (!px) return NULL;
-    fun_target_t sv;
-    SDL_Texture *t = fun_target_begin(r, sz, sz, (SDL_Color){0, 0, 0, 255}, &sv);
-    if (!t) { free(px); return NULL; }
-    SDL_RenderCopy(r, src, NULL, NULL);
-    SDL_Rect all = {0, 0, sz, sz};
-    int ok = SDL_RenderReadPixels(r, &all, SDL_PIXELFORMAT_ARGB8888, px, sz * 4) == 0;
-    fun_target_end(r, &sv);
-    SDL_DestroyTexture(t);
-    if (!ok) { free(px); return NULL; }
-    for (int y = 0; y < sz; ++y) for (int x = 0; x < sz; ++x) {
-        float dx = x < COVER_R ? COVER_R - x - 0.5f : x >= sz - COVER_R ? x + 0.5f - (sz - COVER_R) : 0;
-        float dy = y < COVER_R ? COVER_R - y - 0.5f : y >= sz - COVER_R ? y + 0.5f - (sz - COVER_R) : 0;
-        float a = COVER_R + 0.5f - SDL_sqrtf(dx * dx + dy * dy);
-        a = a < 0 ? 0 : a > 1 ? 1 : a;
-        px[y * sz + x] = (px[y * sz + x] & 0xFFFFFFu) | ((Uint32)(a * 255.0f) << 24);
-    }
-    g_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, sz, sz);
-    if (g_tex) SDL_UpdateTexture(g_tex, NULL, px, sz * 4);
-    free(px);
+    g_tex = media_round_art(r, src, 0, sz, COVER_R);
     if (!g_tex) return NULL;
     SDL_SetTextureBlendMode(g_tex, SDL_BLENDMODE_BLEND);
     g_src = src; g_tex_sz = sz; g_tex_key = g_title_key;
@@ -222,6 +205,12 @@ void media_card_draw(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect b, int list_open)
     int x = b.x + pad, w = b.w - 2 * pad, tall = b.h >= 400;
     now_t c;
     read_now(&c);
+    if (ui_dots()) {
+        md_card_t d = {c.has, c.playing, c.video, c.next, media_remote_on(), list_open, media_session_connected(),
+                       motion_get(&g_pulse) > 0.3f ? g_pulse_key : -1, vol_now(), c.title, c.sub, c.frac};
+        md_card(ctx, r, b, &d);
+        return;
+    }
     unsigned k = hash(2166136261u, c.title);
     if (g_title_key && k != g_title_key) { motion_set(&g_slide, 1.0f); motion_to(&g_slide, 0.0f, MO_PUSH); }
     g_title_key = k;

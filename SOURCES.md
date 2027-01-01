@@ -1,4 +1,4 @@
-# The open-source projects in PocketOS 1.0.0 to 1.0.4
+# The open-source projects in PocketOS 1.0.0 to 1.0.5
 
 PocketOS stands on the work of these projects. Thank you.
 
@@ -6,7 +6,7 @@ You don't need any of this to install PocketOS. A copy of these sources, exactly
 
 ## Projects we changed
 
-Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per commit. Flycast has one more for 1.0.1, the cheats, in `pocketos-1.0.1`, and FBNeo one more for 1.0.3, faster CV1000 games, in `pocketos-1.0.3`.
+Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per commit. Flycast has one more for 1.0.1, the cheats, in `pocketos-1.0.1`, and FBNeo one more for 1.0.3, faster CV1000 games, in `pocketos-1.0.3`. Since 1.0.5 there are more: for flycast the patch files from 0003 on in `os/package/libretro-flycast` (faster fast forward, Windows CE games, steadier heavy games), for ppsspp 0022 in `os/package/libretro-ppsspp` (faster fast forward).
 
 | Project | Version | Licence | With our changes | Original |
 | :--- | :--- | :--- | :--- | :--- |
@@ -16,11 +16,12 @@ Ready to work on: our changes are in the branch `pocketos-1.0.0`, one change per
 | flycast | v2.7 | GPL-2.0 | [pocket-foundation/flycast](https://github.com/pocket-foundation/flycast) | https://github.com/flyinghead/flycast |
 | ppsspp | 2.0.2 | GPL-2.0+ | [pocket-foundation/ppsspp](https://github.com/pocket-foundation/ppsspp) | https://github.com/hrydgard/ppsspp |
 
-New in 1.0.4 (get their source at the original address, it is not in the copy above). Our changes to these two are patch files in this repository, applied in the order of their numbers to the version named here:
+New in 1.0.4 (get their source at the original address, it is not in the copy above). 1.0.5 uses the same versions, with more of our changes for Nintendo 64. Our changes to these two are patch files in this repository, applied in the order of their numbers to the version named here:
 
 | Project | Version | Licence | Our changes | Original |
 | :--- | :--- | :--- | :--- | :--- |
 | mupen64plus-next (Nintendo 64) | 8623e490a8 | GPL-2.0 | [os/package/libretro-mupen64plus-next](os/package/libretro-mupen64plus-next) | https://github.com/libretro/mupen64plus-libretro-nx |
+| yabasanshiro (Sega Saturn) | 848ad362e9 | GPL-2.0 | [os/package/libretro-yabasanshiro](os/package/libretro-yabasanshiro) | https://github.com/libretro/yabause |
 | fake-08 (PICO-8) | 814991a257 | MIT | [os/package/libretro-fake08](os/package/libretro-fake08) | https://github.com/jtothebell/fake-08 |
 
 ## Inside PocketOS's own code

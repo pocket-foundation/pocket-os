@@ -5,9 +5,11 @@
 #include "core/kb.h"
 #include "core/ui.h"
 #include "domains/games/games_art.h"
+#include "domains/games/games_big.h"
 #include "domains/games/games_bios.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_cover.h"
+#include "domains/games/games_dots.h"
 #include "domains/games/games_fav.h"
 #include "domains/games/games_hero.h"
 #include "domains/games/games_icons.h"
@@ -16,6 +18,7 @@
 #include "domains/games/games_look.h"
 #include "domains/games/games_ports.h"
 #include "domains/games/games_rail.h"
+#include "domains/games/games_refresh.h"
 #include "domains/games/games_rows.h"
 #include "domains/games/games_saves.h"
 #include "domains/games/games_spot.h"
@@ -38,10 +41,11 @@ void games_wall_rebuild_tabs(void) {
     games_saves_invalidate();
     games_view_invalidate();
     g_ntabs = 0;
-    /* favorites, play time, emulation settings and covers, then the systems: always there once there are
+    /* favorites, what to play, play time, emulation settings and covers, then the systems: always there once there are
      * games (a tile that came and went would move the focus); empty, they say how they fill */
-    if (!games_wall_no_games()) { g_tabcon[g_ntabs++] = WALL_TAB_FAV; g_tabcon[g_ntabs++] = WALL_TAB_TIME; g_tabcon[g_ntabs++] = WALL_TAB_SAVES; g_tabcon[g_ntabs++] = WALL_TAB_COVERS; }
+    if (!games_wall_no_games()) { g_tabcon[g_ntabs++] = WALL_TAB_FAV; if (ui_console()) g_tabcon[g_ntabs++] = WALL_TAB_PICK; g_tabcon[g_ntabs++] = WALL_TAB_TIME; g_tabcon[g_ntabs++] = WALL_TAB_SAVES; g_tabcon[g_ntabs++] = WALL_TAB_COVERS; }
     else g_tabcon[g_ntabs++] = WALL_TAB_SAVES;   /* an empty card: its Systems tab says which folder is for what */
+    if (ui_console()) g_tabcon[g_ntabs++] = WALL_TAB_REFRESH;
     int pc = games_ports_con();
     for (int c = 0; c < GAMES_CON_COUNT; ++c) {
         g_core[c] = (signed char)games_lib_core_ready(c);
@@ -65,7 +69,7 @@ int games_wall_no_games(void) {
 int games_wall_game_count(int con) {
     if (con == WALL_TAB_REC) return games_jump_recent(NULL, WALL_MAX);
     if (con == WALL_TAB_FAV) return games_lib_fav_count();
-    if (con == WALL_TAB_TIME || con == WALL_TAB_SAVES || con == WALL_TAB_COVERS) return 0;
+    if (WALL_TAB_IS_APP(con)) return 0;
     int n = 0;
     const game_rom_t *roms = games_lib_roms(con, &n);
     return n > 0 && con == games_ports_con() && games_is_portmaster(roms[0].path) ? n - 1 : n;
@@ -75,8 +79,10 @@ const char *games_wall_label(int con) {
     if (con == WALL_TAB_FAV) return "Favorites";
     if (con == WALL_TAB_REC) return "Recents";
     if (con == WALL_TAB_TIME) return "Play Time";
+    if (con == WALL_TAB_PICK) return "What to play";
     if (con == WALL_TAB_SAVES) return "Emulation settings";
     if (con == WALL_TAB_COVERS) return "Covers";
+    if (con == WALL_TAB_REFRESH) return "Refresh";
     if (con < 0) return "Games";
     return games_lib_console(con)->full_name;
 }
@@ -94,14 +100,14 @@ const char *games_wall_label_short(int con) {
 
 const char *games_wall_tab_short(int tab) {
     int c = games_wall_tab_con(tab);
-    return c == WALL_TAB_ALL ? "" : c == WALL_TAB_FAV ? "Favs" : c == WALL_TAB_TIME ? "Play time" : c == WALL_TAB_SAVES ? "Emulation" : c == WALL_TAB_COVERS ? "Covers" : c == games_ports_con() ? "Ports" : games_lib_console(c)->tag;
+    return c == WALL_TAB_ALL ? "" : c == WALL_TAB_FAV ? "Favs" : c == WALL_TAB_TIME ? "Play time" : c == WALL_TAB_SAVES ? "Emulation" : c == WALL_TAB_COVERS ? "Covers" : c == WALL_TAB_PICK ? "What to play" : c == WALL_TAB_REFRESH ? "Refresh" : c == games_ports_con() ? "Ports" : games_lib_console(c)->tag;
 }
 
 int games_wall_collect(int tab, wall_ref_t *out, int cap) {
     int con = games_wall_tab_con(tab), n = 0;
     if (con == WALL_TAB_REC) return games_jump_recent(out, cap);
     if (con == WALL_TAB_FAV) return games_fav_collect(out, cap);
-    if (con == WALL_TAB_TIME || con == WALL_TAB_SAVES || con == WALL_TAB_COVERS) return 0;
+    if (WALL_TAB_IS_APP(con)) return 0;
     games_lib_roms(con, &n);
     if (n > cap) n = cap;
     for (int i = 0; i < n; ++i) out[i] = (wall_ref_t){(short)con, (short)i};
@@ -109,8 +115,10 @@ int games_wall_collect(int tab, wall_ref_t *out, int cap) {
 }
 
 void games_wall_shutdown(void) {
+    games_refresh_shutdown();
     games_cover_flush();
     games_cell_flush();
+    gd_covers_free();
     games_spot_flush();
     games_hero_free();
     games_icon_shutdown();
@@ -145,18 +153,18 @@ void games_wall_empty(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int con
     }
     int rec = con == WALL_TAB_REC;
     empty_state_t es = {PH_GAMEPAD, rec ? "Nothing played yet" : "No games yet",
-                        rec ? "Games you play show up here, newest first." : "Copy games to SD1/roms, then press Y\nand pick Rescan ROM folders.", NULL, NULL};
+                        rec ? "Games you play show up here, newest first." : "Copy games to SD1/roms, then press Y\nand pick Refresh.", NULL, NULL};
     empty_state_render(r, f, th, x, y, w, h, &es);
 }
 
 void games_wall_no_games_text(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int cy) {
     int px = ui_console() ? ui_px(32) : 24, bpx = ui_console() ? ui_px(22) : 18, lh = ui_console() ? ui_px(32) : 26;
     font_draw(f, r, "No games yet", x, kb_ty(cy, px), px, FONT_SEMIBOLD, th->text);
-    gui_wrap(r, f, "Copy games to SD1/roms, one folder for each system: roms/gba, roms/snes, roms/psx. Emulation settings \xE2\x80\xBA Systems shows them all. Then press Y and pick Rescan ROM folders.",
+    gui_wrap(r, f, "Copy games to SD1/roms, one folder for each system: roms/gba, roms/snes, roms/psx. Emulation settings \xE2\x80\xBA Systems shows them all. Then open Refresh.",
              x, cy + 30, 640, bpx, lh, 5, FONT_REGULAR, th->muted);
 }
 
-int games_wall_cols(int tab) { return ui_console() ? games_wall_big_cols(tab) : games_wall_mod_cols(tab); }
+int games_wall_cols(int tab) { return ui_dots() ? gd_wall_cols(tab) : ui_console() ? games_wall_big_cols(tab) : games_wall_mod_cols(tab); }
 
 void games_wall_render(app_ctx_t *ctx, SDL_Renderer *r, int tab, const wall_ref_t *refs, int n, int sel, int rest) {
     const theme_t *th = app_theme(ctx);
@@ -166,9 +174,11 @@ void games_wall_render(app_ctx_t *ctx, SDL_Renderer *r, int tab, const wall_ref_
     games_spot_begin_frame();
     if (sel >= n) sel = n - 1;
     if (sel < 0) sel = 0;
+    if (ui_dots()) { gd_wall_render(ctx, r, tab, refs, n, sel, rest); return; }
     if (!ui_console()) { games_wall_mod_render(ctx, r, tab, refs, n, sel, rest); return; }
     int con = games_wall_tab_con(tab), bot = ui_content_bot();
     games_view_t v = games_view_of(con);
+    if (v == GV_BIG && n > 0) { games_big_render(r, f, th, tab, refs, n, sel, rest); return; }   /* its line shows the letters */
     if (games_letters_shown()) games_letters_render(r, f, th, 32, 960, GW_CHIPS);
     else if (tab != WALL_TAB_ALONE) games_wall_chips(r, f, th, tab);
     if (v == GV_PORTS && games_ports_panel_wanted(n)) { games_ports_render_panel(ctx, r, 32, GW_TOP, 960, bot - 14 - GW_TOP); return; }

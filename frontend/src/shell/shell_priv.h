@@ -6,6 +6,7 @@
 
 #include "shell/shell.h"
 #include "core/osd.h"
+#include "core/osk.h"
 
 #define SHELL_STACK_MAX 8
 
@@ -22,7 +23,7 @@ struct app_ctx {
     osd_state_t            osd;
     toast_state_t          toast;
     const screen_vtable_t *screens[DOMAIN_COUNT];
-    int                    hide_brand;  /* boot hand-over: top-bar logo + wordmark left out */
+    int                    prerender;  /* Home is drawn for the boot hand-over, not for the screen: nothing may open */
     Uint32                 last_input_ms;   /* last user action (toast feedback vs unsolicited) */
     int                    notif_open;      /* Control Center: notification list (shell_notify.c) */
     int                    notif_sel;
@@ -34,6 +35,7 @@ void shell_wall_shutdown(void);
 /* Home top-bar brand: mark rect and wordmark rect (shell_chrome.c; boot hand-over target). */
 void shell_brand_geom(SDL_Rect *mark, SDL_Rect *word);
 void shell_render_hintbar(app_ctx_t *ctx, SDL_Renderer *r);
+int  shell_has_hintbar(const app_ctx_t *ctx);
 void shell_repaint_hintbar(app_ctx_t *ctx, SDL_Renderer *r);   /* over a kept frame that already has a bar */
 void shell_render_quick_sheet(app_ctx_t *ctx, SDL_Renderer *r);
 /* cc_draw.c / cc_backdrop.c: Control Center frames from kept pixels. */
@@ -54,7 +56,16 @@ void     cc_backdrop_anim_start(void);
  * entry runs. */
 int  shell_partial_frame(app_ctx_t *ctx, SDL_Renderer *r, int moving);
 void shell_damage_reset(void);   /* each frame: whole frame until a partial rect is drawn */
-void shell_damage_none(void);    /* a skipped frame: nothing new to blit */
+void shell_damage_set(const SDL_Rect *q, int n);   /* this frame drew only these */
+void shell_damage_none(void);
+int  shell_full_frames(void);   /* POCKETOS_FULL_FRAMES: every frame whole */    /* a skipped frame: nothing new to blit */
+/* One page after another, and the hint bar (shell_page.c). */
+float shell_turn(app_ctx_t *ctx);
+void  shell_turn_shift(SDL_Renderer *r, float p);
+void  shell_turn_veil(SDL_Renderer *r, const theme_t *th, float p, int top, int bot);
+int   shell_page_frame(app_ctx_t *ctx, SDL_Renderer *r);
+void  shell_bar(app_ctx_t *ctx, SDL_Renderer *r, int kept);
+void  shell_render_overlays(app_ctx_t *ctx, SDL_Renderer *r);   /* shell.c: everything drawn over the page */
 void shell_save_prefs(const app_ctx_t *ctx);
 void shell_save_levels(const app_ctx_t *ctx);   /* the volume and brightness keys: never waits for the card */
 void shell_do_sleep(app_ctx_t *ctx);
@@ -123,6 +134,7 @@ const char *pmenu_hint(void);
  * Layout and input: control_center.c; drawing: cc_draw.c. */
 typedef enum {
     CC_VOL = 0, CC_BRIGHT, CC_WIFI, CC_BT, CC_DND, CC_TIMER, CC_SETTINGS, CC_ART,
+    CC_MODE,                            /* dark / light: only in the new look (cc_dots.c) */
     CC_SHOWN,
     CC_RESTART = CC_SHOWN, CC_POWER,   /* not in the panel: only names for power_menu.c pmenu_confirm() */
     CC_COUNT
@@ -202,6 +214,7 @@ int         lock_shake_dx(void);      /* wrong code: horizontal offset of the do
 int         lock_wrong(void);         /* the wrong-code shake is running */
 int  lock_frame_same(app_ctx_t *ctx, SDL_Renderer *r, int busy);   /* 1 = skip: nothing changed */
 void lock_frame_reset(void);
+static inline int shell_bare(const app_ctx_t *ctx) { const screen_vtable_t *v = ctx->screens[ctx->current]; return osk_is_page() || (v && v->bare && v->bare(ctx)); }   /* no top band */
 int  lock_theme_idx(const app_ctx_t *ctx);   /* the lock's palette: the theme if dark, else Onyx */
 /* Passcode dots + the settings pad (lock_pad.c). */
 void lock_code_entry(app_ctx_t *ctx, SDL_Renderer *r, const theme_t *th);

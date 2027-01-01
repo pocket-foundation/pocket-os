@@ -30,7 +30,7 @@ static int cat_icon(rec_cat_t c) {
     }
 }
 
-static const char *verb(const recent_item_t *it, int flags, int session) {
+const char *hr_verb(const recent_item_t *it, int flags, int session) {
     if (flags & HR_GONE) return "Unavailable";
     if (session && media_session_now_playing()) return "Open";   /* already playing: A shows the player */
     int part = it->prog > 0 && it->prog < RECENTS_PROG_DONE;
@@ -55,7 +55,7 @@ static void con_item(app_ctx_t *ctx, SDL_Renderer *r, const recent_item_t *it, c
     int tile = m->icon_tile;
     draw_rrect(r, MX + 20, cy - tile / 2, tile, tile, 16, inv ? th->inv_fg : th->surface_2);
     sprite_icon(r, cat_icon(it->cat), m->icon_px, MX + 20 + tile / 2, cy, inv ? th->inv_fill : gone ? th->muted : th->text);
-    const char *v = verb(it, flags, session);
+    const char *v = hr_verb(it, flags, session);
     int vw = font_measure(f, v, m->secondary_px, FONT_SEMIBOLD);
     font_draw(f, r, v, MX + RW - 26 - vw, kb_ty(cy, m->secondary_px), m->secondary_px, FONT_SEMIBOLD, gone ? mu : fg);
     int part = it->prog > 0 && it->prog < RECENTS_PROG_DONE, right = 26 + vw + 24;
@@ -88,7 +88,7 @@ static void render_item(app_ctx_t *ctx, SDL_Renderer *r, const hr_row_t *row, in
     if (!kb_row_focused(focused)) draw_rrect(r, MX + 12, y + 12, 48, 48, 10, th->surface_2);
     sprite_icon(r, cat_icon(it->cat), 28, MX + 36, y + 36, (flags & HR_GONE) ? kb_row_muted(th, focused) : kb_row_fg(th, focused));
 
-    const char *v = verb(it, flags, session);
+    const char *v = hr_verb(it, flags, session);
     int vw = font_measure(f, v, 16, FONT_SEMIBOLD);
     font_draw(f, r, v, MX + RW - 20 - vw, kb_ty(y + 36, 16), 16, FONT_SEMIBOLD,
               (flags & HR_GONE) ? kb_row_muted(th, focused) : kb_row_fg(th, focused));
@@ -144,6 +144,7 @@ void home_recent_render(app_ctx_t *ctx, SDL_Renderer *r) {
     static hr_row_t rows[HR_MAX_ROWS];
     int n = hr_rows(rows);
     hr_clamp(rows, n);
+    if (ui_dots()) { home_recent_dots(ctx, r, rows, n); return; }
     int overlay = hr_sheet || hr_confirm;
     if (overlay) kb_focus_suppress(1);
 

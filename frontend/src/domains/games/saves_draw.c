@@ -44,7 +44,7 @@ static rgeo_t geo(void) {
     return g;
 }
 
-int saves_page(void) { rgeo_t g = geo(); return ui_rows_fit(g.bot - g.top + (g.pitch - g.h), g.h, g.pitch - g.h); }
+int saves_page(void) { if (ui_dots()) return saves_dots_page(); rgeo_t g = geo(); return ui_rows_fit(g.bot - g.top + (g.pitch - g.h), g.h, g.pitch - g.h); }
 
 /* What all of it takes, and what is left on the card. */
 static void summary(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const save_set_t *s) {
@@ -197,6 +197,7 @@ static void saves(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const save_
 }
 
 void saves_draw(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND); saves_dots_draw(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     const save_set_t *s = saves_set();

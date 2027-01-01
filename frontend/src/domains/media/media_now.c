@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Music Now Playing (docs/ux/01-media-apps.md §2.2.1): the stage (cover, state,
- * title on up to two lines, artist, album, the big time) and under it the key
- * deck shared with Video Controls (media_deck.c). Nothing takes focus. Modern
- * ui: a display window, the scrub ruler, Keybed keys. Console ui: a glass card
- * with the progress line inside, at the console text sizes. */
+ * title, artist, album) and under it the keys, the same as on Video Controls.
+ * Nothing takes focus. Modern ui: a display window, the big time, the scrub
+ * ruler, Keybed keys (media_deck.c). Console ui: a large cover, the words
+ * beside it, the controller with the time (media_pad.c). */
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "domains/media/media_session.h"
 #include "core/ui.h"
 #include "core/kb_form.h"
@@ -77,49 +78,44 @@ static void modern(app_ctx_t *ctx, SDL_Renderer *r, const now_t *n) {
     media_scrub(r, f, th, 32, sy + sh + 14, 960, n->frac, lp, 5);
 }
 
+/* The cover with round corners, made once per song. */
+static void cover(SDL_Renderer *r, int x, int y, int sz, unsigned seed) {
+    static struct { SDL_Texture *tex, *src; SDL_Renderer *r; unsigned seed; int sz; } c;
+    SDL_Texture *src = media_art_now(r, MEDIA_ART_BIG);
+    if (!src && media_art_loading()) { draw_rrect(r, x, y, sz, sz, 22, (SDL_Color){46, 50, 66, 220}); return; }
+    if (!c.tex || c.src != src || c.r != r || c.seed != seed || c.sz != sz) {
+        if (c.tex && c.r == r) SDL_DestroyTexture(c.tex);
+        c.tex = media_round_art(r, src, seed, sz, 22);
+        c.src = src; c.r = r; c.seed = seed; c.sz = sz;
+    }
+    SDL_Rect dst = {x, y, sz, sz};
+    if (c.tex) SDL_RenderCopy(r, c.tex, NULL, &dst);
+}
+
+/* The cover as large as it fits, the words beside it; the controller with the time is media_pad.c. */
 static void console(app_ctx_t *ctx, SDL_Renderer *r, const now_t *n) {
     font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();
-    const SDL_Color ink = {248, 248, 252, 255}, soft = {196, 200, 214, 235};
-    const int bx = 32, bw = 960, by = ui_content_top() + 10, bh = media_deck_top() - 12 - by;
+    const SDL_Color ink = {248, 248, 252, 255}, soft = {196, 200, 214, 255}, mut = {156, 161, 180, 255};
+    const int cy = ui_content_top() + 8, cs = MEDIA_PAD_Y - 12 - cy, cx = 32, tx = cx + cs + 36, tw = SCREEN_W - 32 - tx;
+    cover(r, cx, cy, cs, media_seed(media_session_status()->title));
 
-    draw_rrect(r, bx + 2, by + 10, bw - 4, bh, 34, (SDL_Color){0, 0, 0, 62});
-    draw_rrect(r, bx, by, bw, bh, 32, (SDL_Color){22, 24, 34, 192});
-    draw_ring(r, bx, by, bw, bh, 32, 2, (SDL_Color){255, 255, 255, 36});
-
-    const int cs = bh - 64 < 368 ? bh - 64 : 368, cx = bx + 32, cy = by + (bh - cs) / 2;
-    draw_rrect(r, cx + 2, cy + 8, cs - 4, cs, 24, (SDL_Color){0, 0, 0, 72});
-    draw_rrect(r, cx, cy, cs, cs, 22, (SDL_Color){46, 50, 66, 220});
-    SDL_Texture *art = media_art_now(r, MEDIA_ART_BIG);
-    if (art) { SDL_Rect dst = {cx, cy, cs, cs}; SDL_RenderCopy(r, art, NULL, &dst); }
-    else if (!media_art_loading()) media_cover(r, cx, cy, cs, media_seed(media_session_status()->title), (SDL_Color){46, 50, 66, 220});
-
-    const int tx = cx + cs + 36, rx = bx + bw - 34, tw = rx - tx;
-    const char *st = n->playing ? "Playing" : "Paused";
-    int stw = font_measure(f, st, m->meta_px, FONT_SEMIBOLD) + 28;
-    draw_rrect(r, tx, cy, stw, 36, 18, n->playing ? (SDL_Color){246, 246, 250, 236} : (SDL_Color){255, 255, 255, 34});
-    font_draw_center(f, r, st, tx + stw / 2, kb_ty(cy + 18, m->meta_px), m->meta_px, FONT_SEMIBOLD,
-                     n->playing ? (SDL_Color){24, 26, 36, 255} : (SDL_Color){220, 224, 236, 235});
-    if (media_remote_on()) font_draw_ellipsis(f, r, media_session_status()->out_err ? n->state : strstr(n->state, " on ") + 1, tx + stw + 14,
-                                              kb_ty(cy + 18, m->meta_px), tw - stw - 14, m->meta_px, FONT_MEDIUM, ink);
-    else font_draw_tnum(f, r, strstr(n->state, "\xC2\xB7") + 3, tx + stw + 14, kb_ty(cy + 18, m->meta_px), m->meta_px, FONT_MEDIUM, soft);
-
-    /* the bottom block first: the title gets the lines that are left above it */
-    int by2 = cy + cs, tpy = by2 - m->display_px + 6, bar = tpy - 26;
-    int lh = m->title_px + 8, ty = cy + 36 + 20, room = bar - 16 - (ty + m->secondary_px + 12 + m->meta_px + 14);
-    int lines = kb_wrap(r, f, n->title, tx, ty, tw, m->title_px, lh, room >= 2 * lh ? 2 : 1, FONT_BOLD, ink);
-    ty += lines * lh + 6;
-    font_draw_ellipsis(f, r, n->artist, tx, ty, tw, m->secondary_px, FONT_SEMIBOLD, soft);
-    if (n->album[0]) font_draw_ellipsis(f, r, n->album, tx, ty + m->secondary_px + 10, tw, m->meta_px, FONT_MEDIUM, soft);
-
-    kb_bar(r, tx, bar, tw, 10, n->frac, (SDL_Color){255, 255, 255, 46}, (SDL_Color){248, 248, 252, 245});
-    font_draw_tnum(f, r, n->pos, tx, kb_ty(by2 - m->display_px / 2 + 8, m->display_px), m->display_px, FONT_SEMIBOLD, ink);
-    font_draw_tnum_right(f, r, n->rest, rx, kb_ty(by2 - m->meta_px / 2, m->meta_px), m->meta_px, FONT_MEDIUM, soft);
+    const char *st = media_remote_on() ? n->state : n->playing ? NULL : "Paused";   /* a browser plays: always said */
+    const int lh = m->title_px * 118 / 100;
+    int lines = kb_wrap(NULL, f, n->title, tx, 0, tw, m->title_px, lh, 3, FONT_BOLD, ink);
+    int h = (st ? m->meta_px + 18 : 0) + lines * lh + 14 + m->secondary_px + (n->album[0] ? 12 + m->meta_px : 0), y = cy + (cs - h) / 2;
+    if (st) { font_draw_ellipsis(f, r, st, tx, kb_ty(y + m->meta_px / 2, m->meta_px), tw, m->meta_px, FONT_SEMIBOLD, mut); y += m->meta_px + 18; }
+    kb_wrap(r, f, n->title, tx, y, tw, m->title_px, lh, 3, FONT_BOLD, ink);
+    y += lines * lh + 14;
+    font_draw_ellipsis(f, r, n->artist, tx, kb_ty(y + m->secondary_px / 2, m->secondary_px), tw, m->secondary_px, FONT_SEMIBOLD, soft);
+    y += m->secondary_px + 12;
+    if (n->album[0]) font_draw_ellipsis(f, r, n->album, tx, kb_ty(y + m->meta_px / 2, m->meta_px), tw, m->meta_px, FONT_MEDIUM, mut);
 }
 
-void media_now_render(app_ctx_t *ctx, SDL_Renderer *r) {
+void media_now_render(app_ctx_t *ctx, SDL_Renderer *r, const char *back) {
+    if (ui_dots()) { md_now_render(ctx, r, back); return; }
     now_t n;
     now_text(&n);
-    if (ui_console()) console(ctx, r, &n); else modern(ctx, r, &n);
-    media_deck_render(ctx, r, 1);
+    if (ui_console()) { console(ctx, r, &n); media_pad_render(ctx, r, 1, 0, back); }
+    else { modern(ctx, r, &n); media_deck_render(ctx, r, 1); }
 }

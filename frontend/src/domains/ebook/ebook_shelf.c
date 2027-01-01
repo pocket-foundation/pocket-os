@@ -13,6 +13,7 @@
 #include "domains/ebook/ebook_cover.h"
 #include "domains/ebook/ebook_pages.h"
 #include "domains/ebook/ebook_store.h"
+#include "core/home_data.h"
 #include "core/dev_mode.h"
 #include "core/prefs.h"
 #include "core/recents.h"
@@ -189,6 +190,7 @@ void eb_ensure_loaded(void) {
     free(g_c); g_c = NULL; g_nc = g_cap = 0;
     qsort(eb_books, (size_t)eb_book_cnt, sizeof(eb_books[0]), cmp_book);
     if (eb_book_total < eb_book_cnt) eb_book_total = eb_book_cnt;
+    home_fact_set(HOME_BOOKS, eb_book_total);
     eb_now_dirty();
     eb_meta_start();   /* titles not cached yet: read on a worker, the shelf is up meanwhile */
     const char *demo = getenv("POCKET_DEMO");

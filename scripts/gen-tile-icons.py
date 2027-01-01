@@ -3,7 +3,10 @@
 """Pictures drawn in code, in the moulded style of the other tiles, on the same white tile:
 frontend/assets/system-icons/playtime.png (Play Time on the games shelf: three rising bars) and
 frontend/assets/system-icons/emulation.png (Emulation settings on the games shelf: a chip) and
-frontend/assets/system-icons/covers.png (Covers on the games shelf: two boxes)."""
+frontend/assets/system-icons/covers.png (Covers on the games shelf: two boxes) and
+frontend/assets/system-icons/whattoplay.png (What to play on the games shelf: three cards in a hand) and
+frontend/assets/system-icons/refresh.png (Refresh on the games shelf: two arrows in a circle)."""
+import math
 import os
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -89,3 +92,47 @@ shape(out, (72, 128, 112, 170), 14, (70, 206, 120), (30, 160, 80), (150, 240, 18
 shape(out, (100, 140, 150, 170), 14, (50, 180, 100), (20, 140, 70), (130, 230, 160), (10, 100, 50), 2)
 shape(out, (60, 184, 130, 196), 6, (190, 196, 218), (178, 184, 208), (206, 210, 228), (160, 166, 192), 1)
 save(out, "system-icons/covers.png")
+
+GREEN = ((92, 224, 150), (24, 168, 92), (170, 250, 200), (8, 112, 56))   # a hand of three cards, the front one says play
+CARD = (80, 58, 176, 196)
+out = tile()
+for deg, col in ((22, VIOLET), (-22, GREEN), (0, YELLOW)):
+    flat = tile()
+    shape(flat, CARD, 18, *col, 4)
+    m, sh = rr(CARD, 18), Image.new("L", (Z, Z), 0)
+    turn = dict(resample=Image.BICUBIC, center=(128 * S, 214 * S))
+    m, flat = m.rotate(deg, **turn), flat.rotate(deg, **turn)
+    soft = ImageChops.offset(m, 3 * S, 6 * S).filter(ImageFilter.GaussianBlur(5 * S)).point(lambda v: int(v * 0.28))
+    out.paste(Image.new("RGB", (Z, Z), (90, 60, 150)), (0, 0), soft)
+    out.paste(flat, (0, 0), m)
+play = Image.new("L", (Z, Z), 0)
+ImageDraw.Draw(play).polygon([(v[0] * S, v[1] * S) for v in ((112, 103), (112, 151), (152, 127))], fill=255)
+play = play.filter(ImageFilter.GaussianBlur(5 * S)).point(lambda v: 255 if v > 118 else 0).filter(ImageFilter.GaussianBlur(S * 0.7))
+out.paste(Image.new("RGB", (Z, Z), (255, 252, 240)), (0, 0), play)
+save(out, "system-icons/whattoplay.png")
+
+
+def arrow(start):
+    """Part of a ring with a head, clockwise from `start` degrees; its mask."""
+    m = Image.new("L", (Z, Z), 0)
+    d, c, ro, ri = ImageDraw.Draw(m), 128 * S, 78 * S, 50 * S
+    d.pieslice([c - ro, c - ro, c + ro, c + ro], start, start + 112, fill=255)
+    d.ellipse([c - ri, c - ri, c + ri, c + ri], fill=0)
+    a = math.radians(start + 110)
+    at = lambda r, deg: (c + r * S * math.cos(a + math.radians(deg)), c + r * S * math.sin(a + math.radians(deg)))
+    d.polygon([at(32, 0), at(96, 0), at(66, 46)], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(4 * S)).point(lambda v: 255 if v > 127 else 0)   # round corners
+    return m.filter(ImageFilter.GaussianBlur(S * 0.7))
+
+
+out = tile()
+for start, (top, bot, light, dark) in ((196, VIOLET), (16, GREEN)):
+    m = arrow(start)
+    soft = ImageChops.offset(m, 3 * S, 7 * S).filter(ImageFilter.GaussianBlur(6 * S)).point(lambda v: int(v * 0.30))
+    out.paste(Image.new("RGB", (Z, Z), (90, 60, 150)), (0, 0), soft)
+    piece = grad(top, bot, 50, 206)
+    for dx, col, k in ((4, light, 0.75), (-4, dark, 0.55)):
+        edge = ImageChops.subtract(m, ImageChops.offset(m, dx * S, dx * S)).filter(ImageFilter.GaussianBlur(3 * S)).point(lambda v, k=k: int(v * k))
+        piece.paste(Image.new("RGB", (Z, Z), col), (0, 0), edge)
+    out.paste(piece, (0, 0), m)
+save(out, "system-icons/refresh.png")

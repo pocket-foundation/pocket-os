@@ -9,7 +9,7 @@
  * Text goes in with the shared keyboard (core/osk). The typed password stays
  * in this buffer until the sheet closes, goes to pocket-netfs on stdin (save, test) and is
  * never shown back; the helper stores it encrypted. */
-#include "domains/files/files_priv.h"
+#include "domains/files/files_dots.h"
 #include "domains/files/files_netfs.h"
 #include "core/dev_mode.h"
 #include "core/kb.h"
@@ -207,6 +207,31 @@ const char *fs_form_hint(void) {
                               : fs_ntest_state() == NT_OK ? "[A] Test Again   [B] Cancel" : "[A] Test   [B] Cancel";
     if (g.sel == F_FORGET) return g.forget_arm ? "[A] Forget Now   [B] Cancel" : "[A] Forget   [B] Cancel";
     return "[A] Edit   [B] Cancel";
+}
+
+static const char *const LABEL[] = {"Protocol", "Name", "Address", "Folder", "User", "Password"};
+
+/* The form as words, for the new look (files_dots_net.c). */
+int fs_form_view(fs_form_view_t *o) {
+    memset(o, 0, sizeof(*o));
+    for (int i = F_PROTO; i <= F_PASS; ++i) {
+        if (hidden(i)) continue;
+        fs_form_row_t *w = &o->row[o->n++];
+        size_t cap;
+        const char *b = i != F_PROTO && i != F_PASS ? buf_of(i, &cap) : NULL;
+        w->label = LABEL[i];
+        w->foc = g.sel == i;
+        w->need = b && !b[0] && (g.miss & (1 << i));
+        w->quiet = b && !b[0] && !w->need;
+        str_copy(w->v, sizeof(w->v), i == F_PROTO ? (g.smb ? "SMB: Windows, Mac, NAS" : "FTP: plain, local network only")
+                 : i == F_PASS ? (g.pw_typed ? (g.pass[0] ? "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2" : "None") : g.had_pw ? "Saved, encrypted" : "None")
+                 : b[0] ? b : i == F_NAME || i == F_HOST ? "Required" : i == F_SHARE ? "Login folder" : "Guest, anonymous");
+    }
+    o->key = g.sel >= F_SAVE ? g.sel - F_SAVE : -1;
+    o->nkeys = nfields() - F_SAVE;
+    o->arm = g.forget_arm;
+    o->edit = g.id[0] != 0;
+    return g.osk != 0;
 }
 
 void fs_form_render(app_ctx_t *ctx, SDL_Renderer *r) {

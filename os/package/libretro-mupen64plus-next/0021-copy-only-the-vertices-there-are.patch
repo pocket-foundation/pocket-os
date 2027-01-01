@@ -1,0 +1,17 @@
+Drawing on its own thread: do not read past the end of the vertex list.
+One vertex more than there are was copied for each draw. When the list ends where the memory of the process ends, the
+game crashed, now and then (Perfect Dark and others; 1.0.4 has it too).
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.cpp
+@@ -369,7 +369,8 @@
+ 				executeCommand(GlDrawArraysCommand::get(mode, first, count));
+ 			} else {
+ 				const char* ptr = GlVertexAttribPointerManager::getSmallestPtr();
+-				PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(ptr, (count + 1)*GlVertexAttribPointerManager::getStride());
++				// PocketOS: what is drawn and no more: one vertex too many was read past the end of the list, a crash now and then
++				PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(ptr, (first + count)*GlVertexAttribPointerManager::getStride());
+ 				executeCommand(GlDrawArraysUnbufferedCommand::get(mode, first, count, buffer));
+ 			}
+ 		} else {

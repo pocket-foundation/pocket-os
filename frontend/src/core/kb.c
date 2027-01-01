@@ -3,6 +3,7 @@
 #include "core/kb.h"
 #include "core/fsx.h"
 #include "core/fun.h"
+#include "core/moves.h"
 #include "core/sfx.h"
 #include "core/ui.h"
 
@@ -10,6 +11,7 @@
 #include <string.h>
 
 SDL_Color kb_key_face(const theme_t *th, kb_key_style_t s) {
+    if (ui_dots() && s != KEY_DNG && s != KEY_ALPHA) return th->fam_blue;   /* the new look: a key is quiet, cream only when chosen */
     switch (s) {
     case KEY_MOD:  return th->surface_2;
     case KEY_PRI:  return th->accent;
@@ -22,6 +24,7 @@ SDL_Color kb_key_face(const theme_t *th, kb_key_style_t s) {
 }
 
 SDL_Color kb_key_legend(const theme_t *th, kb_key_style_t s) {
+    if (ui_dots() && s != KEY_DNG) return th->text;
     switch (s) {
     case KEY_PRI:  return th->accent_fg;
     case KEY_ESC:  return th->esc_fg;
@@ -56,7 +59,7 @@ SDL_Color kb_key_r(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int 
     int in = fun_key_pop(x, y, w, h);   /* console: confirm pop (dip) */
     g_plate = (SDL_Rect){x, y, w, h};
     draw_rrect(r, x + in, y + in, w - 2 * in, h - 2 * in, rad, th->inv_fill);
-    if (s != KEY_ALPHA && s != KEY_MOD) key_mark(r, x + in, y + in, h - 2 * in, s == KEY_INV ? th->accent : kb_key_face(th, s));
+    if (s != KEY_ALPHA && s != KEY_MOD && (s == KEY_DNG || !ui_dots())) key_mark(r, x + in, y + in, h - 2 * in, s == KEY_INV ? th->accent : kb_key_face(th, s));
     return th->inv_fg;
 }
 
@@ -84,6 +87,7 @@ static void draw_line_thick(SDL_Renderer *r, float x0, float y0, float x1, float
  * with kb_row_fg() / kb_row_muted(). */
 static int row_radius(int h) {
     if (!ui_console()) return KB_R_ROW;
+    if (ui_dots()) return h >= 110 ? 20 : 16;
     if (h >= 110) return 30;   /* v5: cells and cards 30, rows 26 */
     int rad = h * 26 / 100;
     return rad < KB_R_ROW ? KB_R_ROW : (rad > 26 ? 26 : rad);
@@ -207,6 +211,7 @@ int kb_tabs(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y, int
 
 void kb_veil(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int h) {
     SDL_BlendMode old;
+    mv_sheet_cut();   /* something else is open now: a menu that closed is simply gone */
     SDL_GetRenderDrawBlendMode(r, &old);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     draw_rect(r, x, y, w, h, th->veil);
@@ -216,6 +221,7 @@ void kb_veil(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int h) {
 void kb_panel_box(SDL_Renderer *r, const theme_t *th, int x, int y, int w, int h) {
     if (ui_console()) {
         int rad = ui_m()->panel_r;
+        if (ui_dots()) { draw_rrect(r, x, y, w, h, rad, th->surface_2); return; }
         draw_rrect(r, x, y, w, h, rad, (SDL_Color){18, 20, 30, 255});
         draw_ring(r, x, y, w, h, rad, 2, (SDL_Color){255, 255, 255, 44});
         return;
@@ -357,7 +363,9 @@ int kb_keychip_on(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int 
     if (w < ch) w = ch;
     if (!r) return w;
     /* console: round A / B / X / Y caps (radius = half height), word keys stay pills */
-    SDL_Color fg = kb_key_r(r, th, x, y, w, ch, m->console ? 15 : KB_R_CHIP, st, 0);   /* v5 squircle caps */
+    SDL_Color fg = th->text;
+    if (ui_dots()) draw_rrect(r, x, y, w, ch, 12, th->surface_2);   /* all alike and quiet */
+    else fg = kb_key_r(r, th, x, y, w, ch, m->console ? 15 : KB_R_CHIP, st, 0);   /* v5 squircle caps */
     if (glyph) draw_glyph(r, glyph, x + w / 2, y + ch / 2, fg);
     else font_draw_tnum(f, r, lbl, x + (w - inner) / 2, kb_ty(y + ch / 2, px), px, ks, fg);
     return w;

@@ -7,10 +7,11 @@
  * everywhere in the panel: L1 previous, X play / pause, R1 next, L2 / R2 how
  * loud, Y the music list, which opens in the left column. SELECT opens the
  * player, START the focused item's own page. Drawing: cc_draw.c. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "domains/settings/settings_screen.h"
 #include "domains/media/media_session.h"
 #include "domains/settings/settings_net.h"
+#include "core/prefs.h"
 #include "core/sys_hw.h"
 #include "core/ui.h"
 
@@ -32,11 +33,13 @@ static lay_t lay(void) {
 }
 
 SDL_Rect cc_panel_rect(void) {
+    if (ui_dots()) return (SDL_Rect){0, 0, SCREEN_W, DK_BOT};   /* a page */
     if (ui_console()) return (SDL_Rect){36, 84, SCREEN_W - 72, ui_content_bot() - 8 - 84};
     return (SDL_Rect){CC_PX, CC_PY, CC_PW, CC_PH};
 }
 
 SDL_Rect cc_col_rect(int right) {
+    if (ui_dots()) return right ? (SDL_Rect){646, 6, 372, 692} : (SDL_Rect){6, 6, 628, 692};
     lay_t L = lay();
     SDL_Rect p = cc_panel_rect();
     int y = p.y + L.head, h = p.h - L.head - L.pad;
@@ -45,6 +48,7 @@ SDL_Rect cc_col_rect(int right) {
 }
 
 SDL_Rect cc_rect(int it) {
+    if (ui_dots()) return cc_dots_rect(it);
     lay_t L = lay();
     SDL_Rect c = cc_col_rect(0);
     int half = (c.w - L.gap) / 2, tile = (c.h - 2 * L.bar - L.foot - 4 * L.gap) / 2, ty = c.y + 2 * (L.bar + L.gap);
@@ -55,7 +59,7 @@ SDL_Rect cc_rect(int it) {
     case CC_WIFI:     return (SDL_Rect){c.x, ty, half, tile};
     case CC_BT:       return (SDL_Rect){rx, ty, half, tile};
     case CC_DND:      return (SDL_Rect){c.x, fy - L.gap - tile, half, tile};
-    case CC_TIMER:    return (SDL_Rect){rx, fy - L.gap - tile, half, tile};
+    case CC_MODE: case CC_TIMER: return (SDL_Rect){rx, fy - L.gap - tile, half, tile};
     case CC_SETTINGS: return (SDL_Rect){c.x, fy, art ? half : c.w, L.foot};
     case CC_ART:      return (SDL_Rect){rx, fy, art ? half : 0, L.foot};
     default:          return (SDL_Rect){0, 0, 0, 0};
@@ -74,6 +78,7 @@ void cc_open(app_ctx_t *ctx) {
 
 /* Up / Down walk the rows, wrap and keep the column; Left / Right step inside a row of two. */
 static void move_focus(app_ctx_t *ctx, int dr, int dc) {
+    if (ui_dots()) { ctx->quick_sel = cc_dots_move(ctx->quick_sel, dr, dc); return; }
     int row = 0;
     for (int r = 0; r < ROWS; ++r) for (int c = 0; c < 2; ++c)
         if (k_grid[r][c] == ctx->quick_sel) {
@@ -112,6 +117,13 @@ static void toggle_radio(app_ctx_t *ctx, int is_wifi) {
     settings_net_radio_toggle(is_wifi);   /* worker thread; the tile shows a pending state */
 }
 
+/* The same switch as Settings, Look, Mode. */
+static void toggle_mode(void) {
+    sys_prefs_t p = *prefs_get();
+    p.ui_light = !p.ui_light;
+    sys_hw_prefs_save(&p);
+}
+
 static void activate(app_ctx_t *ctx, int it) {
     switch (it) {
     case CC_VOL:      toggle_mute(ctx); break;
@@ -124,6 +136,7 @@ static void activate(app_ctx_t *ctx, int it) {
         if (ctx->current != DOMAIN_SETTINGS) shell_push(ctx, DOMAIN_SETTINGS);
         break;
     case CC_ART:      shell_art_cc_activate(ctx); break;
+    case CC_MODE:     toggle_mode(); break;
     default: break;
     }
 }

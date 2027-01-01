@@ -2,6 +2,7 @@
 /* Two lists over all categories: "what you changed" (Y on the categories) and
  * find (X: the keyboard, then the hits). Both open a row where it lives. */
 #include "domains/settings/settings_priv.h"
+#include "domains/settings/settings_dots.h"
 #include "core/empty_state.h"
 #include "core/kb.h"
 #include "core/osk.h"
@@ -106,7 +107,8 @@ void settings_list_render(app_ctx_t *ctx, SDL_Renderer *r, int changed) {
     static set_list_t lists[2];
     if (changed) load_changed();   /* a page or a side switch may have changed one */
     if (g_typing) kb_focus_suppress(1);
-    if (g_n > 0) settings_list_draw(ctx, r, &lists[changed], &lists[changed], g_lines, g_n, g_sel, 32, 960, 1);
+    if (g_n > 0) settings_list_draw(ctx, r, &lists[changed], &lists[changed], g_lines, g_n, g_sel, ui_dots() ? 12 : 32, ui_dots() ? 1000 : 960, 1);
+    if (changed && ui_dots()) settings_dots_head(ctx, r, "What you changed", g_sel + 1, g_n);
     else if (changed || g_text[0]) {
         char t[64];
         snprintf(t, sizeof(t), "No setting called \"%s\"", g_text);

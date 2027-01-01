@@ -6,6 +6,7 @@
 #include "domains/media/media_browse_priv.h"
 #include "domains/media/media_library.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/icons.h"
 #include "core/sprite.h"
 #include "core/ui.h"
@@ -33,7 +34,7 @@ void mb_layout(mb_layout_t *L) {
     L->h = L->bot - L->y;   /* whole rows for paging, the rest is the peek */
 }
 
-int media_browse_rows(void) { mb_layout_t L; mb_layout(&L); return L.rows; }
+int media_browse_rows(void) { if (ui_dots()) return md_rows(); mb_layout_t L; mb_layout(&L); return L.rows; }
 
 /* An open album, artist or playlist and the video lists are a page: a details
  * panel on the left, the rows beside it. The albums tab is a wall of covers. */

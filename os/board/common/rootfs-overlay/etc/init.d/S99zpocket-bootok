@@ -14,6 +14,7 @@ RUN="${POCKET_RUN:-/run/pocketos}"
 STEP="${POCKET_BOOTOK_STEP:-5}"         # seconds between checks
 NEED="${POCKET_BOOTOK_NEED:-6}"         # checks with the same UI pid (6 x 5 s = 30 s)
 UPDATER="${POCKET_UPDATER:-/usr/libexec/pocketos/pocket-update}"
+LOGO="${POCKET_BOOTLOGO_TOOL:-/usr/libexec/pocketos/pocket-bootlogo}"
 RESCUE="${POCKET_RESCUE:-/etc/init.d/S07pocket-rescue}"
 LIMIT="${POCKET_BOOTOK_LIMIT:-360}"     # give up after this many checks (30 min)
 
@@ -48,6 +49,7 @@ watch_ui() {
             # that just happened (no ping-pong).
             [ -f "$BOOT/pocket-boot-fallback" ] || "$RESCUE" arm
             "$UPDATER" settle
+            "$LOGO"
             return 0
         fi
     done
@@ -58,7 +60,8 @@ watch_ui() {
 case "$1" in
   start)
     if [ ! -f "$BOOT/pocket-boot-try" ]; then
-        "$UPDATER" settle </dev/null >/dev/null 2>&1 &
+        # The start picture later: nobody should notice it (pocket-bootlogo; it almost always only compares).
+        { "$UPDATER" settle; sleep 30; "$LOGO"; } </dev/null >/dev/null 2>&1 &
         exit 0
     fi
     if [ -n "${POCKET_BOOTOK_FOREGROUND:-}" ]; then

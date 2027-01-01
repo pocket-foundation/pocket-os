@@ -14,6 +14,8 @@
 /* Each draws the spot of `rom` at (x, y) and returns 1; 0 = there is none
  * (games_has_spot() is the caller's question). -1 = not read yet, next frame. */
 int  games_spot_strip(SDL_Renderer *r, const game_rom_t *rom, int x, int y, int rest);   /* 176 x 132; read only at rest */
+/* The same picture filling q (cut at the sides), its corners in the colour around it; 0 = none, or not read yet. */
+int  games_spot_fill(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect q, int rad, SDL_Color ground, int rest);
 int  games_spot_small(SDL_Renderer *r, const game_rom_t *rom, int x, int y);   /* 88 x 66 */
 void games_spot_begin_frame(void);   /* at most one small picture is read per frame */
 void games_spot_flush(void);

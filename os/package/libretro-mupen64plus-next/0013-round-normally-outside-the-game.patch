@@ -1,0 +1,123 @@
+Round normally in the plugins, the sound and the frontend: the game leaves its own rounding mode on.
+Perfect Dark: a picture buffer of 512 x 1.5999999 = 511 dots, no depth buffer fits it, rooms showed through walls.
+Signed-off-by: PocketOS
+
+--- a/mupen64plus-core/src/device/r4300/fpu.h	2026-12-31 09:34:40
++++ b/mupen64plus-core/src/device/r4300/fpu.h	2026-12-31 09:34:40
+@@ -89,6 +89,28 @@
+ #endif
+ }
+ 
++/* PocketOS: the game's rounding mode is set on the real chip and stays on. Everything that is not the game's own
++   arithmetic (plugins, sound, the frontend) needs the normal one: take it before, give the game's back after. */
++M64P_FPU_INLINE int host_rounding_begin(void)
++{
++#if !defined(VITA) && !defined(__SWITCH__)
++    int mode = fegetround();
++    if (mode != FE_TONEAREST)
++        fesetround(FE_TONEAREST);
++    return mode;
++#else
++    return 0;
++#endif
++}
++
++M64P_FPU_INLINE void host_rounding_end(int mode)
++{
++#if !defined(VITA) && !defined(__SWITCH__)
++    if (mode != FE_TONEAREST)
++        fesetround(mode);
++#endif
++}
++
+ #ifdef ACCURATE_FPU_BEHAVIOR
+ M64P_FPU_INLINE void fpu_reset_cause(uint32_t* fcr31)
+ {
+--- a/mupen64plus-core/src/device/rcp/rdp/rdp_core.c	2026-12-31 09:34:40
++++ b/mupen64plus-core/src/device/rcp/rdp/rdp_core.c	2026-12-31 09:34:40
+@@ -24,6 +24,7 @@
+ #include <string.h>
+ 
+ #include "device/memory/memory.h"
++#include "device/r4300/fpu.h"
+ #include "device/rcp/mi/mi_controller.h"
+ #include "device/rcp/rsp/rsp_core.h"
+ #include "plugin/plugin.h"
+@@ -42,7 +43,11 @@
+         if (dp->do_on_unfreeze & DELAY_DP_INT)
+             signal_rcp_interrupt(dp->mi, MI_INTR_DP);
+         if (dp->do_on_unfreeze & DELAY_UPDATESCREEN)
++        {
++            int rounding = host_rounding_begin();
+             gfx.updateScreen();
++            host_rounding_end(rounding);
++        }
+         dp->do_on_unfreeze = 0;
+     }
+     if (w & DPC_SET_FREEZE) dp->dpc_regs[DPC_STATUS_REG] |= DPC_STATUS_FREEZE;
+@@ -115,7 +120,11 @@
+         break;
+     case DPC_END_REG:
+         unprotect_framebuffers(&dp->fb);
+-        gfx.processRDPList();
++        {
++            int rounding = host_rounding_begin();
++            gfx.processRDPList();
++            host_rounding_end(rounding);
++        }
+         protect_framebuffers(&dp->fb);
+         signal_rcp_interrupt(dp->mi, MI_INTR_DP);
+         break;
+--- a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c	2026-12-31 09:34:40
++++ b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c	2026-12-31 09:34:40
+@@ -24,6 +24,7 @@
+ #include <string.h>
+ 
+ #include "device/memory/memory.h"
++#include "device/r4300/fpu.h"
+ #include "device/r4300/r4300_core.h"
+ #include "device/rcp/mi/mi_controller.h"
+ #include "device/rcp/rdp/rdp_core.h"
+@@ -328,6 +329,7 @@
+     uint32_t save_pc = sp->regs2[SP_PC_REG] & ~0xfff;
+ 
+     uint32_t sp_delay_time;
++    int rounding = host_rounding_begin();
+ 
+     if (sp->mem[0xfc0/4] == 1)
+     {
+@@ -382,6 +384,8 @@
+ 
+         sp_delay_time = 0;
+     }
++
++    host_rounding_end(rounding);
+ 
+     sp->rsp_task_locked = 0;
+     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
+--- a/mupen64plus-core/src/device/rcp/vi/vi_controller.c	2026-12-31 09:34:40
++++ b/mupen64plus-core/src/device/rcp/vi/vi_controller.c	2026-12-31 09:34:40
+@@ -25,6 +25,7 @@
+ 
+ #include "api/m64p_types.h"
+ #include "device/memory/memory.h"
++#include "device/r4300/fpu.h"
+ #include "device/r4300/r4300_core.h"
+ #include "device/rcp/mi/mi_controller.h"
+ #include "main/main.h"
+@@ -173,6 +174,7 @@
+ void vi_vertical_interrupt_event(void* opaque)
+ {
+     struct vi_controller* vi = (struct vi_controller*)opaque;
++    int rounding = host_rounding_begin();
+     if (vi->dp->do_on_unfreeze & DELAY_DP_INT)
+         vi->dp->do_on_unfreeze |= DELAY_UPDATESCREEN;
+     else
+@@ -180,6 +182,7 @@
+ 
+     /* allow main module to do things on VI event */
+     new_vi();
++    host_rounding_end(rounding);
+ 
+     /* toggle vi field if in interlaced mode */
+     vi->field ^= (vi->regs[VI_STATUS_REG] >> 6) & 0x1;

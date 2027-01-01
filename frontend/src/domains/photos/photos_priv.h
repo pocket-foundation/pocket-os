@@ -29,6 +29,7 @@
  * across (308 x 231, two rows and a peek), Modern UI 5 across (180 x 135, four rows). */
 typedef struct { int x, y, cw, ch, gx, gy, cols, rows, rad; } ph_geo_t;
 static inline ph_geo_t ph_geo(void) {
+    if (ui_dots()) return (ph_geo_t){6, 78, 318, 238, 6, 6, 3, 2, 16};   /* photos_dots.c */
     if (ui_console()) return (ph_geo_t){32, TOPBAR_H + 58, 308, 231, 18, 18, 3, 2, 18};
     return (ph_geo_t){32, TOPBAR_H + 50, 180, 135, 15, 12, 5, 4, 12};
 }

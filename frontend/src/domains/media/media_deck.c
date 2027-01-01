@@ -4,8 +4,8 @@
  * the order time runs: L2, Left, L1, A, R1, Right, R2. Row 2 is the four
  * switches of this item with their value: Up, Down, F1, F2. Nothing takes
  * focus: every key shows the button that does it (kb_keychip_on) and is a
- * legend, not a target. X, Y, R3 and B are in the hint bar. Modern ui: Keybed
- * keys. Console ui: one glass dock with two lines of key chips. */
+ * legend, not a target. X, Y, R3 and B are in the hint bar. Drawn for the Modern
+ * ui only; the switches with their values are also the console ui's (media_pad.c). */
 #include "domains/media/media_ui.h"
 #include "domains/media/media_session.h"
 #include "core/sprite.h"
@@ -24,7 +24,7 @@ void media_deck_items(int is_music, media_deck_item_t it[4]) {
         if (ms->count > 0) n = ms->count;
         idx = ms->index;
         int liked = media_liked_current();
-        it[0] = (media_deck_item_t){"Up", "Favourite", liked ? "On" : "Off", liked, 0};
+        it[0] = (media_deck_item_t){"Up", "Favorite", liked ? "On" : "Off", liked, 0};
         kb_sentence(v[3], sizeof(v[3]), media_repeat_label(pr->repeat));
         it[2] = (media_deck_item_t){"F1", "Shuffle", pr->shuffle ? "On" : "Off", pr->shuffle, 0};
         it[3] = (media_deck_item_t){"F2", "Repeat", v[3], pr->repeat != REPEAT_OFF, 0};
@@ -41,24 +41,8 @@ void media_deck_items(int is_music, media_deck_item_t it[4]) {
     }
     if (n < 1) n = 1;
     if (idx < 0 || idx >= n) idx = 0;
-    snprintf(v[1], sizeof(v[1]), "%02d / %02d", idx + 1, n);
+    snprintf(v[1], sizeof(v[1]), "%d / %d", idx + 1, n);
     it[1] = (media_deck_item_t){"Down", "Up next", v[1], 0, 0};
-}
-
-int media_legend(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int cy, int maxw,
-                 const char *k1, const char *k2, const char *label, const char *val, int on) {
-    const ui_metrics_t *m = ui_m();
-    int px = m->meta_px, kh = m->keycap_h, x0 = x;
-    SDL_Color lc = on ? (SDL_Color){206, 210, 222, 235} : (SDL_Color){150, 154, 170, 200};
-    SDL_Color vc = on ? (SDL_Color){248, 248, 252, 255} : lc;
-    x += kb_keychip_on(r, f, th, x, cy - kh / 2, k1, KEY_ALPHA) + (k2 ? 6 : 10);
-    if (k2) x += kb_keychip_on(r, f, th, x, cy - kh / 2, k2, KEY_ALPHA) + 10;
-    x += font_draw(f, r, label, x, kb_ty(cy, px), px, FONT_MEDIUM, val ? lc : vc);
-    if (!val) return x - x0;
-    x += 8;
-    int room = maxw > 0 ? x0 + maxw - x : 400;
-    if (font_measure(f, val, px, FONT_SEMIBOLD) <= room) x += font_draw(f, r, val, x, kb_ty(cy, px), px, FONT_SEMIBOLD, vc);   /* whole, or not at all */
-    return x - x0;
 }
 
 /* What works now: a stopped video only plays (and steps with a queue). */
@@ -83,9 +67,6 @@ static deck_st_t state(int is_music) {
 #define M_ROW1_H 72
 #define M_ROW2_Y 632
 #define M_ROW2_H 60
-#define C_DOCK_H 138
-
-int media_deck_top(void) { return ui_console() ? ui_content_bot() - 10 - C_DOCK_H : M_ROW1_Y; }
 
 static void modern(app_ctx_t *ctx, SDL_Renderer *r, const deck_st_t *s) {
     const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
@@ -132,27 +113,7 @@ static void modern(app_ctx_t *ctx, SDL_Renderer *r, const deck_st_t *s) {
     }
 }
 
-static void console(app_ctx_t *ctx, SDL_Renderer *r, const deck_st_t *s) {
-    const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
-    const int kh = ui_m()->keycap_h, y = media_deck_top(), x0 = DECK_X + 26, w = DECK_W - 52;
-    draw_rrect(r, DECK_X + 2, y + 8, DECK_W - 4, C_DOCK_H, 28, (SDL_Color){0, 0, 0, 56});
-    draw_rrect(r, DECK_X, y, DECK_W, C_DOCK_H, 26, (SDL_Color){22, 24, 34, 192});
-    draw_ring(r, DECK_X, y, DECK_W, C_DOCK_H, 26, 2, (SDL_Color){255, 255, 255, 34});
-    int y1 = y + 18 + kh / 2, y2 = y1 + kh + 18, gap = 24, iw = (w - 3 * gap) / 4, x = x0;
-    /* line 1: the transport, in the same four columns as line 2 */
-    media_legend(r, f, th, x, y1, iw, "A", NULL, s->playing ? "Pause" : "Play", NULL, 1);
-    media_legend(r, f, th, x + (iw + gap), y1, iw, "L1", "R1", "Skip", NULL, s->step);
-    char big[20];
-    snprintf(big, sizeof(big), "Seek %s", s->big);
-    media_legend(r, f, th, x + 2 * (iw + gap), y1, iw, "</>", NULL, "Seek 10 s", NULL, s->seek);
-    media_legend(r, f, th, x + 3 * (iw + gap), y1, iw, "L2", "R2", big, NULL, s->seek);
-    media_deck_item_t it[4];
-    media_deck_items(s->is_music, it);
-    for (int k = 0; k < 4; ++k)
-        media_legend(r, f, th, x + k * (iw + gap), y2, iw, it[k].chip, NULL, it[k].label, it[k].value, !it[k].dim);
-}
-
 void media_deck_render(app_ctx_t *ctx, SDL_Renderer *r, int is_music) {
     deck_st_t s = state(is_music);
-    if (ui_console()) console(ctx, r, &s); else modern(ctx, r, &s);
+    modern(ctx, r, &s);
 }

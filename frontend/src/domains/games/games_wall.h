@@ -10,7 +10,7 @@
  * interface: games_wall_big.c + games_wall_detail.c (console), games_wall_mod.c
  * + games_rail.c (modern), games_rows.c (lists of both). */
 
-#define WALL_TABS   (GAMES_CON_COUNT + 5)
+#define WALL_TABS   (GAMES_CON_COUNT + 7)
 #define WALL_TAB_ALONE 1000   /* the tab number of Recents: a page of its own from Home, on no shelf, chip row or rail */
 #define WALL_MAX    GAMES_MAX_TOTAL
 
@@ -20,13 +20,16 @@
 #define WALL_TAB_TIME (-4)  /* play time (games_dash.h): no wall, it draws itself */
 #define WALL_TAB_SAVES (-5) /* emulation settings: opens its own screen (saves_app.h) */
 #define WALL_TAB_COVERS (-6) /* covers: opens its own screen (covers_app.h) */
+#define WALL_TAB_PICK (-7)  /* what to play (games_suggest.h): no wall, it draws itself */
+#define WALL_TAB_REFRESH (-8)   /* refresh: works on the shelf itself (games_refresh.h) */
+#define WALL_TAB_IS_APP(con) ((con) <= WALL_TAB_TIME)   /* has no games of its own */
 
 typedef struct { short con; short idx; } wall_ref_t;
 
 /* Recomputes the tab list from the library (call after every rescan). */
 void        games_wall_rebuild_tabs(void);
 int         games_wall_tab_count(void);
-/* WALL_TAB_REC, _FAV, _TIME, _SAVES, _COVERS or the system index shown by `tab`. */
+/* WALL_TAB_REC, _FAV, _TIME, _SAVES, _COVERS, _PICK or the system index shown by `tab`. */
 int         games_wall_tab_con(int tab);
 /* A tab value's full name ("Recents", "Favorites", "Game Boy Advance", "Ports"). */
 const char *games_wall_label(int tab_con);

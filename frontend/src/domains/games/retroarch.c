@@ -103,7 +103,7 @@ static void init_dirs(const char *rom_path, const char *system) {
 static bool cb_env(unsigned cmd, void *data) {
     if (cmd == RETRO_ENVIRONMENT_GET_CAN_DUPE)         { if (data) *(bool *)data = true; return true; }
     { int d = ra_disk_env(cmd, data); if (d >= 0) return d != 0; }   /* multi-disc: retroarch_disk.c */
-    { if (games_code_env(cmd, data) || achv_env(cmd, data)) return true; int o = ra_opt_env(cmd, data); if (o < 0) o = ra_hw_env(cmd, data); if (o >= 0) return o != 0; }
+    { if (games_code_env(cmd, data) || achv_env(cmd, data) || ra_perf_env(cmd, data, g.fps)) return true; int o = ra_opt_env(cmd, data); if (o < 0) o = ra_hw_env(cmd, data); if (o >= 0) return o != 0; }
     if (cmd == RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) { if (data) *(const char **)data = ra_opt_system_dir(g.sys_dir); return true; }
     if (cmd == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY)   { if (data) *(const char **)data = g.save_dir; return true; }
     /* FBNeo takes no answer for online play, and its states then lack the pictures of CPS3 games (gone backgrounds). */
@@ -331,14 +331,14 @@ void retroarch_tick(int paused) {   /* vsync or wall-clock pacing: retroarch_pac
     games_clock_play(ra_hw_on());
     SDL_PumpEvents();   /* input as late as possible: the core polls it in its frame */
     double period = period_us();
-    /* A gpu core works as hard for a hidden frame: catching up would cost pictures, unless it is an empty one. */
-    int n = beat ? 0 : ff == 1 && ra_hw_on() ? ra_plan_pair(&g.plan, due, period) : ra_plan_hidden(&g.plan, due, ff, period, ra_aud_low());
+    /* A gpu core works as hard for a hidden frame: catching up would cost pictures, unless it is an empty one (never right after two pictures in a row). */
+    int n = beat ? 0 : ff == 1 && ra_hw_on() ? g.even.gap != 1 && ra_plan_pair(&g.plan, due, period) : ra_plan_hidden(&g.plan, due, ff, period, ra_aud_low());
     Uint64 t0 = vblank_now_us();
     g.got_pic = 0; run_hidden(n);
     int drew_hidden = g.got_pic;
     Uint64 t1 = vblank_now_us();
     g.got_pic = 0; run_one();
-    while (n + 1 < beat && !g.got_pic) { run_one(); ++n; }
+    while (n + 1 < beat) { run_one(); ++n; }
     Uint64 t2 = vblank_now_us();
     if (n && !beat && !g.got_pic && !drew_hidden && ++g.repeats >= 2) g.always_draw = 1;
     ra_plan_cost(&g.plan, n, (double)(t1 - t0), (double)(t2 - t1), ra_hw_on());

@@ -773,3 +773,7 @@ A failed game list download is not an error: the old copy is used, else names on
 5. **Arcade name list:** about 1 MB in the rootfs, generated from the FBNeo and MAME 2003-Plus set lists. Size and the data's licence terms need a check before it ships.
 6. **`full` picture size:** keep it, or ship `compact` only until a game details page exists?
 7. (closed 2026-12-13) No second source: ScreenScraper is cancelled, libretro-database fills names and details (§13).
+
+## Without internet (2027-01-01)
+
+The list of covers is kept on the card, so "not in the list" can be said without internet, and was. Now: no Wi-Fi link, `Search by name` shows `No internet` before a name is typed, with what to do; Wi-Fi without internet, the helper asks a server once per run before it reports a miss (`Net::reach()`), ends a search with `fatal 3 offline`, and records an error instead of a miss. `Nothing found` is only said after a server answered.

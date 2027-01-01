@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* First-boot setup wizard (REQ §28.1): welcome -> wi-fi -> date & time
- * -> controls -> done (no choice of interface: user decision
- * 2026-12-27). Y skips the whole setup on welcome and the wi-fi and date & time steps (the other steps already have a choice made), B goes back a
+ * -> controls -> done; after welcome the look: Console UI, chosen beforehand, or Classic UI, each with its own wallpaper
+ * (user decision 2027-01-01). Y skips the whole setup on welcome and the wi-fi and date & time steps (the other steps already have a choice made), B goes back a
  * step, A goes on. It reuses the settings panels: the wi-fi panel (settings_net.c) and
  * the date / time / zone editors (settings_time_edit.c) open over it. Shown
  * once: shell/first_boot.c opens it while <prefs dir>/setup-done is missing
@@ -16,6 +16,7 @@
 #include "core/prefs.h"
 #include "core/sys_hw.h"
 #include "core/ui.h"
+#include "core/wallpaper.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -27,8 +28,10 @@ int setup_wifi_ok(void) { return settings_net_available() && settings_net_bar_le
 
 /* Focus a step lands on. */
 static void enter(int step) {
+    if (g_s.step == ST_LOOK && step != ST_LOOK) setup_look_free();
     g_s.step = step;
     g_s.sel = 0;
+    if (step == ST_LOOK) g_s.sel = !ui_dots();
     if (step == ST_CONTROLS) g_s.sel = g_s.swap;
     if (step == ST_WIFI && (!setup_wifi_ok() || settings_net_bar_level() >= 1)) g_s.sel = 1;
     if (step == ST_TIME) g_s.sel = SU_TIME_ROWS; /* "next" */
@@ -37,6 +40,7 @@ static void enter(int step) {
 void setup_open(void) {
     memset(&g_s, 0, sizeof(g_s));
     g_s.swap = ui_swap_ab();
+    wall_first_look(1);   /* a new handheld starts in Console UI, also when the setup is skipped */
     enter(ST_WELCOME);
 }
 
@@ -86,11 +90,17 @@ int setup_on_action(app_ctx_t *ctx, input_action_t act) {
     }
     switch (g_s.step) {
     case ST_WELCOME:
-        if (act == ACT_CONFIRM) enter(ST_WIFI);
+        if (act == ACT_CONFIRM) enter(ST_LOOK);
+        break;
+    case ST_LOOK:   /* the page turns into the look that has the focus */
+        if ((act == ACT_LEFT && g_s.sel) || (act == ACT_RIGHT && !g_s.sel)) { g_s.sel = !g_s.sel; wall_first_look(!g_s.sel); }
+        else if (act == ACT_CONFIRM) enter(ST_WIFI);
         break;
     case ST_WIFI:
         if (act == ACT_LEFT && setup_wifi_ok()) g_s.sel = 0;
         else if (act == ACT_RIGHT) g_s.sel = 1;
+        else if (ui_dots() && act == ACT_UP && setup_wifi_ok()) g_s.sel = 0;   /* rows there */
+        else if (ui_dots() && act == ACT_DOWN) g_s.sel = 1;
         else if (act == ACT_CONFIRM) {
             if (g_s.sel == 0 && setup_wifi_ok()) settings_net_open_wifi(ctx);
             else enter(ST_TIME);
@@ -124,7 +134,9 @@ void setup_render(app_ctx_t *ctx, SDL_Renderer *r) {
 const char *setup_hint(void) {
     switch (g_s.step) {
     case ST_WELCOME:  return "[A] Start  [Y] Skip setup";
-    case ST_WIFI:     return "[Left/Right] Choose  [A] OK  [Y] Skip  [B] Back";
+    case ST_LOOK:     return "[Left/Right] Look  [A] Next  [B] Back";
+    case ST_WIFI:     if (ui_dots()) return "[Up/Down] Choose  [A] OK  [Y] Skip  [B] Back";
+                      return "[Left/Right] Choose  [A] OK  [Y] Skip  [B] Back";
     case ST_TIME:     return "[Up/Down] Choose  [A] OK  [Y] Skip  [B] Back";
     case ST_CONTROLS: return "[Left/Right] Layout  [A] Next  [B] Back";
     default:          return "[A] Start  [B] Back";

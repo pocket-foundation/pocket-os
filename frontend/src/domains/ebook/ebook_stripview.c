@@ -5,7 +5,7 @@
  * for pages on their way. Up/Down zoom in / out (held: repeats); past 100 % the
  * stick and Left / Right also move sideways; X bookmark; Y menu. Frames run only
  * while it moves. */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_pages.h"
 #include "domains/ebook/ebook_strip.h"
 #include "core/kb.h"
@@ -91,7 +91,7 @@ static void chip(app_ctx_t *ctx, SDL_Renderer *r, int right, int bot) {
     else if (tall && n > 0 && n < 36) snprintf(t + n, sizeof(t) - (size_t)n, " \xC2\xB7 %d%%", pct);
     int c = ui_console(), px = ui_meta_px();
     int w = font_measure_tnum(f, t, px, FONT_MEDIUM) + (c ? 36 : 28), h = c ? 46 : 36, x = right - w, y = bot - h - 16;
-    draw_rrect(r, x, y, w, h, c ? 16 : 12, th->bg);
+    draw_rrect(r, x, y, w, h, c ? 16 : 12, ui_dots() ? th->surface : th->bg);
     font_draw_tnum(f, r, t, x + (c ? 18 : 14), kb_ty(y + h / 2, px), px, FONT_MEDIUM, th->text);
 }
 
@@ -116,10 +116,15 @@ void eb_strip_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot, int *hin
     if (menu) return;
     static const char *const keys[] = {"Up/Down", "L2/R2", "A", "X", "Y", "B"};
     static const char *const labs[] = {"Zoom", "Scroll", "Next screen", "Bookmark", "Menu", "Back"};
-    if (*hints) eb_hint_band(ctx, r, bot, keys, labs, 6);
+    int line = ui_dots() && ebd_line_on(*hints);
+    if (ui_dots()) {
+        dk_t k = ebd_kit(ctx, r);
+        if (eb_page_marked()) { draw_rrect(r, 933, -10, 36, 65, 10, th->bg); ebd_flag(&k, th->inv_fill); }   /* a rim: pages are pale too */
+        if (line) ebd_strip_line(ctx, r);
+    } else if (*hints) eb_hint_band(ctx, r, bot, keys, labs, 6);
     Uint32 now = SDL_GetTicks();
     if ((Sint32)(S.chip_until - now) > 0) {
-        chip(ctx, r, SCREEN_W - 16, *hints ? bot - HINTBAR_H : bot);
+        if (!line) chip(ctx, r, SCREEN_W - 16, *hints && !ui_dots() ? bot - HINTBAR_H : bot);
         if (!busy && S.armed != S.chip_until) {   /* one wake-up to take it away */
             S.armed = S.chip_until;
             if (S.timer) SDL_RemoveTimer(S.timer);

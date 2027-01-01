@@ -5,7 +5,7 @@
  * short history (Control Center > do not disturb > START) and, with do not disturb on, it
  * stays silent unless it is critical (errors, low battery). */
 #define _POSIX_C_SOURCE 200809L   /* localtime_r */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/ui.h"
 #include "core/clock.h"
 #include "core/dev_mode.h"
@@ -96,6 +96,13 @@ static void when(const note_t *n, char *out, size_t cap) {
     Uint32 m = (SDL_GetTicks() - n->ms) / 60000u;
     if (m == 0) snprintf(out, cap, "Just now");
     else snprintf(out, cap, "%u min ago", (unsigned)m);
+}
+
+const char *notify_at(int i, char *w, size_t cap, int *err, int *quiet) {
+    const note_t *n = note_at(i);
+    when(n, w, cap);
+    *err = n->err; *quiet = n->quiet;
+    return n->msg;
 }
 
 /* Console ui: the same list in the wide Control Center panel, 84 px rows. */

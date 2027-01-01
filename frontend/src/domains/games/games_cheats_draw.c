@@ -2,6 +2,7 @@
 /* Cheats screen drawing, both looks (docs/ux/cheats.md §3, §4, §9): band, tabs,
  * rows with a [tag] chip, toggle position + check + word, section labels, help
  * line and hint bar. Focus plate slides (MO_FOCUS), the list scrolls (MO_SCROLL). */
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_cheats.h"
 #include "domains/games/games_cheats_priv.h"
 #include "domains/games/games_ui.h"
@@ -35,6 +36,7 @@ void gc_band(app_ctx_t *ctx, SDL_Renderer *r, const char *title, const char *cru
 }
 
 void gc_hintbar(app_ctx_t *ctx, SDL_Renderer *r, const char *hint, const char *meta) {
+    if (ui_dots()) { gd_hints(ctx, r, hint, meta); return; }
     const theme_t *th = app_theme(ctx);
     const ui_metrics_t *m = ui_m();
     int top = SCREEN_H - HINTBAR_H, max_x = SCREEN_W - 32;
@@ -168,6 +170,7 @@ static void draw_filter(app_ctx_t *ctx, SDL_Renderer *r, const gc_lay_t *L, int 
 }
 
 void gc_draw_list(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { gc_dots_list(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     gc_lay_t L = gc_lay();
@@ -269,7 +272,7 @@ void games_cheats_render(app_ctx_t *ctx, SDL_Renderer *r) {
             ++tot;
             if (k <= g_gc.sel) pos = tot;
         }
-        if (tot > 0 && g_gc.mode == CM_LIST) snprintf(meta, sizeof(meta), "%d / %d", pos, tot);
+        if (tot > 0 && g_gc.mode == CM_LIST) snprintf(meta, sizeof(meta), ui_dots() ? "%d of %d" : "%d / %d", pos, tot);
     }
     if (g_gc.mode != CM_PICKER && g_gc.mode != CM_PICK_OSK && g_gc.mode != CM_FORM) gc_hintbar(ctx, r, games_cheats_hint(), meta);
 }

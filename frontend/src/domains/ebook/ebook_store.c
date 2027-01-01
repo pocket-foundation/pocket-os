@@ -150,9 +150,9 @@ int es_cover_load(const char *book, unsigned char *rgb) {
     return rc;
 }
 
-int es_cover2_load(const char *book, unsigned char *rgb, int *w, int *h) {
+int es_cover2_load(const char *book, int big, unsigned char *rgb, int *w, int *h) {
     char p[600];
-    if (cache_path(book, 1, "cv2", p, sizeof(p), 0)) return -1;
+    if (cache_path(book, 1, big ? "cv3" : "cv2", p, sizeof(p), 0)) return -1;
     FILE *f = fopen(p, "rb");
     if (!f) return -1;
     unsigned char hdr[8];
@@ -161,15 +161,15 @@ int es_cover2_load(const char *book, unsigned char *rgb, int *w, int *h) {
         *w = hdr[4] | (hdr[5] << 8); *h = hdr[6] | (hdr[7] << 8);
         size_t n = (size_t)*w * (size_t)*h * 3;
         if (*w == 0 && *h == 0) rc = 0;
-        else if (*w > 0 && *h > 0 && *w <= ES_COV2_W && *h <= ES_COV2_H && fread(rgb, 1, n, f) == n) rc = 1;
+        else if (*w > 0 && *h > 0 && *w <= (big ? ES_COV3_W : ES_COV2_W) && *h <= (big ? ES_COV3_H : ES_COV2_H) && fread(rgb, 1, n, f) == n) rc = 1;
     }
     fclose(f);
     return rc;
 }
 
-void es_cover2_save(const char *book, const unsigned char *rgb, int w, int h) {
+void es_cover2_save(const char *book, int big, const unsigned char *rgb, int w, int h) {
     char p[600];
-    if (cache_path(book, 1, "cv2", p, sizeof(p), 1)) return;
+    if (cache_path(book, 1, big ? "cv3" : "cv2", p, sizeof(p), 1)) return;
     unsigned char hdr[8] = {'P', 'E', 'C', '2', 0, 0, 0, 0};
     if (rgb) { hdr[4] = w & 0xFF; hdr[5] = (unsigned char)(w >> 8); hdr[6] = h & 0xFF; hdr[7] = (unsigned char)(h >> 8); }
     fsx_write(p, hdr, sizeof(hdr), rgb, rgb ? (size_t)w * (size_t)h * 3 : 0, 0);

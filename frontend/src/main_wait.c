@@ -14,6 +14,7 @@
 #include "core/recents.h"
 #include "core/sys_hw.h"
 #include "core/wake.h"
+#include "core/pad_test.h"
 #include "shell/shell.h"
 #include "shell/boot_handover.h"
 #include "domains/games/game_overlay_screen.h"
@@ -82,11 +83,12 @@ static void drain(int fd) {
 /* poll() on input + wake; 1 = woken, 0 = timed out. with_wake = 0: worker
  * news does not wake (screen off: mpv frames, covers wait for the light). */
 static int sleep_poll(int timeout_ms, int pwr_fd, int with_wake) {
-    struct pollfd p[4];
+    struct pollfd p[5];
     int n = 0, pad = pad_fd(), jack = main_jack_fd();
     p[n++] = (struct pollfd){pad, POLLIN, 0};
     if (pwr_fd >= 0) p[n++] = (struct pollfd){pwr_fd, POLLIN, 0};
     if (jack >= 0) p[n++] = (struct pollfd){jack, POLLIN, 0};
+    if (pad_test_fd() >= 0) p[n++] = (struct pollfd){pad_test_fd(), POLLIN, 0};   /* "Check the controls" */
     if (with_wake && wake_fd() >= 0) p[n++] = (struct pollfd){wake_fd(), POLLIN, 0};
     int rc = poll(p, (nfds_t)n, timeout_ms);
     if (rc <= 0) return 0;
@@ -97,7 +99,7 @@ static int sleep_poll(int timeout_ms, int pwr_fd, int with_wake) {
 }
 
 static int busy_now(app_ctx_t *shell, int bg_job, Uint32 last_input) {
-    return main_idle_animating() || motion_active() || SDL_GetTicks() - last_input < 2500 || media_session_video_busy() ||
+    return main_idle_animating() || motion_active() || settings_ctrl_frame_ms() == 16 || SDL_GetTicks() - last_input < 2500 || media_session_video_busy() ||
            game_overlay_playing() || bg_job || shell_overlay_modal(shell) || shell_hud_wait_ms(shell) == 0 ||
            settings_net_animating() || settings_usb_animating() || settings_controls_animating() || repeat_active() || main_input_stick_busy() ||
            boot_handover_active() || (shell_current(shell) == DOMAIN_MEDIA && media_screen_viz_visible(shell));
@@ -165,10 +167,11 @@ int main_wait_skip(app_ctx_t *shell, int woke, int dark) {
     int same = have_last && fp == last;
     last = fp;
     have_last = 1;
+    int part;   /* drawn in part last time: once whole before it rests */
     /* Only Home with nothing on top is known to be still between status changes;
      * the lock screen skips its own unchanged frames (lock_frame_same). */
     int ok = !woke && same && shell_current(shell) == DOMAIN_HOME && !lock_active() && !shell_overlay_visible(shell) &&
-             !art_job_running() && !boot_handover_active() && now - full_at < SKIP_MAX_MS;
+             shell_frame_damage(&part) == NULL && !art_job_running() && !boot_handover_active() && now - full_at < SKIP_MAX_MS;
     if (!ok) full_at = now;
     return ok;
 }

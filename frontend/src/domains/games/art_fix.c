@@ -3,6 +3,7 @@
  * skip. Every change is a pocket-scraper command; the UI writes nothing. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/art_fix_priv.h"
+#include "core/open_request.h"
 #include "core/ui.h"
 #include "core/sys_hw.h"
 #include "domains/games/games_cover.h"
@@ -86,7 +87,25 @@ void art_clean_title(const char *stem, char *out, size_t cap) {
     }
 }
 
+const char *fix_no_result(const char **head) {
+    switch (g_fx.rstate) {
+    case RS_EMPTY: *head = "Nothing found"; return "Try fewer words, or the game's original name.";
+    case RS_WAIT:  *head = "Not now"; return "The cover list is busy. Try again later.";
+    case RS_CLOCK: *head = "Wrong date"; return "Set the date and time in Settings first.";
+    default: *head = "No internet"; break;
+    }
+    return art_job_online() ? "Finding covers needs the internet. Wi-Fi is on, but the internet can't be reached. Try again later."
+                            : "Finding covers needs the internet. Connect to Wi-Fi and try again.";
+}
+
 static void open_search_osk(const char *initial) {
+    if (!art_job_online()) {   /* said before a name is typed, not after */
+        if (initial != g_fx.query) snprintf(g_fx.query, sizeof(g_fx.query), "%s", initial);
+        g_fx.ncand = 0;
+        g_fx.rstate = RS_OFFLINE;
+        g_fx.mode = FX_RESULTS;
+        return;
+    }
     char title[96], nm[48];
     art_sys_name(g_fx.g.folder, nm, sizeof(nm));
     snprintf(title, sizeof(title), "Search %s covers", nm);
@@ -218,6 +237,7 @@ int art_fix_action(app_ctx_t *ctx, input_action_t act) {
     if (g_fx.mode == FX_RESULTS) {
         if (act == ACT_BACK) { g_fx.mode = FX_SHEET; art_cmd_cancel(ART_CMD_SEARCH); if (g_fx.direct) art_fix_close(); return 0; }
         if (act == ACT_CTX) { open_search_osk(g_fx.query); return 0; }   /* X: search again */
+        if (g_fx.rstate == RS_OFFLINE && act == ACT_CONFIRM) { open_request_set(DOMAIN_SETTINGS, "wifi", NULL); shell_push(ctx, DOMAIN_SETTINGS); return 0; }
         if (g_fx.rstate != RS_LIST) return 0;
         int was = g_fx.rsel;
         if (ui_list_nav(act, &g_fx.rsel, g_fx.ncand, 5)) { if (g_fx.rsel != was) g_fx.moved = SDL_GetTicks(); }
@@ -264,7 +284,7 @@ int art_fix_poll(app_ctx_t *ctx) {
     size_t len = 0;
     if (art_cmd_take(ART_CMD_SEARCH, &code, &out, &len)) {
         if (code == 0) { parse_results(out); g_fx.rstate = g_fx.ncand ? RS_LIST : RS_EMPTY; g_fx.moved = SDL_GetTicks(); }
-        else g_fx.rstate = code == 6 ? RS_WAIT : RS_OFFLINE;
+        else g_fx.rstate = code == 6 ? RS_WAIT : code == 4 ? RS_CLOCK : RS_OFFLINE;
     }
     if (art_cmd_take(ART_CMD_PREVIEW, &code, &out, &len)) {
         const char *pv = strstr(out, "preview\t");
@@ -314,7 +334,7 @@ int art_fix_poll(app_ctx_t *ctx) {
 
 const char *art_fix_hint(void) {
     if (g_fx.mode == FX_OSK_SEARCH || g_fx.mode == FX_OSK_NAME) return osk_hint();
-    if (g_fx.mode == FX_RESULTS) return g_fx.rstate == RS_LIST ? "[A] use this cover  [X] search again  [B] back" : "[X] search again  [B] back";
+    if (g_fx.mode == FX_RESULTS) return g_fx.rstate == RS_LIST ? "[A] use this cover  [X] search again  [B] back" : g_fx.rstate == RS_OFFLINE ? "[A] Wi-Fi  [X] search again  [B] back" : "[X] search again  [B] back";
     return "[A] select  [B] close";
 }
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Settings -> look -> wallpaper: the picker's buttons (docs/ux/lock-wallpaper.md).
- * Six tabs (yours and five collections); in each, one row of small pictures and
+ * Twelve tabs (yours and eleven collections); in each, one row of small pictures and
  * the focused one large with the clock on it. A looks at it full size (the
  * shell's lock_wall.c, where A uses it), X jumps to a random one, Y opens the
  * options: a new one every day, a photo, plain, and in yours remove. Drawing: settings_wall_draw.c. */
@@ -29,6 +29,11 @@ static void go_tab(int tab) {
     wp.tab = tab;
     wp.moved = SDL_GetTicks();
     load_tab();
+}
+
+static void step_tab(int d) {
+    int pos = wall_tab_pos(wp.tab) + d;
+    if (pos >= 0 && pos < WALL_TAB_N) go_tab(wall_tab_at(pos));
 }
 
 /* Puts the focus on a picture: in the tab on screen when it is there, else in its own. */
@@ -132,8 +137,8 @@ int wallp_on_action(app_ctx_t *ctx, input_action_t act) {
     if ((act == ACT_LEFT && *sel > 0) || (act == ACT_RIGHT && *sel < wp.n - 1)) {
         *sel += act == ACT_RIGHT ? 1 : -1;
         wp.moved = SDL_GetTicks();
-    } else if (act == ACT_L1 || act == ACT_UP) go_tab(wp.tab - 1);
-    else if (act == ACT_R1 || act == ACT_DOWN) go_tab(wp.tab + 1);
+    } else if (act == ACT_L1 || act == ACT_UP) step_tab(-1);
+    else if (act == ACT_R1 || act == ACT_DOWN) step_tab(+1);
     else if (act == ACT_SEC) { wp.sheet = 1; wp.row = wp.armed = 0; }
     else if (act == ACT_CTX) {
         int any = wall_surprise(id);

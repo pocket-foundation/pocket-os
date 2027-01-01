@@ -14,7 +14,7 @@
  * does not change and nothing overlays the lock, shell.c skips the frame (no
  * draw, no blit): the panel is only rewritten when the minute, the battery,
  * the song or its whole-second position changes, or on input. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/clock.h"
 #include "core/draw.h"
 #include "core/kb.h"
@@ -100,11 +100,13 @@ void lock_render(app_ctx_t *ctx, SDL_Renderer *r) {
     int con = ui_console(), hint_y = con ? 688 : 696;
     theme_t wt = *th;   /* on a wallpaper the secondary text takes the full ink */
     const theme_t *card = th;
-    if (lock_wall_draw(r)) { wt.muted = wt.text; th = &wt; }
+    int wall = lock_wall_draw(r);
+    if (wall) { wt.muted = wt.text; th = &wt; if (ui_dots()) lock_dots_ink(&wt); }
     else draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, th->bg);
-    status_line(ctx, r, th);
+    if (!ui_dots()) status_line(ctx, r, th);
 
-    if (lock_mode_code()) {
+    if (ui_dots()) lock_dots_render(ctx, r, th, card, wall);
+    else if (lock_mode_code()) {
         theme_t dt = *th;   /* empty passcode dots must show on a picture */
         if (th == &wt) dt.surface_2 = card->muted;
         lock_code_entry(ctx, r, &dt);
@@ -123,7 +125,7 @@ void lock_render(app_ctx_t *ctx, SDL_Renderer *r) {
     }
     if (pmenu_open()) {   /* the bar every screen has under a dialog: its veil stops there, the picture would stay bright */
         draw_rect(r, 0, KB_CONTENT_H, SCREEN_W, SCREEN_H - KB_CONTENT_H, card->bg);
-        shell_draw_hints(ctx, r, 32, HINTS_Y, SCREEN_W - 32, lock_hint());
+        shell_draw_hints(ctx, r, ui_dots() ? 16 : 32, HINTS_Y, SCREEN_W - 32, lock_hint());
     }
     ctx->theme_idx = saved;
 }
@@ -132,6 +134,7 @@ void lock_render(app_ctx_t *ctx, SDL_Renderer *r) {
 void lock_preview_draw(app_ctx_t *ctx, SDL_Renderer *r, const theme_t *th) {
     theme_t wt = *th;
     wt.muted = wt.text;
+    if (ui_dots()) { lock_dots_ink(&wt); lock_dots_preview(ctx, r, &wt); return; }
     status_line(ctx, r, &wt);
     clock_block(ctx, r, &wt, ui_console() ? 292 : 300, ui_console() ? 208 : 184);
 }

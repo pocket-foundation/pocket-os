@@ -62,16 +62,14 @@ void fix_render_results_big(app_ctx_t *ctx, SDL_Renderer *r) {
     const ui_metrics_t *m = ui_m();
     games_cover_begin_frame();
     char t[160];
+    const char *head = NULL, *msg = g_fx.rstate == RS_LOADING || g_fx.rstate == RS_LIST ? "Searching\xE2\x80\xA6" : fix_no_result(&head);
     if (g_fx.rstate == RS_EMPTY) snprintf(t, sizeof(t), "Nothing found for \"%s\"", g_fx.query);
+    else if (head) snprintf(t, sizeof(t), "%s", head);
     else snprintf(t, sizeof(t), "Results for \"%s\"", g_fx.query);
     int py = panel(r, f, th, t), lx = BX + 32, ly = py + 26 + m->title_px + 20;
     if (g_fx.rstate != RS_LIST) {
         char nm[48];
         art_sys_name(g_fx.g.folder, nm, sizeof(nm));
-        const char *msg = g_fx.rstate == RS_LOADING ? "Searching\xE2\x80\xA6"
-                        : g_fx.rstate == RS_EMPTY ? "Try fewer words, or the game's original name."
-                        : g_fx.rstate == RS_WAIT ? "The cover list is busy. Try again later"
-                        : "Connect to Wi-Fi to search";
         if (g_fx.rstate == RS_LOADING && !g_fx.g.has_list) { snprintf(t, sizeof(t), "Getting the %s cover list\xE2\x80\xA6", nm); msg = t; }
         font_draw_wrapped(f, r, msg, lx, ly, BW - 64, m->secondary_px, m->secondary_px + 10, FONT_REGULAR, th->muted);
         return;

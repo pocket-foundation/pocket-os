@@ -40,7 +40,7 @@ static struct {
 static SDL_Texture *g_icon;      /* a game without a cover: its system's picture */
 static SDL_Renderer *g_r;
 
-static const SDL_Color DARK = {8, 9, 12, 255};
+#define DARK games_reel_ground()   /* the new look: its own background, light or dark */
 
 static void icon_free(void) { if (g_icon) SDL_DestroyTexture(g_icon); g_icon = NULL; }
 
@@ -78,7 +78,7 @@ int games_open_due(void) {
     return O.asked = 1;
 }
 
-void games_open_load_begin(void) { if (O.phase == STANDS) busy_begin(SCREEN_W / 2, DOTS_Y, O.stood + DOTS_MS, DARK, (SDL_Color){241, 239, 245, 255}); }
+void games_open_load_begin(void) { if (O.phase == STANDS) busy_begin(SCREEN_W / 2, DOTS_Y, O.stood + DOTS_MS, DARK, ui_dots() ? theme_console(0)->text : (SDL_Color){241, 239, 245, 255}); }
 
 void games_open_load_end(void) {
     busy_end();

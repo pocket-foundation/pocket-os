@@ -7,6 +7,7 @@
 #include "domains/games/games_index.h"
 #include "domains/games/games_marks.h"
 #include "domains/games/games_rules.h"
+#include "core/home_data.h"
 #include "core/prefs.h"
 
 #include <ctype.h>
@@ -260,6 +261,9 @@ void games_lib_rescan(void) {
     games_time_load();
     games_index_write();
     games_done_apply();
+    int sys = 0;
+    for (int c = 0; c < GAMES_CON_COUNT; ++c) sys += g_cnt[c] > 0;
+    home_fact_set(HOME_GAMES, g_total); home_fact_set(HOME_SYSTEMS, sys);
     games_fav_apply();   /* X on this device wins over gamelist.xml */
 }
 

@@ -2,6 +2,7 @@
 /* Play Time: Y on a game (games_dash.h). One short column about this game. */
 #include "domains/games/games_dash_priv.h"
 #include "core/clock.h"
+#include "core/dkit.h"
 #include "core/kb.h"
 #include "core/ui.h"
 #include "domains/games/games_time.h"
@@ -52,6 +53,12 @@ void games_dash_sheet_render(app_ctx_t *ctx, SDL_Renderer *r) {
     static kb_slide_t slide;
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
+    if (ui_dots()) {
+        dk_row_t v[MAX_ROWS];
+        for (int i = 0; i < g_n; ++i) v[i] = (dk_row_t){.label = g_armed ? ui_ab("Press A again to forget") : g_lab[i], .sub = g_armed ? NULL : g_sub[i], .danger = g_what[i] == DS_FORGET};
+        dk_menu(&(dk_t){r, f, th}, g_title, v, g_n, g_y);
+        return;
+    }
     int con = ui_console(), w = con ? 560 : 448, pad = 24, gy = con ? 12 : 8, ch = con ? ui_px(84) : 60;
     int hp = con ? ui_px(24) : 20, sp = con ? ui_px(20) : 16, lp = con ? ui_px(24) : 18, head = 20 + hp + 8 + sp + 16;
     int top = ui_content_top(), h = head + g_n * ch + (g_n - 1) * gy + pad, x = (SCREEN_W - w) / 2, y = top + (ui_content_bot() - top - h) / 2;

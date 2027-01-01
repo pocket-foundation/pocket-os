@@ -229,6 +229,7 @@ void fs_ops_action(app_ctx_t *ctx, input_action_t act) {
     if (act == ACT_BACK || act == ACT_SEC) { fs_sheet = SHEET_NONE; return; }   /* B or Y (the key that opened it) */
     if (act == ACT_CONFIRM) { exec(ctx, fs_ops_id(fs_ops_sel)); return; }
     int s = fs_ops_sel;
+    if (ui_dots()) { if (act == ACT_UP || act == ACT_DOWN) fs_ops_sel = (s + (act == ACT_UP ? n - 1 : 1)) % n; return; }   /* one column */
     if (act == ACT_LEFT || act == ACT_RIGHT) { s ^= 1; if (s >= n) s = fs_ops_sel; }
     else if (act == ACT_UP)   { s -= 2; if (s < 0) { s = fs_ops_sel + ((n - 1 - fs_ops_sel) / 2) * 2; } }
     else if (act == ACT_DOWN) { s += 2; if (s >= n) s = fs_ops_sel % 2; }

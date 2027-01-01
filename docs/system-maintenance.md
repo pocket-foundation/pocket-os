@@ -251,12 +251,13 @@ folders from a computer.
 
 Shown once, from `shell/first_boot.c`, when `<prefs dir>/setup-done` is
 missing and the card is writable; turned off half way, it comes back. Steps:
-welcome → wi-fi (opens the normal wi-fi
+welcome → look (Console UI, chosen beforehand, or Classic UI; the page turns into the one in focus,
+and each brings its wallpaper: `docs/ux/lock-wallpaper.md`; `scripts/test-setup.sh`) → wi-fi (opens the normal wi-fi
 panel) → date & time (zone list, date and time editors, 24-hour) → buttons
 (which button confirms in PocketOS: `swap_ab` in `settings.conf`, games never see it) → done ("start using
 PocketOS" writes the flag and goes Home). Y skips the whole setup on welcome
 and skips the wi-fi and date & time steps; the other steps already have a choice
-made, so they only offer A / B. B goes back. One progress cue: `step 3 of 5`
+made, so they only offer A / B. Skipping everything leaves Console UI. B goes back. One progress cue: `step 3 of 6`
 (no dots). English only for now. On that boot the wizard replaces
 the clock prompt (`clock_prompt_skip()`); later boots with an unset clock still
 get the prompt. Snapshot mode never writes the flag; `POCKETOS_SETUP=1` forces

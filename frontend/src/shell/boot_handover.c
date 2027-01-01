@@ -2,9 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "shell/boot_handover.h"
 #include "shell/shell_priv.h"
-#include "core/logo.h"
 #include "core/types.h"
-#include "core/ui.h"
 
 #include <math.h>
 #include <signal.h>
@@ -13,10 +11,10 @@
 #include <string.h>
 #include <sys/types.h>
 
-#define HO_WAIT_MS  1500u  /* exit part 1 needs <= 400 + 360 ms; then pocket-boot is told to go */
-#define X2_MS       520.0
+#define HO_WAIT_MS  1500u  /* exit part 1 needs 600 ms; then pocket-boot is told to go */
+#define X2_MS       340.0
 
-enum { ST_OFF = 0, ST_PRERENDER, ST_WAIT, ST_FLY };
+enum { ST_OFF = 0, ST_PRERENDER, ST_WAIT, ST_RISE };
 static int          g_state, g_pid, g_frames;
 static Uint32       g_t0;
 static SDL_Texture *g_home;
@@ -65,12 +63,6 @@ static double bez(double x1, double y1, double x2, double y2, double x) {
     return ((ay * t + by) * t + cy) * t;
 }
 static double seg(double t, double a, double b) { return t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a); }
-static const theme_t *onyx(void) {
-    for (int i = 0; i < THEME_COUNT; ++i)
-        if (THEMES[i].name && strcmp(THEMES[i].name, "Onyx") == 0) return &THEMES[i];
-    return &THEMES[0];
-}
-
 static void finish(void) {
     if (g_home) SDL_DestroyTexture(g_home);
     g_home = NULL;
@@ -83,9 +75,9 @@ static void finish(void) {
 static int prerender(app_ctx_t *ctx, SDL_Renderer *r) {
     g_home = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, SCREEN_W, SCREEN_H);
     if (g_home && SDL_SetRenderTarget(r, g_home) == 0) {
-        ctx->hide_brand = 1;
+        ctx->prerender = 1;
         shell_render(ctx, r);
-        ctx->hide_brand = 0;
+        ctx->prerender = 0;
         SDL_SetRenderTarget(r, NULL);
         SDL_SetTextureBlendMode(g_home, SDL_BLENDMODE_BLEND);
     } else if (g_home) {
@@ -98,29 +90,13 @@ static int prerender(app_ctx_t *ctx, SDL_Renderer *r) {
     return BOOT_HO_HOLD;
 }
 
-/* Exit part 2: the mark flies from its boot-plate spot (scripts/make-bootlogo.py:
- * dark mark PLATE_H px tall, centred, top at PLATE_Y) to the top bar while Home
- * fades in; the dark mark cross-fades to the theme's variant on the way. */
-#define PLATE_Y 262
-#define PLATE_H 172
-static void fly(app_ctx_t *ctx, SDL_Renderer *r, double f) {
-    const theme_t *o = onyx(), *u = app_theme(ctx);
-    double p = bez(.5, 0, .1, 1, seg(f, 0, X2_MS - 40)), py = bez(.3, 0, .1, 1, seg(f, 0, X2_MS - 40));
-    double h = bez(0, 0, .2, 1, seg(f, 60, 400)), brand = bez(.4, 0, .2, 1, seg(f, 340, X2_MS));
-    SDL_SetRenderDrawColor(r, o->bg.r, o->bg.g, o->bg.b, 255);
+/* Exit part 2: pocket-boot left the screen black, Home comes up from it. */
+static void rise(SDL_Renderer *r, double f) {
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
-    if (g_home && h > 0) {
-        SDL_SetTextureAlphaMod(g_home, (Uint8)lround(h * 255));
-        SDL_RenderCopy(r, g_home, NULL, NULL);
-    }
-    SDL_Rect mk, wd;
-    shell_brand_geom(&mk, &wd);
-    int pw = logo_width(LOGO_MARK, PLATE_H), px = (SCREEN_W - pw) / 2;
-    SDL_Rect d = {(int)lround(px + (mk.x - px) * p), (int)lround(PLATE_Y + (mk.y - PLATE_Y) * py),
-                  (int)lround(pw + (mk.w - pw) * p), (int)lround(PLATE_H + (mk.h - PLATE_H) * p)};
-    logo_draw_scaled(r, LOGO_MARK, 1, PLATE_H, &d, 255);
-    if (!logo_is_dark(u)) logo_draw_scaled(r, LOGO_MARK, 0, PLATE_H, &d, (Uint8)lround(h * 255));
-    if (brand > 0) pocket_wordmark_draw(ctx->font, r, u, wd.x, wd.y, wd.h, (Uint8)lround(brand * 255));
+    if (!g_home) return;
+    SDL_SetTextureAlphaMod(g_home, (Uint8)lround(bez(0, 0, .2, 1, seg(f, 0, X2_MS)) * 255));
+    SDL_RenderCopy(r, g_home, NULL, NULL);
 }
 
 int boot_handover_frame(app_ctx_t *ctx, SDL_Renderer *r) {
@@ -132,14 +108,14 @@ int boot_handover_frame(app_ctx_t *ctx, SDL_Renderer *r) {
             if (SDL_GetTicks() - g_t0 < HO_WAIT_MS) return BOOT_HO_HOLD;
             kill((pid_t)g_pid, SIGTERM);   /* stuck: it exits at once, without drawing */
         }
-        g_state = ST_FLY;
+        g_state = ST_RISE;
         g_t0 = SDL_GetTicks();
         /* fall through */
-    case ST_FLY: {
+    case ST_RISE: {
         double f = (double)(SDL_GetTicks() - g_t0);
         if (f >= X2_MS) { finish(); return BOOT_HO_NONE; }
         Uint64 c0 = SDL_GetPerformanceCounter();
-        fly(ctx, r, f);
+        rise(r, f);
         SDL_RenderFlush(r);   /* time the real raster work, not the command batch */
         double ms = (double)(SDL_GetPerformanceCounter() - c0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
         g_draw_ms += ms;

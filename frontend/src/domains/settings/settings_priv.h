@@ -15,7 +15,7 @@ enum { CAT_LOOK = 0, CAT_SOUND, CAT_NET, CAT_APPS, CAT_BUTTONS, CAT_POWER, CAT_L
 typedef enum {
     SID_NONE = 0,
     /* look */
-    SID_WALLPAPER, SID_BRIGHTNESS, SID_TEXT_SIZE, SID_MOTION,
+    SID_WALLPAPER, SID_BRIGHTNESS, SID_MODE, SID_INTERFACE, SID_TEXT_SIZE, SID_MOTION,
     SID_LIGHTS, SID_LIGHT_BRIGHT, SID_LIGHT_SCREENOFF, SID_LIGHT_LOWBATT,
     /* sound */
     SID_VOLUME, SID_BOOST, SID_UI_SOUNDS, SID_BG_MUSIC, SID_GAME_VOL,
@@ -25,7 +25,7 @@ typedef enum {
     SID_RESUME, SID_REWIND, SID_GAME_ART, SID_ACHV, SID_REPEAT, SID_VIDEO_START, SID_VIDEO_OFF,
     SID_BOOK_FONT, SID_BOOK_SIZE, SID_SORT, SID_HIDDEN,
     /* buttons */
-    SID_SWAP_AB, SID_REMAP, SID_HOTKEYS, SID_PORT_BUTTONS, SID_HOME_SHORT, SID_HOME_LONG, SID_SIDE_FN, SID_SIDE_INVERT, SID_STICKS,
+    SID_CHECK, SID_SWAP_AB, SID_REMAP, SID_HOTKEYS, SID_PORT_BUTTONS, SID_HOME_SHORT, SID_HOME_LONG, SID_SIDE_FN, SID_SIDE_INVERT, SID_STICKS,
     /* battery & sleep */
     SID_SCREEN_OFF, SID_CPU, SID_WIFI_PS,
     /* lock & privacy */
@@ -69,6 +69,7 @@ extern const char *const g_cat_names[SET_CAT_COUNT];
 int             set_row_count(void);
 setting_item_t *set_row_at(int i);          /* category order, then the order shown */
 setting_item_t *set_row(set_id_t id);
+int             set_row_shown(const setting_item_t *it);   /* 0 = not in the look of now */
 int             set_cat_rows(int cat);
 setting_item_t *set_cat_item(int cat, int n);
 int             set_row_place(const setting_item_t *it);   /* n of set_cat_item() */

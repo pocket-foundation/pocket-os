@@ -41,14 +41,14 @@ STAMPS="${OUT_DIR}/.push-dev"
 overlay_file() { local o; for o in "${OVERLAYS[1]}" "${OVERLAYS[0]}"; do [ -e "$o/$1" ] && { echo "$o/$1"; return; }; done; }
 
 # package | source folder | installed paths (output/target, relative)
-PKG_TABLE="pocketos-ui|frontend|usr/bin/pocketos-ui usr/share/pocketos/fonts usr/share/pocketos/sounds usr/share/pocketos/logo usr/share/pocketos/wallpapers usr/share/pocketos/system-icons usr/share/pocketos/app-icons usr/share/pocketos/bezels
+PKG_TABLE="pocketos-ui|frontend|usr/bin/pocketos-ui usr/share/pocketos/fonts usr/share/pocketos/sounds usr/share/pocketos/logo usr/share/pocketos/wallpapers usr/share/pocketos/system-icons usr/share/pocketos/app-icons usr/share/pocketos/controls usr/share/pocketos/bezels
 pocket-webd|daemons/pocket-webd|usr/bin/pocket-webd
 pocket-usbnet|daemons/pocket-usbnet|usr/bin/pocket-usbnet usr/lib/modules/4.9.191/extra/u_ether.ko usr/lib/modules/4.9.191/extra/usb_f_ecm.ko
 pocket-scraper|daemons/pocket-scraper|usr/bin/pocket-scraper usr/share/pocket-scraper
 pocket-netfs|daemons/pocket-netfs|usr/bin/pocket-netfs usr/lib/libsmb2.so.1 usr/lib/libsmb2.so.6.1.0
 pocket-inputd|daemons/pocket-inputd|usr/bin/pocket-inputd
 pocket-musicd|daemons/pocket-musicd|usr/bin/pocket-musicd
-pocket-boot|daemons/pocket-boot|usr/bin/pocket-boot usr/share/pocketos/bootlogo.bmp
+pocket-boot|daemons/pocket-boot|usr/bin/pocket-boot
 pocketos-cheats|scripts/pack-cheats.py|usr/share/pocketos/cheats
 pocketos-cedarc|os/package/pocketos-cedarc|usr/lib/cedarc etc/cedarc.conf
 ffmpeg|os/patches/ffmpeg|usr/lib/libavcodec.so.58.134.100
@@ -194,7 +194,7 @@ for f in "${CHANGED[@]}"; do
         usr/bin/pocket-musicd) ACT="${ACT} musicd" ;;
         usr/bin/pocket-webd) ACT="${ACT} webd" ;;
         usr/bin/pocket-usbnet) ACT="${ACT} usbdebug" ;;
-        usr/bin/pocketos-ui|usr/share/pocketos/fonts/*|usr/share/pocketos/sounds/*|usr/share/pocketos/logo/*|usr/share/pocketos/wallpapers/*|usr/share/pocketos/system-icons/*|usr/share/pocketos/app-icons/*|usr/share/pocketos/bezels/*) ACT="${ACT} ui" ;;
+        usr/bin/pocketos-ui|usr/share/pocketos/fonts/*|usr/share/pocketos/sounds/*|usr/share/pocketos/logo/*|usr/share/pocketos/wallpapers/*|usr/share/pocketos/system-icons/*|usr/share/pocketos/app-icons/*|usr/share/pocketos/controls/*|usr/share/pocketos/bezels/*) ACT="${ACT} ui" ;;
         usr/lib/libavcodec.so*|usr/lib/cedarc/*|etc/cedarc.conf) ACT="${ACT} ui" ;;   # video decode
         usr/lib/libSDL2-2.0.so*) ACT="${ACT} ui" ;;   # the UI links SDL2
         usr/libexec/pocketos/pocket-led) ACT="${ACT} led" ;;

@@ -2,6 +2,7 @@
 #include "domains/media/media_sheets.h"
 #include "domains/media/media_session.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/kb.h"
 #include "core/rescan.h"
 #include "core/sprite.h"
@@ -72,7 +73,7 @@ enum { OPT_LIKE, OPT_DISPLAY, OPT_SPEED, OPT_STOP, OPT_QUEUE, OPT_REPEAT, OPT_SL
 /* The same order on both kinds (docs/ux/01-media-apps.md §2.2.1): info, up next,
  * stop, then the kind's own everyday rows; then "more options". Stop is third:
  * on the first screen in both interfaces, never under the opening cursor (R3 is
- * the one-press stop). Videos have no favourite
+ * the one-press stop). Videos have no favorite
  * until it can be kept per file and listed. */
 static const int k_opt_music[] = {OPT_INFO, OPT_QUEUE, OPT_STOP, OPT_ADDPL, OPT_LIKE, OPT_SLEEP,
                                   OPT_VIZ, OPT_DISPLAY, OPT_EQ, OPT_XFADE, OPT_RGAIN, OPT_RESCAN};
@@ -104,7 +105,7 @@ const char *media_option_row(int i, char *val, size_t cap, int *kind) {
     *kind = 0;
     val[0] = '\0';
     switch (opt_id(i)) {
-    case OPT_LIKE:    *kind = 3; snprintf(val, cap, "%s", media_liked_current() ? "On" : "Off"); return "Favourite";
+    case OPT_LIKE:    *kind = 3; snprintf(val, cap, "%s", media_liked_current() ? "On" : "Off"); return "Favorite";
     case OPT_DISPLAY: *kind = 1; kb_sentence(val, cap, media_display_mode_name(media_display_mode_get())); return "Display & visualiser";
     case OPT_SPEED:   snprintf(val, cap, "%.2f\xC3\x97", rates[media_speed_cur()]); return "Speed";
     case OPT_QUEUE: {
@@ -157,7 +158,7 @@ int media_option_icon(int i) {
 static void options_on_action(media_sheet_state_t *st, app_ctx_t *ctx, input_action_t act) {
     int n = media_options_count();
     if (act == ACT_BACK || act == ACT_SEC) { st->kind = MEDIA_SHEET_NONE; return; }   /* Y opened it, Y closes it */
-    if (ui_console()) {
+    if (ui_console() && !ui_dots()) {
         if (act == ACT_LEFT  && (st->opt_sel & 1)) st->opt_sel--;
         if (act == ACT_RIGHT && !(st->opt_sel & 1) && st->opt_sel + 1 < n) st->opt_sel++;
         if (act == ACT_UP    && st->opt_sel >= 2) st->opt_sel -= 2;
@@ -217,7 +218,8 @@ void media_sheet_on_action(media_sheet_state_t *st, app_ctx_t *ctx, input_action
         }
     } else if (st->kind == MEDIA_SHEET_DISPLAY) {
         if (act == ACT_BACK) { close_sub(st); return; }
-        if (act == ACT_UP || act == ACT_DOWN) st->disp_zone = !st->disp_zone;
+        if (ui_dots()) { md_display_nav(st, act); if (act != ACT_CONFIRM) return; }
+        else if (act == ACT_UP || act == ACT_DOWN) st->disp_zone = !st->disp_zone;
         if (st->disp_zone == 0) {
             if (act == ACT_LEFT && st->disp_sel > 0)               st->disp_sel--;
             if (act == ACT_RIGHT && st->disp_sel < DISP_COUNT - 1) st->disp_sel++;
@@ -235,6 +237,14 @@ void media_sheet_on_action(media_sheet_state_t *st, app_ctx_t *ctx, input_action
 
 void media_sheet_render(const media_sheet_state_t *st, app_ctx_t *ctx, SDL_Renderer *r) {
     if (st->kind == MEDIA_SHEET_NONE) return;
+    if (ui_dots()) {
+        if (st->kind == MEDIA_SHEET_EQ) md_eq(st, ctx, r);
+        else if (st->kind == MEDIA_SHEET_INFO) md_info(st, ctx, r);
+        else if (st->kind == MEDIA_SHEET_DISPLAY) md_display(st, ctx, r);
+        else if (st->kind == MEDIA_SHEET_SLEEP) md_sleep(st, ctx, r);
+        else md_options(st, ctx, r);
+        return;
+    }
     if (st->kind == MEDIA_SHEET_EQ)           media_sheet_render_eq(st, ctx, r);
     else if (st->kind == MEDIA_SHEET_INFO)    media_info_render(st, ctx, r);
     else if (st->kind == MEDIA_SHEET_DISPLAY) media_sheet_render_display(st, ctx, r);
@@ -248,7 +258,7 @@ const char *media_sheet_hint(const media_sheet_state_t *st) {
                                            : "[A] Reset  [Up/Down] Move  [B] Close";
     }
     if (st->kind == MEDIA_SHEET_DISPLAY)
-        return "[Up/Down] Section  [Left/Right] Choice  [A] Apply  [B] Close";
+        return ui_dots() ? "[Up/Down] Select  [A] Choose  [B] Close" : "[Up/Down] Section  [Left/Right] Choice  [A] Apply  [B] Close";
     if (st->kind == MEDIA_SHEET_SLEEP)
         return "[Up/Down] Duration  [A] Set Timer  [B] Close";
     if (st->kind == MEDIA_SHEET_OPTIONS)

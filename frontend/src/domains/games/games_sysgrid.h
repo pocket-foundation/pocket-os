@@ -25,3 +25,5 @@ int  games_sysgrid_x_ports(int tab);
 /* Hint bar copy of the shelf. */
 const char *games_sysgrid_hint(int tab);
 void games_sysgrid_render(app_ctx_t *ctx, SDL_Renderer *r, int tab);
+/* The game X starts, for the right end of the hint bar; NULL = none. */
+const char *games_sysgrid_last(const app_ctx_t *ctx, int tab);

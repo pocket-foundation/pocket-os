@@ -104,7 +104,7 @@ static void start(int kind, const char *file) {
 /* Backups shown at once: 5 in modern; console fits what is left above a two-line footer. */
 static int vis_rows(void) {
     if (!ui_console()) return 5;
-    return ui_rows_fit(PNL_Y + PNL_H - 2 * pn_line(pn_body_px()) - 16 - LIST_Y, PNL_ROW_H, ui_m()->row_gap);
+    return ui_rows_fit(PNL_Y + PNL_H - 2 * pn_line(pn_body_px()) - 16 - LIST_Y, PNL_ROW_H, PNL_PITCH - PNL_ROW_H);
 }
 
 void bak_tick(app_ctx_t *ctx) {

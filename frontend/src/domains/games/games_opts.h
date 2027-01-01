@@ -18,7 +18,10 @@ typedef enum {
     GOPT_FIX,            /* fix sheet for the focused game */
     GOPT_ABOUT,          /* about this game (games_about.h) */
     GOPT_COVERS_SYS,     /* the Covers app, on this system */
-    GOPT_VIEW,           /* covers <-> list */
+    GOPT_PICS,           /* how the system is shown (games_view.h): the two it is not */
+    GOPT_LIST,
+    GOPT_BIG,
+    GOPT_PLAY,           /* What to play, of this system (games_suggest.h) */
     GOPT_BIOS,           /* Emulation settings, BIOS files, that system */
     GOPT_COVERS,         /* the Covers app: what is missing, or how far the job is */
     GOPT_BIOS_ALL,       /* Emulation settings, BIOS files: every system, games or not (games_bios_all.c) */

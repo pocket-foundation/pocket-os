@@ -12,7 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static const char *const k_names[RW_COUNT] = {"screen-off", "game-active", "port.pgid"};
+static const char *const k_names[RW_COUNT] = {"screen-off", "game-active", "port.pgid", "pad-test"};
 static char g_dir[200];
 static int  g_fd = -1;
 static int  g_flag[RW_COUNT];

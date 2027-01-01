@@ -17,6 +17,7 @@ static void apply_boost(int v) {
     sys_hw_set_volume(media_mixer_get()->master_vol);
 }
 static void apply_cpu(int v) { sys_hw_set_cpu_profile(v); }
+static void apply_look(int v) { (void)v; set_rows_publish(); }   /* search knows only the rows of this look */
 static void apply_sfx(int v) { sfx_set_level(v); }
 static void apply_hidden(int v) { (void)v; media_session_cmd("RESCAN"); }   /* pocket-musicd rescans the music library */
 static void apply_screen_off(int secs) { idle_set_timeout(secs); }
@@ -31,6 +32,8 @@ typedef struct { set_id_t id; size_t off; void (*apply)(int v); const int *vals;
 #define B(id, field, apply)     {id, offsetof(sys_prefs_t, field), apply, NULL, 0}
 #define BV(id, field, apply, v) {id, offsetof(sys_prefs_t, field), apply, v, (int)(sizeof(v) / sizeof((v)[0]))}
 static const pref_bind_t BINDS[] = {
+    B(SID_INTERFACE, ui_look, apply_look),                 /* read each frame (core/ui.h ui_dots(), core/font.c font_look()) */
+    B(SID_MODE, ui_light, NULL),
     B(SID_TEXT_SIZE, ui_text, NULL),
     B(SID_MOTION, ui_motion, NULL),                  /* core/motion.h */
     B(SID_LIGHTS, led_template, set_lights_apply),   /* the picker saves; here for the factory value */

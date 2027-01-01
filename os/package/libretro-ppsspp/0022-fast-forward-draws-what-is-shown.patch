@@ -1,0 +1,127 @@
+Fast forward: draw only the pictures that are shown
+
+Each run ended at the next vblank, the frame timing held it to 60 a second, and
+every picture was drawn, also those the frontend never showed: in a heavy scene
+fast forward gained nothing. The frontend now says how fast it wants to go
+(RETRO_ENVIRONMENT_GET_THROTTLE_STATE); a run goes on until the next picture to
+show, 20 to 60 a second by how much time is left, and the lists of the frames between are not drawn.
+
+--- a/Core/HLE/sceDisplay.cpp
++++ b/Core/HLE/sceDisplay.cpp
+@@ -558,6 +558,33 @@
+ 	hostFrameStartTime = now;
+ }
+ 
++static std::atomic<float> fastRate;
++static double fastNext, fastDrawn, fastGap;
++
++void __DisplaySetFastForward(float rate) {
++	fastRate = rate;
++}
++
++// Holds the chosen speed, and says whether the next picture can be left out.
++static bool FastForwardTiming(float rate, int vblanks) {
++	const double step = vblanks / rate;
++	double now = time_now_d();
++	fastNext = std::max(fastNext + step, now - step);
++	// With time to spare as many pictures as the screen shows, else fewer and fewer.
++	const bool spare = now < fastNext;
++	fastGap = std::clamp(fastGap + (spare ? -0.001 : 0.001), 1.0 / 66.0, 1.0 / 20.0);
++	if (spare) {
++		WaitUntil(now, std::min(fastNext, now + step), "fast-forward");
++		now = time_now_d();
++	}
++	// The normal timing starts afresh afterwards.
++	lastFrameTime = 0.0;
++	if (now - fastDrawn < fastGap || (!spare && numSkippedFrames < 2))
++		return true;
++	fastDrawn = now;
++	return false;
++}
++
+ // TODO: Should return 59.997?
+ static int FrameTimingLimit() {
+ 	if (!NetworkAllowSpeedControl()) {
+@@ -935,8 +962,9 @@
+ 			time_now_d() - lastFrameTime <= (numVBlanksSinceFlip + 1) * timePerVblank;
+ 	}
+ 
++	const float fast = fastRate;
+ 	if (!g_Config.bSkipBufferEffects) {
+-		postEffectRequiresFlip = duplicateFrames || g_Config.bShaderChainRequires60FPS;
++		postEffectRequiresFlip = fast <= 0.0f && (duplicateFrames || g_Config.bShaderChainRequires60FPS);
+ 	}
+ 
+ 	if (!FrameTimingThrottled()) {
+@@ -951,7 +979,8 @@
+ 	if (!needFlip) {
+ 		// Okay, there's no new frame to draw, game might be sitting in a static loading screen
+ 		// or similar, and not long enough to trigger noRecentFlip. But audio may be playing, so we need to time still.
+-		DoFrameIdleTiming();
++		if (fast <= 0.0f)
++			DoFrameIdleTiming();
+ 		g_frameTiming.ComputePresentMode(draw, false);
+ 		return;
+ 	}
+@@ -1035,7 +1064,10 @@
+ 		scaledTimestep *= (float)framerate / fpsLimit;
+ 	}
+ 	bool skipFrame;
+-	DoFrameTiming(throttle, &skipFrame, scaledTimestep, nextFrame);
++	if (fast > 0.0f)
++		skipFrame = FastForwardTiming(fast, numVBlanksSinceFlip);
++	else
++		DoFrameTiming(throttle, &skipFrame, scaledTimestep, nextFrame);
+ 
+ 	int maxFrameskip = 8;
+ 	const int frameSkipNum = g_Config.iFrameSkip;
+@@ -1043,11 +1075,13 @@
+ 		// 4 here means 1 drawn, 4 skipped - so 12 fps minimum.
+ 		maxFrameskip = frameSkipNum;
+ 	}
++	if (fast > 0.0f)
++		maxFrameskip = 12;
+ 	if (numSkippedFrames >= maxFrameskip || gpu->GetRecorder()->IsActivePending()) {
+ 		skipFrame = false;
+ 	}
+ 
+-	if (throttle && fpsLimit == framerate)
++	if (throttle && fpsLimit == framerate && fast <= 0.0f)
+ 		__PowerNoteFlip(numVBlanksSinceFlip, fbDirty, skipFrame || behindVblank);
+ 	else
+ 		__PowerNoteFlipReset();
+--- a/Core/HLE/sceDisplay.h
++++ b/Core/HLE/sceDisplay.h
+@@ -45,6 +45,9 @@
+ // Called when the CPU starts running for a new host frame. Fast-forward skips flips until a refresh
+ // interval has passed since then.
+ void __DisplayStartHostFrame();
++// Fast forward for a frontend that shows one picture per run: a run goes on until a picture worth showing is there,
++// 20 to 60 a second, and the frames between are not drawn. rate: vblanks a second to aim for, 0 is off.
++void __DisplaySetFastForward(float rate);
+ 
+ // The frame rate throttling is actually aiming for right now, after fast-forward, the alternative
+ // speeds, and the netplay/achievement restrictions have all had their say. 0 means unlimited.
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -46,6 +46,7 @@
+ #include "Core/Core.h"
+ #include "Core/MIPS/MIPS.h"
+ #include "Core/HLE/sceCtrl.h"
++#include "Core/HLE/sceDisplay.h"
+ #include "Core/HLE/sceUtility.h"
+ #include "Core/HLE/__sceAudio.h"
+ #include "Core/HW/MemoryStick.h"
+@@ -1915,6 +1916,12 @@
+       check_variables(PSP_CoreParameter());
+    } else
+       check_dynamic_variables(PSP_CoreParameter());
++
++   {
++      struct retro_throttle_state throttle = {};
++      const bool fast = environ_cb(RETRO_ENVIRONMENT_GET_THROTTLE_STATE, &throttle) && throttle.mode == RETRO_THROTTLE_FAST_FORWARD;
++      __DisplaySetFastForward(fast ? throttle.rate : 0.0f);
++   }
+ 
+    // Process input.
+    retro_input();

@@ -11,13 +11,13 @@ void shell_render_hud(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     int show_osd = osd_is_active(&ctx->osd);
     if (show_osd) osd_render(&ctx->osd, r, ctx->font, th, toast_is_active(&ctx->toast));
-    toast_render(&ctx->toast, r, ctx->font, th, show_osd);
+    toast_render(&ctx->toast, r, ctx->font, th, show_osd, 0);
 }
 
 static Uint32 mix(Uint32 h, Uint32 v) { return (h ^ v) * 16777619u; }
 
 Uint32 shell_hud_stamp(const app_ctx_t *ctx) {
-    Uint32 h = 2166136261u, now = SDL_GetTicks();
+    Uint32 h = 2166136261u, now = motion_now();
     if (osd_is_active(&ctx->osd)) h = mix(mix(mix(h, (Uint32)ctx->osd.kind), (Uint32)ctx->osd.value), (Uint32)ctx->osd.max_val + (ctx->osd.note ? 1000u : 0u));
     if (toast_is_active(&ctx->toast)) {
         const toast_state_t *t = &ctx->toast;

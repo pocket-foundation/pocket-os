@@ -4,6 +4,7 @@
  * of a fixed size plus the picture in 16-bit colour (at most 320 x 288, larger ones lose every second line). The ring is
  * one malloc: memory is only used once moments fill it. */
 #include "domains/games/achv.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_rewind.h"
 #include "domains/games/games_hotkeys.h"
 #include "domains/games/retroarch.h"
@@ -201,19 +202,71 @@ static void age_text(int s, char *out, size_t cap) {
     else snprintf(out, cap, "%u min %u s ago", sec / 60, sec % 60);
 }
 
+static void big(SDL_Renderer *r, int s) {
+    const moment_t *m = &g_m[s];
+    if (g_big_id == m->id) return;
+    if (g_big) SDL_DestroyTexture(g_big);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    g_big = m->w > 0 ? texture(r, s, m->w, m->h) : NULL;
+    g_big_id = m->id;
+}
+
+/* The new look: the moment large, how long ago it was in dots beside it, eight moments and a line of dots under them. */
+static void render_dots(app_ctx_t *ctx, SDL_Renderer *r, int s, float ar) {
+    const SDL_Color black = {0x0C, 0x0C, 0x0D, 255};
+    const int pitch = 127, vis = 8;
+    dk_t k = gd_kit(ctx, r);
+    char num[16];
+    int now = g_sel == g_count - 1, sec = (int)((g_frame - g_m[s].frame + 30) / 60), x0 = 10, w = 748, h = (int)((float)w / ar);
+    gd_page(&k);
+    draw_rrect(r, 6, 6, 748, 561, DK_R, black);
+    if (h > 561) { h = 561; w = (int)((float)h * ar); }
+    SDL_Rect d = {6 + (748 - w) / 2, 6 + (561 - h) / 2, w, h};
+    if (g_big) SDL_RenderCopy(r, g_big, NULL, &d);
+    dots_round(r, (SDL_Rect){6, 6, 748, 561}, DK_R, k.th->bg);
+    dk_tile(&k, (SDL_Rect){766, 6, 252, 561});
+    if (now) dots_text(r, "Now", 892, 76, 8, k.th->text, DOTS_CENTER);
+    else {
+        float p = 17;
+        snprintf(num, sizeof(num), "%d", sec);
+        while (p > 4 && dots_text_w(num, p) > 206) p -= 0.5f;
+        dots_text(r, num, 892, 162 - (int)(p * 6), p, k.th->text, DOTS_CENTER);
+        gd_center(&k, sec == 1 ? "second ago" : "seconds ago", 892, 288, 230, ui_px(24), FONT_SEMIBOLD, k.th->text);
+    }
+    dk_text(&k, now ? "This is where you stopped" : ui_ab("Nothing changes until you press A"), 788, 440, 212, 21, 4, FONT_MEDIUM, k.th->muted);
+
+    int first = gd_first(g_sel, g_count, vis), off = motion_follow(&g_mo, first * pitch, MO_SCROLL);
+    if (g_count < vis) x0 = (SCREEN_W - g_count * pitch) / 2;
+    for (int i = off / pitch; i < g_count; ++i) {
+        int big_one = i == g_sel, tw = big_one ? 125 : 109, tm = big_one ? 94 : 82, th = (int)((float)tw / ar);
+        if (th > tm) { th = tm; tw = (int)((float)th * ar); }
+        SDL_Rect q = {x0 + i * pitch - off + (pitch - tw) / 2, 620 - th / 2, tw, th};
+        if (q.x >= SCREEN_W) break;
+        SDL_Texture *t = thumb(r, slot(i), tw, th);
+        if (t) SDL_RenderCopy(r, t, NULL, &q); else draw_rect(r, q.x, q.y, q.w, q.h, black);
+        dots_round(r, q, 12, k.th->bg);
+        if (!big_one) gd_dim_box(&k, q);
+    }
+    int at = g_count > 1 ? g_sel * 59 / (g_count - 1) : 59;
+    dots_field(r, 8, 680, 60, 1, at + 1, 16.8f, 0.6f, k.th->muted, k.th->track);
+    gd_dots(&k, 8 + (int)((float)at * 16.8f + 0.5f), 680, 1, 1, 0, 1, 16.8f, 0.94f, DOTS_LIVE);
+    gd_hints(ctx, r, "[A] Play from here  [</>] Choose  [L1/R1] Further  [B] Back to now", NULL);
+}
+
 void games_rw_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     if (g_count < 1) return;
+    if (ui_dots()) {
+        const moment_t *m = &g_m[slot(g_sel)];
+        big(r, slot(g_sel));
+        render_dots(ctx, r, slot(g_sel), m->ar > 0.5f && m->ar < 2.5f ? m->ar : 4.0f / 3.0f);
+        return;
+    }
     int s = slot(g_sel), px = ui_label_px(), hint_h = HINTBAR_H, sh = 104, bh = 132, top = SCREEN_H - hint_h - 26 - bh - 46;
     const moment_t *m = &g_m[s];
     float ar = m->ar > 0.5f && m->ar < 2.5f ? m->ar : 4.0f / 3.0f;
     draw_rect(r, 0, 0, SCREEN_W, top, (SDL_Color){0, 0, 0, 255});
-    if (g_big_id != m->id) {
-        if (g_big) SDL_DestroyTexture(g_big);
-        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-        g_big = m->w > 0 ? texture(r, s, m->w, m->h) : NULL;
-        g_big_id = m->id;
-    }
+    big(r, s);
     int h = top, w = (int)((float)h * ar + 0.5f);
     if (w > SCREEN_W) { w = SCREEN_W; h = (int)((float)w / ar); }
     if (g_big) SDL_RenderCopy(r, g_big, NULL, &(SDL_Rect){(SCREEN_W - w) / 2, (top - h) / 2, w, h});

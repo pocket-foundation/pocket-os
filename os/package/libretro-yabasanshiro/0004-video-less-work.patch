@@ -1,0 +1,457 @@
+Video: less work for the same picture.
+
+- Triangles were always cut into 8 x 8 pieces, 15 KB of vertices each. Now a piece for every 8 pixels.
+- 4 bpp sprites: a colour is worked out once for each sprite, not for each pixel.
+- The rotating layer (its own thread) starts before the sprites, on any CPU core, and sleeps instead of spinning.
+- No waiting loop when a frame is early (the frontend keeps the pace), no vertical cell scroll table for OpenGL.
+- A game whose new pictures take longer than a vblank draws just those (every second or third frame), in a steady
+  rhythm that a short stumble does not end. Skipping by the clock alone was uneven, and the frontend lost 2 % of the
+  speed over it.
+
+--- a/yabause/src/vidogl.c
++++ b/yabause/src/vidogl.c
+@@ -602,163 +602,94 @@
+   {
+   case 0:
+   {
+-    // 4 bpp Bank mode
+-    u32 colorBank = cmd->CMDCOLR&0xFFF0;
+-    u16 i;
++    // 4 bpp Bank mode: each of the 16 values is the same for the whole sprite
++    const u32 colorBank = cmd->CMDCOLR&0xFFF0;
++    u32 lut[16];
++    u32 *out = (u32 *)texture->textdata;
++    int i, j, n;
++    for (n = 0; n < 16; n++) {
++      const int colorindex = n | colorBank;
++      if (n == 0 && !SPD) lut[n] = 0;
++      else if (MSB_SHADOW || colorindex == nromal_shadow) lut[n] = VDP1COLOR(1, 0, priority, 1, 0);
++      else if ((colorindex & 0x8000) && (fixVdp2Regs->SPCTL & 0x20)) lut[n] = VDP1COLOR(0, colorcl, priority, 0, VDP1COLOR16TO24(colorindex));
++      else lut[n] = VDP1COLOR(1, colorcl, priority, 0, colorindex);
++    }
+ 
+     for (i = 0; i < sprite->h; i++) {
+-      u16 j;
+-      j = 0;
+       endcnt = 0;
+-      while (j < sprite->w) {
++      for (j = 0; j < sprite->w; j += 2) {
++        int k;
+         dot = T1ReadByte(Vdp1Ram, charAddr & 0x7FFFF);
+-
+-        // Pixel 1
+-        if ( endcnt >= 2) {
+-          *texture->textdata++ = 0;
+-        }else if (((dot >> 4) == 0) && !SPD) *texture->textdata++ = 0x00;
+-        else if (((dot >> 4) == 0x0F) && !END) {
+-          *texture->textdata++ = 0x00;
+-          endcnt++;
+-        }
+-        else if (MSB_SHADOW) {
+-          *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-        }
+-        else if (((dot >> 4) | colorBank) == nromal_shadow) {
+-          *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-        }
+-        else {
+-          int colorindex = ((dot >> 4) | colorBank);
+-          if ((colorindex & 0x8000) && (fixVdp2Regs->SPCTL & 0x20)) {
+-              *texture->textdata++ = VDP1COLOR(0, colorcl, priority, 0, VDP1COLOR16TO24(colorindex));
+-          }else {
+-              *texture->textdata++ = VDP1COLOR(1, colorcl, priority, 0, colorindex);
+-          }
+-        }
+-        j += 1;
+-
+-        // Pixel 2
+-        if (endcnt >= 2) {
+-          *texture->textdata++ = 0;
+-        }else if (((dot & 0xF) == 0) && !SPD) *texture->textdata++ = 0x00;
+-        else if (((dot & 0xF) == 0x0F) && !END) {
+-          *texture->textdata++ = 0x00;
+-          endcnt++;
+-        }
+-        else if (MSB_SHADOW) {
+-          *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-        }
+-        else if (((dot & 0xF) | colorBank) == nromal_shadow) {
+-          *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-        }
+-        else {
+-          int colorindex = ((dot&0x0F) | colorBank);
+-          if ((colorindex & 0x8000) && (fixVdp2Regs->SPCTL & 0x20)) {
+-            *texture->textdata++ = VDP1COLOR(0, colorcl, priority, 0, VDP1COLOR16TO24(colorindex));
+-          }
+-          else {
+-            *texture->textdata++ = VDP1COLOR(1, colorcl, priority, 0, colorindex);
+-          }
+-        }
+-        j += 1;
+         charAddr += 1;
++        for (k = 4; k >= 0; k -= 4) {
++          n = (dot >> k) & 0xF;
++          if (endcnt >= 2) *out++ = 0;
++          else if (n == 0x0F && !END) { *out++ = 0; endcnt++; }
++          else *out++ = lut[n];
++        }
+       }
+-      texture->textdata += texture->w;
++      out += texture->w;
+     }
++    texture->textdata = (void *)out;
+     break;
+   }
+   case 1:
+   {
+-    // 4 bpp LUT mode
+-    u16 temp;
+-    u32 colorLut = cmd->CMDCOLR * 8;
+-    u16 i;
++    // 4 bpp LUT mode: a colour is looked up the first time it is met. A pixel can leave its priority and colour
++    // calculation behind for the next one, so those are kept with it.
++    const u32 colorLut = cmd->CMDCOLR * 8;
++    struct { u32 color; int priority, colorcl; u8 known; } lut[16];
++    u32 *out = (u32 *)texture->textdata;
++    int i, j;
++    memset(lut, 0, sizeof(lut));
+     for (i = 0; i < sprite->h; i++)
+     {
+-      u16 j;
+-      j = 0;
+       endcnt = 0;
+-      while (j < sprite->w)
++      for (j = 0; j < sprite->w; j += 2)
+       {
++        int k;
+         dot = T1ReadByte(Vdp1Ram, charAddr & 0x7FFFF);
+-
+-        if (!END && endcnt >= 2) {
+-          *texture->textdata++ = 0;
+-        }
+-        else if (((dot >> 4) == 0) && !SPD)
+-        {
+-          *texture->textdata++ = 0;
+-        }
+-        else if (((dot >> 4) == 0x0F) && !END) // 6. Commandtable end code
+-        {
+-          *texture->textdata++ = 0;
+-          endcnt++;
+-        }
+-        else {
+-          const int colorindex = T1ReadWord(Vdp1Ram, ((dot >> 4) * 2 + colorLut) & 0x7FFFF);
+-          if ( (colorindex & 0x8000) && MSB_SHADOW) {
+-              *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-          } else if (colorindex != 0x0000) {
+-            if ((colorindex & 0x8000) && (fixVdp2Regs->SPCTL & 0x20)) {
+-              *texture->textdata++ = VDP1COLOR(0, colorcl, 0, 0, VDP1COLOR16TO24(colorindex));
+-            } else {
+-              temp = colorindex;
+-              Vdp1ProcessSpritePixel(fixVdp2Regs->SPCTL & 0xF, &temp, &shadow, &normalshadow, &priority, &colorcl);
+-              if (shadow || normalshadow) {
+-                *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-              } else {
+-                *texture->textdata++ = VDP1COLOR(1, colorcl, priority, 0, temp);
+-              }
+-            }
+-          } else {
+-            *texture->textdata++ = VDP1COLOR(1, colorcl, priority, 0, 0);
+-          }
+-        }
+-
+-        j += 1;
+-
+-        if (!END && endcnt >= 2)
+-        {
+-          *texture->textdata++ = 0x00;
+-        }
+-        else if (((dot & 0xF) == 0) && !SPD)
+-        {
+-          *texture->textdata++ = 0x00;
+-        }
+-        else if (((dot & 0x0F) == 0x0F) && !END)
++        charAddr += 1;
++        for (k = 4; k >= 0; k -= 4)
+         {
+-          *texture->textdata++ = 0x0;
+-          endcnt++;
+-        }
+-        else {
+-          const int colorindex = T1ReadWord(Vdp1Ram, ((dot & 0xF) * 2 + colorLut) & 0x7FFFF);
+-          if ( (colorindex & 0x8000) && MSB_SHADOW )
+-          {
+-             *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
++          const int n = (dot >> k) & 0xF;
++          if (endcnt >= 2 || (n == 0 && !SPD)) *out++ = 0;
++          else if (n == 0x0F && !END) { // 6. Commandtable end code
++            *out++ = 0;
++            endcnt++;
++          }
++          else if (lut[n].known == 2 && lut[n].colorcl == colorcl) *out++ = lut[n].color;
++          else if (lut[n].known == 1) {
++            *out++ = lut[n].color;
++            priority = lut[n].priority;
++            colorcl = lut[n].colorcl;
+           }
+-          else if (colorindex != 0x0000)
+-          {
+-            if ((colorindex & 0x8000) && (fixVdp2Regs->SPCTL & 0x20)) {
+-              *texture->textdata++ = VDP1COLOR(0, colorcl, 0, 0, VDP1COLOR16TO24(colorindex));
+-            } else {
+-              temp = colorindex;
++          else {
++            const int colorindex = T1ReadWord(Vdp1Ram, (n * 2 + colorLut) & 0x7FFFF);
++            if ((colorindex & 0x8000) && MSB_SHADOW) *out++ = VDP1COLOR(1, 0, priority, 1, 0);
++            else if (colorindex == 0x0000) *out++ = VDP1COLOR(1, colorcl, priority, 0, 0);
++            else if ((colorindex & 0x8000) && (fixVdp2Regs->SPCTL & 0x20)) {
++              lut[n].color = VDP1COLOR(0, colorcl, 0, 0, VDP1COLOR16TO24(colorindex));
++              lut[n].colorcl = colorcl;
++              lut[n].known = 2;   // for this colour calculation
++              *out++ = lut[n].color;
++            }
++            else {
++              u16 temp = colorindex;
+               Vdp1ProcessSpritePixel(fixVdp2Regs->SPCTL & 0xF, &temp, &shadow, &normalshadow, &priority, &colorcl);
+-              if (shadow || normalshadow) {
+-                *texture->textdata++ = VDP1COLOR(1, 0, priority, 1, 0);
+-              } else {
+-                *texture->textdata++ = VDP1COLOR(1, colorcl, priority, 0, temp);
+-              }
++              if (shadow || normalshadow) lut[n].color = VDP1COLOR(1, 0, priority, 1, 0);
++              else lut[n].color = VDP1COLOR(1, colorcl, priority, 0, temp);
++              lut[n].priority = priority;
++              lut[n].colorcl = colorcl;
++              lut[n].known = 1;
++              *out++ = lut[n].color;
+             }
+           }
+-          else {
+-            *texture->textdata++ = VDP1COLOR(1, colorcl, priority, 0, 0);
+-          }
+         }
+-        j += 1;
+-        charAddr += 1;
+       }
+-      texture->textdata += texture->w;
++      out += texture->w;
+     }
++    texture->textdata = (void *)out;
+     break;
+   }
+   case 2:
+@@ -3530,8 +3461,7 @@
+ 
+   printf("Vdp2DrawRotationThread\n");
+   while (Vdp2DrawRotationThread_running) {
+-    YabThreadSetCurrentThreadAffinityMask(0x02);
+-    YabThreadLock(g_rotate_mtx);
++    YabThreadLock(g_rotate_mtx);   // on any core: tied to one, it met the emulation there
+     if (Vdp2DrawRotationThread_running == 0) {
+       break;
+     }
+@@ -3556,7 +3486,7 @@
+     curret_rbg->vdp2_sync_flg = RBG_FINIESED;
+     YGL_THREAD_DEBUG("Vdp2DrawRotationThread end %d,%08X\n", curret_rbg->vdp2_sync_flg, curret_rbg->texture.textdata);
+     YabThreadUnLock(g_rotate_mtx);
+-    while (curret_rbg->vdp2_sync_flg == RBG_FINIESED && Vdp2DrawRotationThread_running) YabThreadYield();
++    while (curret_rbg->vdp2_sync_flg == RBG_FINIESED && Vdp2DrawRotationThread_running) YabThreadUSleep(200);
+     YGL_THREAD_DEBUG("Vdp2DrawRotationThread out %d\n", curret_rbg->vdp2_sync_flg);
+ 
+   }
+@@ -3776,7 +3706,7 @@
+ 
+       // Render Reqested But not finied
+       YGL_THREAD_DEBUG("Vdp2RgbTextureSync in %d\n", curret_rbg->vdp2_sync_flg);
+-      while (curret_rbg->vdp2_sync_flg == RBG_REQ_RENDER) YabThreadYield();
++      while (curret_rbg->vdp2_sync_flg == RBG_REQ_RENDER) YabThreadUSleep(50);
+       YabThreadLock(g_rotate_mtx);
+       curret_rbg->vdp2_sync_flg = RBG_TEXTURE_SYNCED;
+       YGL_THREAD_DEBUG("Vdp2RgbTextureSync out %d\n", curret_rbg->vdp2_sync_flg);
+@@ -4499,6 +4429,19 @@
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////
++// The rotating layer is drawn by a thread of its own. Started before the sprites it is ready when the other layers are.
++static int rbg0_may_start = 0;   // between Vdp2DrawStart and Vdp2DrawScreens
++static int rbg0_started = 0;
++
++static void Vdp2StartRBG0(void)
++{
++  if (rbg0_started) return;
++  rbg0_started = 1;
++  YglUpdateColorRam();
++  Vdp2GenerateWindowInfo();
++  Vdp2DrawRBG0();
++}
++
+ void VIDOGLVdp1DrawStart(void)
+ {
+   int i;
+@@ -4517,6 +4460,8 @@
+     sprintf(fname, "ppfp%d.txt", fount);
+     fclose(ppfp);
+     ppfp = fopen(fname, "w");
++
++  if (rbg0_may_start && (Vdp2Regs->TVMD & 0x8000)) Vdp2StartRBG0();
+ }
+   fount++;
+ #endif
+@@ -6097,7 +6042,8 @@
+   YglTMReset(YglTM);
+   YglCacheReset(YglTM);
+   _Ygl->texture_manager = YglTM;
+-
++  rbg0_may_start = 1;
++  rbg0_started = 0;
+ 
+ }
+ 
+@@ -7855,11 +7801,9 @@
+   memcpy(&baseVdp2Regs, fixVdp2Regs, sizeof(Vdp2));
+   fixVdp2Regs = &baseVdp2Regs;
+ 
+-  YglUpdateColorRam();
+-
+-  Vdp2GenerateWindowInfo();
+-
+-  Vdp2DrawRBG0();
++  Vdp2StartRBG0();
++  rbg0_started = 0;
++  rbg0_may_start = 0;
+   FrameProfileAdd("RBG0 end");
+   
+   Vdp2DrawBackScreen();
+--- a/yabause/src/ygles.c
++++ b/yabause/src/ygles.c
+@@ -1872,7 +1872,22 @@
+     }
+   }
+ 
+-  int tess_count = YGL_TESS_COUNT;
++  // As fine as it is big on the screen: a piece for every 8 pixels of the longest edge. Always 8 x 8 pieces was up to
++  // 15 KB of vertices for a polygon of a few pixels.
++  int tess_count;
++  {
++    float longest = 0.0f;
++    int e;
++    for (e = 0; e < 4; e++) {
++      int n = (e + 1) & 3;
++      float ex = fabsf(input->vertices[n * 2] - input->vertices[e * 2]);
++      float ey = fabsf(input->vertices[n * 2 + 1] - input->vertices[e * 2 + 1]);
++      if (ex > longest) longest = ex;
++      if (ey > longest) longest = ey;
++    }
++    if (_Ygl->rwidth > 0 && _Ygl->width > _Ygl->rwidth) longest = longest * _Ygl->rwidth / _Ygl->width;
++    tess_count = longest >= YGL_TESS_COUNT * 8 ? YGL_TESS_COUNT : 1 + (int)(longest / 8.0f);
++  }
+   float s_step = (float)(texv[2].s-texv[0].s)/(float)tess_count;
+   float t_step = (float)(texv[2].t-texv[0].t)/(float)tess_count;
+ 
+--- a/yabause/src/vdp2.cpp
++++ b/yabause/src/vdp2.cpp
+@@ -782,7 +782,8 @@
+     Vdp2Regs->TVSTAT &= ~0x0004;
+     u32 cell_scroll_table_start_addr = (Vdp2Regs->VCSTA.all & 0x7FFFE) << 1;
+     memcpy(Vdp2Lines + yabsys.LineCount, Vdp2Regs, sizeof(Vdp2));
+-    for (i = 0; i < 88; i++)
++    // Only the software renderer looks at these
++    for (i = 0; i < 88 && VIDCore->id == VIDCORE_SOFT; i++)
+     {
+       cell_scroll_data[yabsys.LineCount].data[i] = Vdp2RamReadLong(cell_scroll_table_start_addr + i * 4);
+     }
+@@ -1073,6 +1074,33 @@
+ 
+ 
+ //////////////////////////////////////////////////////////////////////////////
++/* Games with a new VDP1 picture every second or third frame. When such a frame takes longer than a vblank, only
++ * those are drawn: a steady rhythm the frontend can keep, at full speed. Skipping by the clock alone was uneven.
++ * A short stumble (the player is hit: two pictures in a row, then none for a while) does not end it. */
++static struct { int since, gap, same, miss, on, swap; double us; } beat;
++#define BEAT_MISSES 6
++
++void Vdp2FrameTook(u32 us) {   /* one retro_run() */
++  const double frame = yabsys.IsPal ? 20000.0 : 16667.0;
++  if (us > frame * 2) us = (u32)(frame * 2);   /* a stop for loading says nothing */
++  if (beat.swap) beat.us += (us - beat.us) * (us > beat.us ? 0.3 : 0.05);
++  if (!autoframeskipenab || beat.us < frame * 0.75) beat.on = 0;
++  else if (beat.same >= 3 && beat.us > frame * 0.85) beat.on = 1;
++}
++
++static void beat_frame(int swap) {
++  beat.swap = swap;
++  ++beat.since;
++  if (swap) {
++    if (beat.since == beat.gap && beat.gap >= 2) { beat.miss = 0; if (beat.same < 3) ++beat.same; }
++    else if (!beat.on || ++beat.miss > BEAT_MISSES) {
++      beat.gap = beat.since <= 3 ? beat.since : 0;
++      beat.same = beat.miss = beat.on = 0;
++    }
++    beat.since = 0;
++  } else if (beat.since >= (beat.on ? beat.gap * 3 : 4)) beat.same = beat.on = 0;   /* no new pictures: all are drawn again */
++}
++
+ void vdp2VBlankOUT(void) {
+   static int framestoskip = 0;
+   static int framesskipped = 0;
+@@ -1116,6 +1144,8 @@
+   }
+ 
+   pre_swap_frame_buffer = Vdp1External.swap_frame_buffer;
++  beat_frame(Vdp1External.swap_frame_buffer != 0);
++  if (beat.on) skipnextframe = beat.since % beat.gap != 0;   /* a new picture, or one that is overdue */
+ 
+ 
+   if (skipnextframe && (!saved))
+@@ -1221,7 +1251,14 @@
+    //if ((Vdp1Regs->FBCR & 2) && (Vdp1Regs->TVMR & 8))
+    //   Vdp1External.manualerase = 1;
+ 
+-   if ( skipnextframe == 0)
++   if (beat.on)
++   {
++      skipnextframe = framestoskip = framesskipped = 0;   /* decided when the next frame begins */
++      framecount = 0;
++      onesecondticks = 0;
++      lastticks = YabauseGetTicks();
++   }
++   else if ( skipnextframe == 0)
+    {
+       framesskipped = 0;
+ 
+@@ -1248,7 +1285,7 @@
+          framestoskip = 6;
+    }
+    //when in frame advance, disable frame skipping
+-   else if (autoframeskipenab && FrameAdvanceVariable == 0)
++   else if (autoframeskipenab && FrameAdvanceVariable == 0 && !beat.on)
+    {
+       framecount++;
+ 
+@@ -1269,17 +1306,8 @@
+ 
+          // How many frames should we skip?
+          framestoskip = 1;
+-      }else if ((onesecondticks+diffticks) < ((yabsys.OneFrameTime * (u64)framecount) - (yabsys.OneFrameTime / 2)))
+-      {
+-         // Check to see if we need to limit speed at all
+-         for (;;)
+-         {
+-            curticks = YabauseGetTicks();
+-            diffticks = curticks-lastticks;
+-            if ((onesecondticks+diffticks) >= (yabsys.OneFrameTime * (u64)framecount))
+-               break;
+-         }
+       }
++      // No waiting here when it is early: the frontend keeps the pace, and this was a loop that kept the CPU busy.
+ 
+       onesecondticks += diffticks;
+       lastticks = curticks;
+--- a/yabause/src/vdp2.h
++++ b/yabause/src/vdp2.h
+@@ -443,6 +443,7 @@
+ void ToggleRBG0(void);
+ void ToggleFullScreen(void);
+ void EnableAutoFrameSkip(void);
++void Vdp2FrameTook(u32 us);
+ void DisableAutoFrameSkip(void);
+ void VdpResume(void);
+ 

@@ -7,7 +7,7 @@
  * once a second at most (main.c ticks the locked loop at 1 fps, lock_draw.c
  * skips unchanged frames); paused is a static frame. The cover is scaled once
  * into its own texture per song, never per frame. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/draw.h"
 #include "core/kb.h"
 #include "core/sprite.h"
@@ -68,6 +68,8 @@ static SDL_Texture *cover(SDL_Renderer *r, const music_status_t *ms, int sz) {
     snprintf(g_key, sizeof(g_key), "%s", key);
     return g_tex;
 }
+
+SDL_Texture *lock_music_cover(SDL_Renderer *r, int sz) { return cover(r, media_session_status(), sz); }
 
 static void mmss(char *out, size_t cap, int s) {
     if (s < 0) s = 0;

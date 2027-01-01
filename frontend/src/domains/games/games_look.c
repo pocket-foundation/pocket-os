@@ -29,6 +29,7 @@ static const struct { const char *folder; signed char fam, pat; short ratio; } L
     {"wonderswan", FAM_GREY, GPAT_DOTS, 100}, {"wonderswancolor", FAM_BLUE, GPAT_DOTS, 100},
     {"atari2600", FAM_RED, GPAT_STRIPES, 70}, {"atari7800", FAM_GREY, GPAT_DOTS, 70},
     {"atarilynx", FAM_YELLOW, GPAT_STRIPES, 100}, {"psp", FAM_BLUE, GPAT_DOTS, 57}, {"dreamcast", FAM_BLUE, GPAT_STRIPES, 100},
+    {"saturn", FAM_BLUE, GPAT_DOTS, 70},
     {"arcade", FAM_RED, GPAT_DOTS, 70}, {"mame", FAM_GREY, GPAT_STRIPES, 70}, {"fbneo", FAM_RED, GPAT_STRIPES, 70},
     {"neogeo", FAM_BLUE, GPAT_STRIPES, 70}, {"cps1", FAM_GREEN, GPAT_STRIPES, 70},
     {"cps2", FAM_BLUE, GPAT_DOTS, 70}, {"cps3", FAM_GREY, GPAT_DOTS, 70},

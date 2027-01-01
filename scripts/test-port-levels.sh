@@ -9,7 +9,7 @@ if [ "${1:-}" = keys ]; then
     D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; mkdir "$D/run"
     make -s -C frontend OBJDIR="$D/obj" "$D/obj/device/device.h" 2>/dev/null
     I=daemons/pocket-inputd
-    P="$I/port_levels.c $I/port_osd.c $I/port_rest.c $I/port_side.c $I/port_sys.c $I/port_watchdog.c $I/rumble.c $I/side_switch.c"
+    P="$I/port_levels.c $I/port_osd.c $I/port_rest.c $I/port_side.c $I/port_sys.c $I/port_watchdog.c $I/rumble.c $I/pad_test.c $I/side_switch.c"
     F="-std=c11 -Wall -Wextra -Wno-unused-function -I$I -I$D/obj/device"
     cc $F -o "$D/t" scripts/testdata/port-levels-keys.c $P -lm
     cc $F -o "$D/r" scripts/testdata/port-rest-test.c $P $I/i2c_stick.c $I/jack.c $I/gpio_irq.c $I/input_conf.c $I/hotkey.c $I/debounce.c $I/run_watch.c $I/boards/tui-brick-pro.c -lm

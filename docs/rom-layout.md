@@ -29,6 +29,7 @@ Extensions are ES-DE's list for the system, filtered to what the core can load. 
 | `psp` | `ppsspp_libretro` (draws with the GPU) | iso cso chd pbp elf prx |
 | `dreamcast` (also `dc`) | `flycast_libretro` (draws with the GPU) | chd gdi cdi cue m3u elf |
 | `n64` | `mupen64plus_next_libretro` (draws with the GPU) | z64 n64 v64 zip |
+| `saturn` | `yabasanshiro_libretro` (draws with the GPU; needs a BIOS) | ccd chd cue iso mds |
 | `pico8` | `fake08_libretro`, or the user's own PICO-8: `pico8_64` and `pico8.dat` from its Raspberry Pi version in `bios` (`docs/libretro-cores.md`) | p8, png (only carts) |
 | `ngp` / `ngpc` | `mednafen_ngp_libretro` | ngp ngc ngpc npc zip |
 | `wonderswan` / `wonderswancolor` | `mednafen_wswan_libretro` | ws wsc pc2 zip |

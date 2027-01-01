@@ -11,7 +11,7 @@
 #include "core/screen.h"
 #include "domains/settings/settings_ui.h"
 
-enum { CTRL_NONE = 0, CTRL_STICKS, CTRL_REMAP, CTRL_HOTKEYS, CTRL_LIGHTS, CTRL_WALL };   /* lights, wall: pickers in look */
+enum { CTRL_NONE = 0, CTRL_STICKS, CTRL_REMAP, CTRL_HOTKEYS, CTRL_LIGHTS, CTRL_WALL, CTRL_CHECK };   /* lights, wall: pickers in look; check: "Check the controls" (settings_check.h) */
 
 void        settings_ctrl_open(int which);
 int         settings_ctrl_is_open(void);
@@ -20,6 +20,8 @@ void        settings_ctrl_render(app_ctx_t *ctx, SDL_Renderer *r);
 const char *settings_ctrl_hint(void);
 int         settings_ctrl_animating(void);   /* keep-or-revert countdown: keep redrawing */
 int         settings_ctrl_frame_ms(void);    /* live stick view: 33 (wake + frame cap at 30 fps), else 0 */
+int         settings_ctrl_damage(app_ctx_t *ctx, SDL_Rect *out);   /* screen_vtable_t.damage */
+void        settings_ctrl_tick(app_ctx_t *ctx, int visible);   /* each round of the main loop; visible: the screen is lit and nothing lies over it */
 const char *settings_ctrl_summary(int which); /* value shown on the settings row */
 int         settings_ctrl_changed(int which); /* 1 = not as it came (sticks, mapping, shortcuts) */
 const char *settings_ctrl_crumb(void);        /* a panel that fills the screen: its name in the top bar, else NULL */

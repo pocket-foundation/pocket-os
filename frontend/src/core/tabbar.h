@@ -7,6 +7,7 @@
 
 #define TABBAR_TOP_H    52
 #define TABBAR_PILLS_H  44
+#define TABBAR_FIT       8   /* up to here the row gets smaller to fit; with more tabs it moves with the chosen one */
 
 typedef enum {
     TABBAR_TOP = 0,   /* Keybed text tabs at y + 14 (page-level tabs below the top band) */

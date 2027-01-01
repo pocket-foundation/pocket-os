@@ -10,6 +10,7 @@
 #define PRIOR_US    (1e6 / 60.0)   /* until measured (only the grid that sorts the first landings) */
 #define MIN_SAMPLES 240            /* ~4 s of landings before the rate is trusted */
 #define MAX_SLEEP   40000          /* never sleep longer than this for a predicted vblank */
+#define AHEAD       4              /* turns a paced game may be ahead of the panel (pictures that wait) */
 
 static SDL_SpinLock g_lk;
 static Uint64 g_last_t, g_last_n, g_notes;   /* last landing: time, vblank index; landings so far */
@@ -18,6 +19,7 @@ static int    g_samples;
 /* UI thread only */
 static Uint64 g_seen, g_cur;   /* landings at the last frame start; the current frame's vblank */
 static int    g_pace;
+static Uint64 g_off;           /* how far g_cur was ahead of the panel's count when pacing began */
 static SDL_atomic_t g_beat;
 
 Uint64 vblank_now_us(void) {
@@ -77,7 +79,12 @@ void vblank_frame_begin(int queued) {
     }
     if (notes != g_seen || queued) {   /* a pan landed since the last frame began: a real vblank. Or it will. */
         g_seen = notes;
+        /* A turn without a picture finds the landing of an older one: that is no vblank of its own. Without
+         * this the game ran up to 4 % too fast, and its sound piled up until some was thrown away (pops). */
+        Uint64 turn = g_cur + 1 - (g_pace ? g_off : 0);
+        if (g_pace && turn > idx + AHEAD) sleep_to(lt + (Uint64)((double)(turn - AHEAD - ln) * p), now);
         g_cur = idx > g_cur + 1 ? idx : g_cur + 1;
+        if (!g_pace) g_off = g_cur > idx ? g_cur - idx : 0;
         return;
     }
     if (g_pace && idx <= g_cur) {   /* nothing was shown: wait for the next vblank by the clock */
@@ -91,6 +98,7 @@ void vblank_frame_begin(int queued) {
 Uint64 vblank_index(void) { return g_cur; }
 void   vblank_pace(int on) { g_pace = on ? 1 : 0; if (!on) vblank_beat(0); }
 void   vblank_beat(int vblanks) { SDL_AtomicSet(&g_beat, vblanks); }
+int    vblank_beaten(void) { return SDL_AtomicGet(&g_beat) > 1; }
 void   vblank_hold(void) {
     int beat = SDL_AtomicGet(&g_beat);
     if (beat < 2) return;

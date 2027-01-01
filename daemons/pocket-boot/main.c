@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* pocket-boot: the PocketOS boot animation (docs/ux/boot-animation.md).
  *
- * Starts on top of the U-Boot splash (never clears the screen), plays the
- * "lamp test" intro + boot.wav, loops a 4-step pattern until pocketos-ui sends
- * SIGUSR1, plays exit part 1 (ready chord) and exits leaving frame E1; the UI
- * plays exit part 2. Only small dirty regions are redrawn, straight into the
- * visible /dev/fb0 page; the loop runs at 30 fps and sleeps in ppoll().
+ * Starts on top of the U-Boot splash (never clears the screen): "PocketOS" lights
+ * up in a field of dots to boot.wav, waves run through the field until pocketos-ui
+ * sends SIGUSR1, then the dots go and the screen is black; the UI brings Home up.
+ * Only changed cells are written, straight into the visible /dev/fb0 page.
  *
  * Desktop checks:
  *   pocket-boot --dump-frames DIR [--ready MS] [--fps N] [--at 0,300,2200]
  *       simulated clock into an off-screen buffer, PNG frames
+ *       --old: as if another picture was on the screen
  *   pocket-boot --offscreen [--ready MS] [--sound F]
  *       real-time loop into RAM (CPU measurement), exits after X1
  */
@@ -36,7 +36,7 @@
 #include <unistd.h>
 
 /* Audio leaves the dmix buffer late: delay the picture by this much so the
- * mark's relight lands on the glass note (tune on the device, §8). */
+ * last letter lands on the bell (tune on the device, §8). */
 #define BOOT_AV_OFFSET_MS 60.0
 
 static volatile sig_atomic_t g_ready, g_term;
@@ -56,20 +56,20 @@ static double cpu_ms(void) {
 }
 
 typedef struct {
-    const char *plate, *sound, *marker, *pidfile, *dump_dir, *at;
+    const char *sound, *marker, *pidfile, *dump_dir, *at;
     double ready_ms, timeout_s, fps;
-    int offscreen, no_sound;
+    int offscreen, no_sound, old;
 } opts_t;
 
 static int parse(int argc, char **argv, opts_t *o) {
-    *o = (opts_t){"/usr/share/pocketos/bootlogo.bmp", "/usr/share/pocketos/sounds/boot.wav", NULL,
-                  NULL, NULL, NULL, -1, 90, 30, 0, 0};
+    *o = (opts_t){"/usr/share/pocketos/sounds/boot.wav", NULL,
+                  NULL, NULL, NULL, -1, 90, 30, 0, 0, 0};
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "--offscreen")) o->offscreen = 1;
         else if (!strcmp(a, "--no-sound")) o->no_sound = 1;
+        else if (!strcmp(a, "--old")) o->old = 1;
         else if (!v) return -1;
-        else if (!strcmp(a, "--plate")) o->plate = argv[++i];
         else if (!strcmp(a, "--sound")) o->sound = argv[++i];
         else if (!strcmp(a, "--audio-marker")) o->marker = argv[++i];
         else if (!strcmp(a, "--pidfile")) o->pidfile = argv[++i];
@@ -116,19 +116,17 @@ static int dump_frames(const opts_t *o, canvas_t *c) {
     long sumpx = 0, n = 0;
     for (double t = 0;; t += step) {
         if (o->ready_ms >= 0 && t >= o->ready_ms && xs < 0) xs = boot_exit_start(t);
-        boot_state_t s;
-        boot_state(t, xs, &s);
-        int px = s.done ? scene_finish(c) : scene_update(c, &s);
+        int done = xs >= 0 && t >= xs + X1_MS, px = scene_update(c, t, xs);
         sumpx += px; ++n;
         if (px > maxpx) maxpx = px;
-        int want = !at || t + 1e-6 >= next_at || s.done;
+        int want = !at || t + 1e-6 >= next_at || done;
         if (want && (!at || *at)) {
             char path[512];
             snprintf(path, sizeof(path), "%s/t%05d.png", o->dump_dir, (int)lround(t));
             if (png_write_rgb(path, (const uint32_t *)c->mem, c->w, c->h, c->stride / 4) == 0) ++written;
             if (at) { at = strchr(at, ','); at = at ? at + 1 : ""; next_at = *at ? atof(at) : 1e12; }
         }
-        if (s.done || (xs < 0 && t > 20000)) break;
+        if (done || (xs < 0 && t > 20000)) break;
     }
     printf("pocket-boot: %d PNG(s) in %s, %ld frames, avg %ld px, max %d px per frame\n",
            written, o->dump_dir, n, n ? sumpx / n : 0, maxpx);
@@ -138,8 +136,8 @@ static int dump_frames(const opts_t *o, canvas_t *c) {
 int main(int argc, char **argv) {
     opts_t o;
     if (parse(argc, argv, &o) != 0) {
-        fprintf(stderr, "usage: pocket-boot [--plate BMP] [--sound WAV] [--no-sound] [--audio-marker PATH]\n"
-                        "       [--timeout S] [--pidfile PATH] [--offscreen] [--dump-frames DIR]\n"
+        fprintf(stderr, "usage: pocket-boot [--sound WAV] [--no-sound] [--audio-marker PATH]\n"
+                        "       [--timeout S] [--pidfile PATH] [--offscreen] [--old] [--dump-frames DIR]\n"
                         "       [--ready MS] [--fps N] [--at MS,MS,...]\n");
         return 2;
     }
@@ -155,7 +153,8 @@ int main(int argc, char **argv) {
         if (!ram) return 1;
         c = (canvas_t){(uint8_t *)ram, DEV_SCREEN_W * 4, DEV_SCREEN_W, DEV_SCREEN_H, 16, 8, 0, -1};
     }
-    if (scene_init(o.plate, &c) != 0) return 1;
+    if (o.old) for (int i = 0; i < DEV_SCREEN_W * DEV_SCREEN_H && ram; ++i) ram[i] = 0x909090;
+    if (scene_init(&c, on_fb || o.old) != 0) return 1;
     if (o.dump_dir) return dump_frames(&o, &c);
 
     struct sigaction sa;
@@ -188,16 +187,14 @@ int main(int argc, char **argv) {
         int want_exit = g_ready || (o.ready_ms >= 0 && t >= o.ready_ms) ||
                         (o.timeout_s > 0 && now - start > o.timeout_s * 1000.0);
         if (want_exit && xs < 0) xs = boot_exit_start(t);
-        boot_state_t s;
-        boot_state(t, xs, &s);
-        int px = s.done ? scene_finish(&c) : scene_update(&c, &s);
+        int done = xs >= 0 && t >= xs + X1_MS, px = scene_update(&c, t, xs);
         ++frames; sumpx += px;
         if (px > maxpx) maxpx = px;
         double spent = now_ms() - now;
         busy_ms += spent;
-        if (s.done) break;
-        /* 60 fps for the intro and the exit, 30 fps in the loop; idle through the hold. */
-        double period = (t < T_LOOP || xs >= 0) ? 1000.0 / 60 : 1000.0 / 30;
+        if (done) break;
+        /* 60 fps for the exit, 30 fps else: the system is starting at the same time; idle through the hold. */
+        double period = xs >= 0 ? 1000.0 / 60 : 1000.0 / 30;
         double wait = t < 200 ? 200 - t : period - spent;
         if (xs >= 0 && t < xs && xs - t < wait) wait = xs - t;
         if (wait < 1) wait = 1;

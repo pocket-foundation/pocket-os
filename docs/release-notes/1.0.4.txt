@@ -1,12 +1,8 @@
-Nintendo 64: put your games in roms/n64. Many run well, some are too heavy for this handheld
-PICO-8: put carts in roms/pico8 and play. If you bought PICO-8, add your own copy to the bios folder and the games run in it
-RetroAchievements on Nintendo 64, also without Wi-Fi
-Turbo: hold F1 and press a button, and it repeats automatically. To stop turbo, press F1. Its light blinks while turbo is on. Three speeds, kept for each game: in-game menu, Game options, Turbo
-PortMaster has a new, cleaner look, and your ports are on one page called Ports, like every other system
-PlayStation and Dreamcast: L2, R2, L3 and R3 now work in games
-Fast forward is faster in heavy games
-Games that run at 30 or 20 pictures a second move more evenly
-Switch game no longer lists PortMaster games. They stay in Recents
-Companion: Files shows how much space is free on each card, and tells you before an upload that does not fit
-Companion: an upload no longer starts again while the handheld goes to sleep
-A game that can't start closes with a message instead of a strange screen
+Play Nintendo 64 games. Put them in the folder roms/n64. Some heavy games may run slowly
+Play PICO-8 games. Put them in the folder roms/pico8
+Turbo: a button is pressed for you, again and again. Hold F1 and press a button to start it. Press F1 to stop it
+Earn RetroAchievements in Nintendo 64 games
+Ports now show their covers on one tidy page, and PortMaster has a cleaner look
+PlayStation and Dreamcast games can now use L2, R2, L3 and R3
+Fast forward is faster in heavy games, and many games move more smoothly
+Sending files from your phone or computer: you now see how much space is left on the card

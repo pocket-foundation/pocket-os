@@ -18,6 +18,7 @@
 #   pocket-led battery ok|low|critical low-battery state ("low battery lights")
 #   pocket-led sleep | wake            suspend: always dark; wake re-applies
 #   pocket-led off                     dark now (state kept; next apply restores)
+#   pocket-led test                    all dark and ready: the UI writes the lights ("Check the controls") until the next state
 #   pocket-led identify                zone test for the colour-order check (~30 s)
 #
 # leds.conf (written by the UI; unknown keys ignored):
@@ -27,6 +28,7 @@
 #   duration=ms      breath period
 #   screen_off=off|dim|keep
 #   low_batt=none|red_pulse|red_steady|amber|dim|off
+#   blink_scale=0..60  brightness of a blinking key while the lights are off
 
 A=/sys/class/led_anim
 ROOT="${POCKET_FILES_ROOT:-/mnt/SD1}"
@@ -50,6 +52,7 @@ FRAME_LSHOULDER="18 19"   # follows F1
 FRAME_RSHOULDER="20 21"   # follows F2
 
 LOW_SCALE=10        # red / amber warning brightness (of 60)
+TURBO=FFB000        # a blinking key while the lights are off: the yellow of the turbo mark
 BREATH_PID=/run/pocketos/led-breath.pid
 BREATH_STEP_MS=40   # 25 frames a second
 BREATH_FLOOR=25     # % of full at the bottom of a breath
@@ -124,7 +127,9 @@ blink_start() {   # f1|f2 colours...
     breath_stop
     led=$FRAME_F1; [ "$1" = f2 ] && led=$FRAME_F2
     shift
-    a=$(frame_str "$@"); b=$(echo "$a" | awk -v k="$led" '{ $(k + 1) = "000000"; print }')
+    a=$(frame_str "$@")
+    [ "$1$2$5" = 000000000000000000 ] && a=$(echo "$a" | awk -v k="$led" '{ for (i = 1; i <= NF; i++) if (i != k + 1) $i = "000000"; print }')   # alone: the shoulder stays dark
+    b=$(echo "$a" | awk -v k="$led" '{ $(k + 1) = "000000"; print }')
     setsid sh -c 'trap "exit 0" TERM
         while :; do echo "$2 " > "$3"; sleep 0.13; echo "$1 " > "$3"; sleep 0.13; done' \
         sh "$a" "$b" "$A/frame_hex" </dev/null >/dev/null 2>&1 &
@@ -136,6 +141,15 @@ blink_start() {   # f1|f2 colours...
 # effect_enable is 0 (read from trimui_ledc_run_thread in the vendor kernel).
 send_on()  { w anim_frames_enable 0; w effect_enable 1; }
 send_off() { sleep 0.1; w anim_frames_enable 1; w effect_enable 0; }   # after the last frame went out
+
+# Lights off, but turbo is on (the owner, 2026-12-31): its key blinks all the same, and nothing else is lit.
+blink_alone() {   # f1|f2 scale
+    send_on
+    w max_scale "$2"
+    zones_off
+    k=000000
+    if [ "$1" = f2 ]; then blink_start f2 $k $k $k $TURBO $k; else blink_start f1 $k $k $TURBO $k $k; fi
+}
 
 dark() {
     breath_stop
@@ -164,7 +178,7 @@ state_set() {   # key value
 apply() {
     breath_stop
     colors="000000 000000 000000 000000 000000"; scale=0; effect=4; duration=3000
-    screen_off=off; low_batt=red_pulse
+    screen_off=off; low_batt=red_pulse; blink_scale=20
     if [ -r "$CONF" ]; then
         while IFS='=' read -r k v; do
             case "$k" in
@@ -174,10 +188,12 @@ apply() {
                 duration) duration="$v" ;;
                 screen_off) screen_off="$v" ;;
                 low_batt) low_batt="$v" ;;
+                blink_scale) blink_scale="$v" ;;
             esac
         done < "$CONF"
     fi
     case "$scale" in ''|*[!0-9]*) scale=0 ;; esac
+    case "$blink_scale" in ''|*[!0-9]*) blink_scale=20 ;; esac
     case "$duration" in ''|*[!0-9]*) duration=3000 ;; esac
     [ "$scale" -gt 60 ] && scale=60
     case "$effect" in 2|4) ;; *) effect=4 ;; esac
@@ -185,6 +201,8 @@ apply() {
     [ "$(state_get sleep 0)" = 1 ] && { dark; return; }
     screen=$(state_get screen on)
     batt=$(state_get battery ok)
+    blink=$(state_get blink 0)
+    [ "$screen" = on ] || blink=0
 
     # Low battery first: a red / amber warning shows even with the screen off
     # (that is when a glance at the LEDs matters) and even if the template is off.
@@ -197,21 +215,25 @@ apply() {
                 w max_scale $LOW_SCALE
                 zones_off
                 frame $c $c $c $c $c
+                [ "$blink" != 0 ] && { blink_start "$blink" $c $c $c $c $c; return; }
                 [ "$e" = 2 ] && [ "$(state_get screen on)" = on ] && breath_start $c $c $c $c $c $d
                 return ;;
-            off) dark; return ;;
+            off) scale=0 ;;
             dim) [ "$scale" -gt 4 ] && scale=4 ;;
         esac
     fi
     if [ "$screen" = off ]; then
         case "$screen_off" in
             keep) ;;
-            dim) scale=$(( scale / 3 )); [ "$scale" -lt 2 ] && scale=2 ;;
+            dim) [ "$scale" -gt 0 ] && { scale=$(( scale / 3 )); [ "$scale" -lt 2 ] && scale=2; } ;;
             *) dark; return ;;
         esac
     fi
     [ "$colors" = "000000 000000 000000 000000 000000" ] && scale=0
-    [ "$scale" -le 0 ] && { dark; return; }
+    if [ "$scale" -le 0 ]; then
+        if [ "$blink" != 0 ]; then blink_alone "$blink" "$blink_scale"; else dark; fi
+        return
+    fi
 
     set -- $colors
     send_on
@@ -219,8 +241,7 @@ apply() {
     zones_off
     set -- "${1:-000000}" "${2:-000000}" "${3:-000000}" "${4:-000000}" "${5:-000000}"
     frame "$@"
-    b=$(state_get blink 0)
-    [ "$b" != 0 ] && [ "$screen" = on ] && { blink_start "$b" "$@"; return; }
+    [ "$blink" != 0 ] && { blink_start "$blink" "$@"; return; }
     # Screen off: breathe holds the steady colour (no loop while the screen is off).
     [ "$effect" = 2 ] && [ "$screen" = on ] && breath_start "$@" "$duration"
 }
@@ -278,7 +299,8 @@ case "$1" in
     sleep) state_set sleep 1; dark ;;
     wake) state_set sleep 0; apply ;;
     off) dark ;;
+    test) breath_stop; send_on; zones_off; frame 000000 000000 000000 000000 000000; w max_scale 40 ;;
     identify) identify ;;
-    *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 exit 0

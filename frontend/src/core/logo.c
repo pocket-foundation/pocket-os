@@ -144,13 +144,6 @@ int logo_draw(SDL_Renderer *r, logo_part_t part, int dark, int x, int y, int h, 
     return w;
 }
 
-void logo_draw_scaled(SDL_Renderer *r, logo_part_t part, int dark, int base_h, const SDL_Rect *dst, Uint8 alpha) {
-    entry_t *e = get(r, part, dark, base_h);
-    if (!e || !dst || !alpha) return;
-    SDL_SetTextureAlphaMod(e->tex, alpha);
-    SDL_RenderCopy(r, e->tex, NULL, dst);
-}
-
 int pocket_logo_draw(SDL_Renderer *r, const theme_t *th, int x, int y, int h) {
     return logo_draw(r, LOGO_MARK, logo_is_dark(th), x, y, h, 255);
 }

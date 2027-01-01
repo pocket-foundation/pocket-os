@@ -9,6 +9,7 @@
 #include "domains/media/media_browse_priv.h"
 #include "domains/media/media_library.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/fun.h"
 #include "core/icons.h"
 #include "core/sprite.h"
@@ -84,7 +85,7 @@ static void draw_empty(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
                     NULL, -1, m ? "SD1 / music · MP3 FLAC WAV OGG Opus M4A AAC" : "SD1 / videos · MKV MP4 WebM AVI MOV");
     else if (g_v.liked_list)
         media_empty(r, f, th, 176, APPICON_MUSIC, "0 tracks", "No liked songs yet",
-                    "Press Y on a song, then turn on favourite.", NULL, -1, "Music / Playlists");
+                    "Press Y on a song, then turn on favorite.", NULL, -1, "Music / Playlists");
     else if (g_v.pl >= 0) {
         char t[160];
         snprintf(t, sizeof(t), "%.120s is empty", g_v.drill_name ? g_v.drill_name : "This playlist");
@@ -114,6 +115,7 @@ static int             g_last_tab = -1, g_last_music = -1;
 void media_browse_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
     build();
+    if (ui_dots()) { md_lib_render(ctx, r, &g_v, g_v.is_music ? k_mtabs : k_vtabs, g_v.is_music ? MTAB_COUNT : VTAB_COUNT); return; }
     char right[96];
     tabs_right(right, sizeof(right));
     kb_tabs(r, f, th, LX, KB_TABS_Y, 960, g_v.is_music ? k_mtabs : k_vtabs, g_v.is_music ? MTAB_COUNT : VTAB_COUNT,
@@ -181,7 +183,7 @@ static const char *hint_raw(void) {
 /* B leaves the library (Home, or the screen that opened it) except inside a music group. */
 const char *media_browse_hint(const app_ctx_t *ctx) {
     build();
-    const char *h = hint_raw();
+    const char *h = ui_dots() ? md_hint(hint_raw()) : hint_raw();
     return g_v.is_music && g_v.drill_name ? h : shell_hint_home(ctx, h);
 }
 
@@ -201,7 +203,7 @@ const char *media_browse_meta(const app_ctx_t *ctx) {
     (void)ctx;
     static char m[32];
     build();
-    if (g_v.cnt <= 0) return g_v.is_music ? "SD1 / music" : "SD1 / videos";
-    snprintf(m, sizeof(m), "%d / %d", *g_v.sel + 1, g_v.cnt);
+    if (g_v.cnt <= 0) return ui_dots() ? "" : g_v.is_music ? "SD1 / music" : "SD1 / videos";
+    snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", *g_v.sel + 1, g_v.cnt);
     return m;
 }

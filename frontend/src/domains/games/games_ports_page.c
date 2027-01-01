@@ -2,6 +2,7 @@
 /* The one page Ports shows instead of its wall (games_ports.h): PortMaster is not there yet, is on its way, or could
  * not be fetched, and then why, in words, with what to do about it (docs/portmaster-mock.html). */
 #include "domains/games/games_ports.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_pm_install.h"
 #include "domains/games/games_sysart.h"
 #include "core/dev_mode.h"
@@ -115,13 +116,39 @@ static const char *phase_text(const pmi_status_t *st, char *out, size_t cap) {
 
 /* ---- the page ---- */
 
+/* The new look: how far it is as a hundred dots, the state as a word in dots. Fills the page. */
+static void dots(const dk_t *k, const page_t *p, const pmi_status_t *st, int running) {
+    const theme_t *th = k->th;
+    const int x = 40, w = 566;
+    char t[64];
+    int down = !strcmp(st->phase, "downloading"), pct = !running ? (games_ports_failed() ? st->pct : 0) : down ? st->pct : !st->phase[0] || !strcmp(st->phase, "connecting") ? 0 : 100;
+    gd_page(k);
+    dk_tile(k, (SDL_Rect){6, 6, 628, 692});
+    dk_tile(k, (SDL_Rect){646, 6, 372, 692});
+    int y = 56 + dk_say(k, p->title, x - 2, 56, w, 6.4f, 4.6f, 2, th->text) + 30;
+    const char *body = p->body ? p->body : games_ports_asks() ? "What is here so far will be deleted." : "Free games made for handhelds. You can leave this page, it goes on.";
+    y += dk_text(k, body, x, y, w, 22, 5, FONT_SEMIBOLD, th->muted) + 20;
+    if (running) {
+        snprintf(t, sizeof(t), "%d%%", pct);
+        dots_text(k->r, t, x - 2, 360, 13, th->text, DOTS_LEFT);
+        dk_text(k, phase_text(st, t, sizeof(t)), x, 540, w, 22, 1, FONT_SEMIBOLD, th->muted);
+    } else {
+        if (!launcher_port_display_ready()) dk_text(k, "This build has no graphics driver for ports, so they can't start.", x, y, w, 20, 3, FONT_MEDIUM, th->muted);
+        gd_choice(k, (SDL_Rect){24, 680 - ui_px(76), 592, ui_px(76)}, p->key, 1);
+    }
+    gd_dots(k, 660, 40, 10, 10, 0, 100, 34.4f, 0.72f, th->track);
+    if (pct > 0) gd_dots(k, 660, 40, 10, 10, 0, pct, 34.4f, 0.76f, running ? th->text : th->muted);
+    if (running && down && pct < 100) gd_dots(k, 660, 40, 10, 10, pct, pct + 1, 34.4f, 0.84f, DOTS_LIVE);
+    dk_art(k, "parcel", 832, 546, 7.6f);
+}
+
 void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int w, int h) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     const pmi_status_t *st = pm_install_status();
     int cx = x + w / 2, lh = ui_px(32), running = pm_install_running();
     y += h > 480 ? 52 : 8;
-    games_sysart_draw(r, games_ports_con(), (SDL_Rect){cx - ICON / 2, y + (ICON_BOX - ICON) / 2, ICON, ICON});
+    if (!ui_dots()) games_sysart_draw(r, games_ports_con(), (SDL_Rect){cx - ICON / 2, y + (ICON_BOX - ICON) / 2, ICON, ICON});
     y += ICON_BOX + 24;
     page_t p = {"Get PortMaster", "Free games made for handhelds. 25 MB, needs Wi-Fi.", "Get PortMaster"};
     if (running) p = (page_t){games_ports_asks() ? "Stop the download?" : "Getting PortMaster", NULL, NULL};
@@ -129,6 +156,7 @@ void games_ports_render_panel(app_ctx_t *ctx, SDL_Renderer *r, int x, int y, int
     else if (games_ports_pm_installed()) p = (page_t){"No ports yet", "Open PortMaster to get free games. Needs Wi-Fi.", "Open PortMaster"};
     static const char *said;
     if (p.title != said) fprintf(stderr, "[ports] page: %s\n", said = p.title);   /* the log, and scripts/test-ports.sh */
+    if (ui_dots()) { dk_t k = {r, f, th}; dots(&k, &p, st, running); return; }
     y = centred(r, f, p.title, cx, y, ui_px(32), ui_px(40), FONT_BOLD, th->text);
     if (running) {
         char t[64];

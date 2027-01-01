@@ -312,7 +312,7 @@ static void render(app_ctx_t *ctx, SDL_Renderer *r) {
 /* B: "up" inside a folder, else "back" when a screen opened Photos, else "home". */
 static const char *hint_text(const app_ctx_t *ctx) {
     if (phv_open) return NULL;
-    if (ph_sheet && !pht_ask) return "[Arrows] Move   [A] Choose   [B] Close";
+    if (ph_sheet && !pht_ask) return ui_dots() ? "[A] Choose   [B] Close" : "[Arrows] Move   [A] Choose   [B] Close";
     static char h[96];
     if (ph_trash) return pht_ask ? "[Left/Right] Choose   [A] OK   [B] Cancel" : ph_count ? "[A] View   [X] Put back   [Y] Options   [B] Back" : "[B] Back";
     const char *b = g_depth ? "[B] Up" : shell_has_return(ctx) ? "[B] Back" : "[B] Home";
@@ -327,8 +327,8 @@ static const char *hint_text(const app_ctx_t *ctx) {
 static const char *hint_meta(const app_ctx_t *ctx) {
     (void)ctx; static char m[32];
     if (phv_open || ph_count <= 0) return NULL;
-    if (ph_truncated) snprintf(m, sizeof(m), "%d / %d \xC2\xB7 first %d", ph_sel + 1, ph_count, PH_MAX_ENTRIES);   /* a longer folder */
-    else snprintf(m, sizeof(m), "%d / %d", ph_sel + 1, ph_count);
+    if (ph_truncated) snprintf(m, sizeof(m), ui_dots() ? "%d of %d, first %d" : "%d / %d \xC2\xB7 first %d", ph_sel + 1, ph_count, PH_MAX_ENTRIES);   /* a longer folder */
+    else snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", ph_sel + 1, ph_count);
     return m;
 }
 
@@ -347,10 +347,12 @@ static void on_return(app_ctx_t *ctx, domain_id_t from) {
     if (ph_pick) { ph_pick = 0; ph_sheet = 0; reset_root(); load_dir(NULL); }
 }
 
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
+
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_PHOTOS, .name = "Photos", .on_enter = on_enter, .on_return = on_return,
     .on_action = on_action, .render = render, .hint_text = hint_text,
-    .breadcrumb = breadcrumb, .modal_open = modal_open, .hint_meta = hint_meta,
+    .breadcrumb = breadcrumb, .modal_open = modal_open, .hint_meta = hint_meta, .bare = bare,
 };
 
 const screen_vtable_t *photos_screen_vtable(void) { return &g_vtable; }

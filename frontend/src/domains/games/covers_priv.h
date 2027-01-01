@@ -59,6 +59,7 @@ int  cov_cover_path(const char *folder, const char *rel, char *out, size_t cap);
 void cov_main_draw(app_ctx_t *ctx, SDL_Renderer *r);
 void cov_main_scroll(int d);         /* Up / Down while a job exists */
 void cov_draw_shutdown(void);
+SDL_Texture *cov_newest(SDL_Renderer *r, const char **name);   /* the cover that came last, square; NULL = none yet */
 /* A square picture box: the file whole on a flat fill, or the system's badge. */
 void cov_thumb(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect q, int rad, const char *path, int con);
 /* A scrolling list both looks share; row() draws the contents of one row. */

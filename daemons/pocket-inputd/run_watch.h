@@ -3,10 +3,11 @@
  *   <run>/screen-off   the UI turned the screen off: stop reading the sticks
  *   <run>/game-active  an in-process game is playing: quicker idle stick rate
  *   <run>/port.pgid    a PortMaster port runs (port_watchdog.c)
+ *   <run>/pad-test     "Check the controls" is open (pad_test.c)
  * <run> = $POCKET_RUN_DIR or /run/pocketos. */
 #pragma once
 
-enum { RW_SCREEN_OFF = 0, RW_GAME, RW_PORT, RW_COUNT };
+enum { RW_SCREEN_OFF = 0, RW_GAME, RW_PORT, RW_PADTEST, RW_COUNT };
 
 /* Returns the inotify fd for poll(), or -1 (then run_watch_refresh() stats). */
 int  run_watch_open(void);

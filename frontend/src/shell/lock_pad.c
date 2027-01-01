@@ -3,7 +3,7 @@
  * lock_screen.c). Dots: empty = small tonal disc, entered = a larger ink disc;
  * a wrong code turns them red and shakes them sideways (the only motion, on
  * input only). Two disc sizes, so the AA corner cache stays small. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/draw.h"
 #include "core/kb.h"
 #include "core/lock.h"
@@ -84,6 +84,7 @@ void lock_setup_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (lock_wall_edit_open()) { lock_wall_edit_render(ctx, r); return; }
     int step = lock_setup_step();
     if (!step) return;
+    if (ui_dots()) { lock_dots_setup(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     const ui_metrics_t *m = ui_m();
     font_ctx_t *f = ctx->font;

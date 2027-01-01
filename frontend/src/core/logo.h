@@ -27,10 +27,6 @@ int logo_width(logo_part_t part, int h);
  * opacity `alpha`. Returns the drawn width (0: asset missing, nothing drawn). */
 int logo_draw(SDL_Renderer *r, logo_part_t part, int dark, int x, int y, int h, Uint8 alpha);
 
-/* Animation path: stretches the cached `base_h` texture into `dst` at draw
- * time (no new cache entry per frame). */
-void logo_draw_scaled(SDL_Renderer *r, logo_part_t part, int dark, int base_h, const SDL_Rect *dst, Uint8 alpha);
-
 /* The mark in the theme's variant, `h` px tall at (x, y). Returns its width. */
 int pocket_logo_draw(SDL_Renderer *r, const theme_t *th, int x, int y, int h);
 

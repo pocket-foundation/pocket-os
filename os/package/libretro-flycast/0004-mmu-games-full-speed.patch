@@ -1,0 +1,1153 @@
+Games that use the memory unit (Windows CE) at full speed
+
+Blocks are linked, other jumps go through a table per address space, memory accesses take 5
+instructions and save registers only before an exception. CD music no longer keeps the sound on the
+sh4 thread. How and why: docs/dreamcast-performance.md.
+
+diff --git a/core/hw/aica/aica.cpp b/core/hw/aica/aica.cpp
+index d9e6eec..4c7d947 100644
+--- a/core/hw/aica/aica.cpp
++++ b/core/hw/aica/aica.cpp
+@@ -189,16 +189,13 @@ void sync() {
+ 	sound.sync();
+ }
+ 
+-bool onSoundThread() {
+-	return soundThread;
+-}
+-
+ static int AicaUpdate(int tag, int cycles, int jitter, void *arg)
+ {
+ 	// An interrupt that the arm7 program raises itself (SCPU) may be up to a batch late.
+ 	// The others are periodic or end something and must be on time.
+ 	constexpr u32 SCPU = 1 << 5;
+-	if ((MCIEB->full & ~SCPU) == 0 && cdda.status != cdda_t::Playing && settings.platform.isConsole()
++	sgc::cddaSampleDue();
++	if ((MCIEB->full & ~SCPU) == 0 && settings.platform.isConsole()
+ 			&& config::ThreadedRendering && !config::GGPOEnable)
+ 	{
+ 		sound.add();
+diff --git a/core/hw/aica/aica_if.h b/core/hw/aica/aica_if.h
+index e52ed47..9a33aab 100644
+--- a/core/hw/aica/aica_if.h
++++ b/core/hw/aica/aica_if.h
+@@ -19,7 +19,6 @@ void timeStep();
+ // The sound cpu and the sound generator may run behind on their own thread: must be called before
+ // the sound memory, the sound registers or the state are accessed from elsewhere
+ void sync();
+-bool onSoundThread();
+ void serialize(Serializer& ser);
+ void deserialize(Deserializer& deser);
+ 
+diff --git a/core/hw/aica/sgc_if.cpp b/core/hw/aica/sgc_if.cpp
+index 6630dc0..080b7f8 100755
+--- a/core/hw/aica/sgc_if.cpp
++++ b/core/hw/aica/sgc_if.cpp
+@@ -18,6 +18,7 @@
+     (https://gitlab.com/kode54/highly_theoretical)
+  */
+ 
++#include <atomic>
+ #include "sgc_if.h"
+ #include "aica.h"
+ #include "aica_if.h"
+@@ -1552,6 +1553,24 @@ void vmuBeep(int on, int period)
+ constexpr int CDDA_SIZE = 2352 / 2;
+ static s16 cdda_sector[CDDA_SIZE];
+ static u32 cdda_index = CDDA_SIZE;
++// The disc is read by the sh4 thread, when the sample that needs it is due. That sample may be computed later
++// on the sound thread, but never more than one sector later.
++static s16 cdda_next[2][CDDA_SIZE];
++static std::atomic<u32> cdda_read;
++static u32 cdda_used;
++static u32 cdda_due = CDDA_SIZE;
++
++void cddaSampleDue()
++{
++	if (cdda_due >= CDDA_SIZE)
++	{
++		cdda_due = 0;
++		const u32 n = cdda_read.load(std::memory_order_relaxed);
++		libCore_CDDA_Sector(cdda_next[n % 2]);
++		cdda_read.store(n + 1, std::memory_order_release);
++	}
++	cdda_due += 2;
++}
+ 
+ void AICA_Sample()
+ {
+@@ -1568,11 +1587,10 @@ void AICA_Sample()
+ 	if (cdda_index >= CDDA_SIZE)
+ 	{
+ 		cdda_index = 0;
+-		if (onSoundThread())
+-			// Not used when a track is playing
+-			memset(cdda_sector, 0, sizeof(cdda_sector));
++		if (cdda_used != cdda_read.load(std::memory_order_acquire))
++			memcpy(cdda_sector, cdda_next[cdda_used++ % 2], sizeof(cdda_sector));
+ 		else
+-			libCore_CDDA_Sector(cdda_sector);
++			memset(cdda_sector, 0, sizeof(cdda_sector));
+ 	}
+ 	s32 EXTS0L = cdda_sector[cdda_index];
+ 	s32 EXTS0R = cdda_sector[cdda_index+1];
+@@ -1736,6 +1754,8 @@ void deserialize(Deserializer& deser)
+ 	beep.deserialize(deser);
+ 	deser >> cdda_sector;
+ 	deser >> cdda_index;
++	cdda_due = cdda_index;
++	cdda_used = cdda_read;
+ 	midiSendBuffer.clear();
+ 	if (deser.version() >= Deserializer::V28)
+ 	{
+diff --git a/core/hw/aica/sgc_if.h b/core/hw/aica/sgc_if.h
+index 4414144..66bf949 100644
+--- a/core/hw/aica/sgc_if.h
++++ b/core/hw/aica/sgc_if.h
+@@ -5,6 +5,7 @@ namespace aica::sgc
+ {
+ 
+ void AICA_Sample();
++void cddaSampleDue();	// before each sample, on the sh4 thread
+ 
+ void WriteChannelReg(u32 channel, u32 reg, int size);
+ 
+diff --git a/core/hw/sh4/dyna/blockmanager.cpp b/core/hw/sh4/dyna/blockmanager.cpp
+index 7b09516..f0d7c3f 100644
+--- a/core/hw/sh4/dyna/blockmanager.cpp
++++ b/core/hw/sh4/dyna/blockmanager.cpp
+@@ -61,8 +61,10 @@ static void bm_ClearReturn(const RuntimeBlockInfo *block)
+ 	p_sh4rcb->returnCache[(pc >> 1) % RETURN_CACHE_SIZE] = { 1, nullptr };	// pc is never odd
+ }
+ 
+-static void bm_ClearReturns()
++void bm_ClearReturns()
+ {
++	if (p_sh4rcb == nullptr)
++		return;
+ 	for (ReturnCacheEntry& e : p_sh4rcb->returnCache)
+ 		e = { 1, nullptr };
+ }
+@@ -165,6 +167,19 @@ DynarecCodeEntryPtr DYNACALL bm_GetCodeByVAddr(u32 addr)
+ 	return bm_GetCode(paddr);
+ }
+ 
++// Full mmu: the code for addr, which is remembered for the next jump to it
++DynarecCodeEntryPtr DYNACALL bm_GetCodeForJump(u32 addr)
++{
++	DynarecCodeEntryPtr code = bm_GetCodeByVAddr(addr);
++	if (code != ngen_FailedToFindBlock && Sh4cntx.pc == addr)
++	{
++		RuntimeBlockInfoPtr block = bm_GetBlock((void *)code);
++		if (block && block->full_mmu && block->vaddr == addr)
++			mmuJumpSlot(addr) = { addr, (u8 *)code + MMU_LINK_ENTRY };
++	}
++	return code;
++}
++
+ // addr must be a physical address
+ // This returns an executable address
+ RuntimeBlockInfoPtr DYNACALL bm_GetBlock(u32 addr)
+@@ -268,6 +283,7 @@ void bm_DiscardBlock(RuntimeBlockInfo* block)
+ 	verify((void*)bm_GetCode(block_ptr->addr) == CC_RW2RX((void*)block_ptr->code));
+ 	FPCA(block_ptr->addr) = ngen_FailedToFindBlock;
+ 	bm_ClearReturn(block_ptr.get());
++	mmuJumpForget(block_ptr->vaddr);
+ 
+ 	if (block_ptr->temp_block)
+ 		all_temp_blocks.erase(block_ptr);
+@@ -342,7 +358,7 @@ void bm_ResetCache()
+ {
+ 	sh4Dynarec->reset();
+ 	addrspace::bm_reset();
+-	bm_ClearReturns();
++	mmuJumpFlush();
+ 
+ 	for (const auto& it : blkmap)
+ 	{
+@@ -382,6 +398,7 @@ void bm_ResetCache()
+ 
+ void bm_ResetTempCache(bool full)
+ {
++	mmuJumpFlush();
+ 	if (!full)
+ 	{
+ 		for (const auto& block : all_temp_blocks)
+diff --git a/core/hw/sh4/dyna/blockmanager.h b/core/hw/sh4/dyna/blockmanager.h
+index 31db6a2..bd454b0 100644
+--- a/core/hw/sh4/dyna/blockmanager.h
++++ b/core/hw/sh4/dyna/blockmanager.h
+@@ -28,6 +28,8 @@ struct RuntimeBlockInfo
+ 	u32 host_opcodes;	// set by host code generator, optional
+ 	bool has_fpu_op;
+ 	bool temp_block;
++	bool no_link;		// full mmu: goes to temporary blocks, which can't be linked
++	bool full_mmu;		// compiled for the full mmu: the block starts with a check of its virtual address
+ 	u32 blockcheck_failures;
+ 
+ 	u32 BranchBlock; //if not 0xFFFFFFFF then jump target
+@@ -79,6 +81,14 @@ void bm_DiscardBlock(RuntimeBlockInfo* block);
+ void bm_Reset();
+ void bm_ResetCache();
+ void bm_ResetTempCache(bool full);
++void bm_ClearReturns();
++DynarecCodeEntryPtr DYNACALL bm_GetCodeForJump(u32 addr);
++// Size of the check of the virtual address. Blocks that are known to be right are entered behind it.
++constexpr u32 MMU_LINK_ENTRY = 5 * 4;
++// May a block at from go to one at to directly? Within a page (or unmapped) both are mapped the same way.
++static inline bool mmuLinkable(u32 from, u32 to) {
++	return (from >> 12) == (to >> 12) || ((from >> 30) == 2 && (to >> 30) == 2);
++}
+ void bm_Periodical_1s();
+ 
+ void bm_Init();
+diff --git a/core/hw/sh4/dyna/driver.cpp b/core/hw/sh4/dyna/driver.cpp
+index 84e1021..dd5e98c 100644
+--- a/core/hw/sh4/dyna/driver.cpp
++++ b/core/hw/sh4/dyna/driver.cpp
+@@ -114,6 +114,8 @@ bool RuntimeBlockInfo::Setup(u32 rpc,fpscr_t rfpu_cfg)
+ 	BlockType = BET_SCL_Intr;
+ 	has_fpu_op = false;
+ 	temp_block = false;
++	full_mmu = false;
++	no_link = false;
+ 	
+ 	vaddr = rpc;
+ 	if (vaddr & 1)
+@@ -292,10 +294,35 @@ void* DYNACALL rdv_LinkBlock(u8* code,u32 dpc)
+ 			Sh4cntx.pc = rbi->NextBlock;
+ 	}
+ 
++	const u32 target = Sh4cntx.pc;
+ 	DynarecCodeEntryPtr rv = findOrCompile();  // Returns rx ptr
+ 
+ 	if (mmu_enabled())
++	{
++		if (rv == nullptr)
++			// The address isn't mapped: to the exception handler
++			return (void *)bm_GetCodeByVAddr(Sh4cntx.pc);
++		// Nothing if there was an exception. Temporary blocks go away without telling the others.
++		if (stale_block || Sh4cntx.pc != target || !rbi->full_mmu || rbi->temp_block || Sh4cntx.CpuRunning == 0
++				|| !mmuLinkable(rbi->vaddr, target) || bm_GetBlock(code) != rbi)
++			return (void *)rv;
++		RuntimeBlockInfoPtr next = bm_GetBlock((void *)rv);
++		if (!next || !next->full_mmu || next->vaddr != target)
++			return (void *)rv;
++		if (next->temp_block)
++		{
++			rbi->no_link = true;
++			rbi->Relink();
++			return (void *)rv;
++		}
++		if (rbi->BranchBlock == target && bcls != BET_CLS_Dynamic)
++			rbi->pBranchBlock = next.get();
++		if (rbi->NextBlock == target)
++			rbi->pNextBlock = next.get();
++		next->AddRef(rbi);
++		rbi->Relink();
+ 		return (void *)rv;
++	}
+ 	if (!stale_block)
+ 	{
+ 		if (bcls == BET_CLS_Dynamic && !isReturn)
+diff --git a/core/hw/sh4/dyna/ssa_regalloc.h b/core/hw/sh4/dyna/ssa_regalloc.h
+index 717934a..47890bf 100644
+--- a/core/hw/sh4/dyna/ssa_regalloc.h
++++ b/core/hw/sh4/dyna/ssa_regalloc.h
+@@ -30,7 +30,7 @@
+ 
+ #define ssa_printf(...) DEBUG_LOG(DYNAREC, __VA_ARGS__)
+ 
+-template<typename nreg_t, typename nregf_t, bool AllocVec2 = false>
++template<typename nreg_t, typename nregf_t, bool AllocVec2 = false, bool LazyMemFlush = false>
+ class RegAlloc
+ {
+ public:
+@@ -100,6 +100,11 @@ public:
+ 			AllocSourceReg(op->rs1);
+ 			AllocSourceReg(op->rs2);
+ 			AllocSourceReg(op->rs3);
++			unsaved_regs.clear();
++			if (LazyMemFlush && mmu_enabled() && isGuardedAccess(op))
++				for (auto const& reg : reg_alloced)
++					if (reg.second.dirty)
++						unsaved_regs.emplace_back(reg.first, reg.second.host_reg);
+ 			// Hard flush vector ops destination regs
+ 			// Note that this is incorrect if a reg is both src (scalar) and dest (vec). However such an op doesn't exist.
+ 			if (op->rd.is_reg() && op->rd.count() > MaxVecSize)
+@@ -124,6 +129,24 @@ public:
+ 		ssa_printf("%08x  %s gregs %zd fregs %zd", block->vaddr + op->guest_offs, op->dissasm().c_str(), host_gregs.size(), host_fregs.size());
+ 	}
+ 
++	struct UnsavedReg
++	{
++		UnsavedReg(Sh4RegType reg, u32 host_reg) : reg(reg), host_reg(host_reg) {}
++		Sh4RegType reg;
++		u32 host_reg;
++	};
++	// LazyMemFlush: the registers that must be saved before the current memory access may raise an exception
++	const std::vector<UnsavedReg>& unsavedRegs() const {
++		return unsaved_regs;
++	}
++	void SaveReg(const UnsavedReg& r)
++	{
++		if (IsFloat(r.reg))
++			Writeback_FPU(r.reg, (nregf_t)r.host_reg);
++		else
++			Writeback(r.reg, (nreg_t)r.host_reg);
++	}
++
+ 	void OpEnd(shil_opcode* op)
+ 	{
+ 		for (Sh4RegType reg : pending_flushes)
+@@ -409,6 +432,24 @@ private:
+ 		}
+ 	}
+ 
++	static bool isGuardedAccess(const shil_opcode *op) {
++		return op->op == shop_readm || op->op == shop_writem;
++	}
++
++	// LazyMemFlush: would an exception of a memory access miss this value if its register is given up now?
++	bool NeededByException(Sh4RegType reg)
++	{
++		for (size_t i = opnum; i < block->oplist.size(); i++)
++		{
++			shil_opcode* op = &block->oplist[i];
++			if (isGuardedAccess(op))
++				return true;
++			if (DefsReg(op, reg, true) || DefsReg(op, reg, false))
++				return false;
++		}
++		return false;
++	}
++
+ 	bool NeedsWriteBack(Sh4RegType reg, u32 version)
+ 	{
+ 		for (size_t i = opnum + 1; i < block->oplist.size(); i++)
+@@ -416,7 +457,7 @@ private:
+ 			shil_opcode* op = &block->oplist[i];
+ 			// if a subsequent op needs all or some regs flushed to mem
+ 			// TODO we could look at the ifb op to optimize what to flush
+-			if (op->op == shop_ifb || (mmu_enabled() && (op->op == shop_readm || op->op == shop_writem || op->op == shop_pref)))
++			if (op->op == shop_ifb || (mmu_enabled() && (isGuardedAccess(op) ? !LazyMemFlush : op->op == shop_pref)))
+ 				return true;
+ 			if (op->op == shop_sync_sr && (/*reg == reg_sr_T ||*/ reg == reg_sr_status || (reg >= reg_r0 && reg <= reg_r7)
+ 					|| (reg >= reg_r0_Bank && reg <= reg_r7_Bank)))
+@@ -436,7 +477,7 @@ private:
+ 		}
+ #if HOST_CPU == CPU_ARM64
+ 		// Not a real register, and the end of the block uses w29 instead (rec_arm64.cpp)
+-		if (reg == reg_pc_dyn && !mmu_enabled())
++		if (reg == reg_pc_dyn)
+ 			return false;
+ #endif
+ 
+@@ -550,6 +591,8 @@ private:
+ 				reg_alloced[spilled_reg].write_back = true;
+ 		}
+ 		verify(spilled_reg != Sh4RegType::NoReg);
++		if (LazyMemFlush && mmu_enabled() && reg_alloced[spilled_reg].dirty && NeededByException(spilled_reg))
++			reg_alloced[spilled_reg].write_back = true;
+ 
+ 		if (source)
+ 			FlushReg(spilled_reg, true);
+@@ -662,6 +705,7 @@ private:
+ 	std::deque<nreg_t> host_gregs;
+ 	std::deque<nregf_t> host_fregs;
+ 	std::vector<Sh4RegType> pending_flushes;
++	std::vector<UnsavedReg> unsaved_regs;
+ 	std::map<Sh4RegType, reg_alloc> reg_alloced;
+ 	int opnum = 0;
+ 
+diff --git a/core/hw/sh4/modules/ccn.cpp b/core/hw/sh4/modules/ccn.cpp
+index ae5003b..a401938 100644
+--- a/core/hw/sh4/modules/ccn.cpp
++++ b/core/hw/sh4/modules/ccn.cpp
+@@ -29,7 +29,10 @@ static void CCN_PTEH_write(u32 addr, u32 value)
+ 	temp.reg_data = value & 0xfffffcff;
+ #ifdef FAST_MMU
+ 	if (temp.ASID != CCN_PTEH.ASID)
++	{
+ 		mmuAddressLUTFlush(false);
++		mmuJumpSwitch(temp.ASID);
++	}
+ #endif
+ 
+ 	CCN_PTEH = temp;
+diff --git a/core/hw/sh4/modules/fastmmu.cpp b/core/hw/sh4/modules/fastmmu.cpp
+index c161a88..b542fed 100644
+--- a/core/hw/sh4/modules/fastmmu.cpp
++++ b/core/hw/sh4/modules/fastmmu.cpp
+@@ -189,6 +189,7 @@ bool UTLB_Sync(u32 entry)
+ 	lru_address = tlb_entry.Address.VPN << 10;
+ 
+ 	cache_entry(tlb_entry);
++	mmuJumpFlush();
+ 
+ 	if (!mmu_enabled())
+ 	{
+@@ -333,5 +334,6 @@ void mmu_flush_table()
+ 	lru_entry = nullptr;
+ 	flush_cache();
+ 	mmuAddressLUTFlush(true);
++	mmuJumpFlush();
+ }
+ #endif 	// FAST_MMU
+diff --git a/core/hw/sh4/modules/mmu.cpp b/core/hw/sh4/modules/mmu.cpp
+index af9de30..dec98f2 100644
+--- a/core/hw/sh4/modules/mmu.cpp
++++ b/core/hw/sh4/modules/mmu.cpp
+@@ -460,7 +460,7 @@ void mmu_set_state()
+ }
+ 
+ #ifdef FAST_MMU
+-u32 mmuAddressLUT[0x100000];
++alignas(64) MmuTables mmuTables { {}, mmuTables.jump[0] };
+ #endif
+ 
+ void MMU_init()
+@@ -483,7 +483,7 @@ void MMU_init()
+ #ifdef FAST_MMU
+ 	// pre-fill kernel memory
+ 	for (u32 vpn = std::size(mmuAddressLUT) / 2; vpn < std::size(mmuAddressLUT); vpn++)
+-		mmuAddressLUT[vpn] = vpn << 12;
++		mmuAddressLUT[vpn] = mmuAddressEntry(vpn << 12, vpn << 12);
+ #endif
+ }
+ 
+diff --git a/core/hw/sh4/modules/mmu.h b/core/hw/sh4/modules/mmu.h
+index a7d3206..95d9ce2 100644
+--- a/core/hw/sh4/modules/mmu.h
++++ b/core/hw/sh4/modules/mmu.h
+@@ -3,6 +3,8 @@
+ #include "hw/sh4/sh4_mmr.h"
+ #include "hw/sh4/dyna/ngen.h"
+ 
++void bm_ClearReturns();
++
+ //Translation Types
+ //Opcode read
+ #define MMU_TT_IREAD 0
+@@ -118,7 +120,68 @@ void mmu_TranslateSQW(u32 adr, u32* out);
+ 
+ #ifdef FAST_MMU
+ // maps 4K virtual page number to physical address
+-extern u32 mmuAddressLUT[0x100000];
++// followed by the code of the blocks that were jumped to, by virtual address (rec_arm64.cpp).
++// Only valid until the mapping or the address space changes, like the addresses.
++struct MmuJump
++{
++	u64 vaddr;	// not a code address: empty
++	void *code;	// behind the check of the address
++};
++constexpr u32 MMU_JUMPS = 4096;
++constexpr u32 MMU_JUMP_TABLES = 4;	// Windows CE switches between a few address spaces, 900 times a second
++struct MmuTables
++{
++	u64 _pad[7];
++	MmuJump *jumps;		// of the current address space, must be just before address
++	u32 address[0x100000];
++	MmuJump jump[MMU_JUMP_TABLES][MMU_JUMPS];
++	int owner[MMU_JUMP_TABLES];
++};
++extern MmuTables mmuTables;
++static constexpr u32 (&mmuAddressLUT)[0x100000] = mmuTables.address;
++
++// What to add to a virtual address in a page. 0 is not known.
++static inline u32 mmuAddressEntry(u32 vaddr, u32 paddr)
++{
++#if HOST_CPU == CPU_ARM64
++	// gives the offset of the memory from the context. Never 0: pages don't start like that
++	static_assert((sizeof(Sh4Context) & 0xfff) != 0);
++	return (paddr & 0x1ffff000) + (u32)sizeof(Sh4Context) - (vaddr & ~0xfff);
++#else
++	return paddr & ~0xfff;
++#endif
++}
++
++static inline MmuJump& mmuJumpSlot(u32 vaddr) {
++	return mmuTables.jumps[(vaddr >> 1) % MMU_JUMPS];
++}
++
++// The address space changed
++static inline void mmuJumpSwitch(u32 asid)
++{
++	const u32 i = asid % MMU_JUMP_TABLES;
++	if (mmuTables.owner[i] != (int)asid)
++	{
++		memset(mmuTables.jump[i], 0xff, sizeof(mmuTables.jump[i]));
++		mmuTables.owner[i] = asid;
++	}
++	mmuTables.jumps = mmuTables.jump[i];
++	bm_ClearReturns();
++}
++
++static inline void mmuJumpFlush()
++{
++	for (int& owner : mmuTables.owner)
++		owner = -1;
++	mmuJumpSwitch(CCN_PTEH.ASID);
++}
++
++static inline void mmuJumpForget(u32 vaddr)
++{
++	for (auto& table : mmuTables.jump)
++		if (table[(vaddr >> 1) % MMU_JUMPS].vaddr == vaddr)
++			table[(vaddr >> 1) % MMU_JUMPS].vaddr = ~0ull;
++}
+ 
+ static inline void mmuAddressLUTFlush(bool full)
+ {
+@@ -154,7 +217,7 @@ static inline u32 DYNACALL mmuDynarecLookup(u32 vaddr, u32 write, u32 pc)
+ 	}
+ #ifdef FAST_MMU
+ 	if (vaddr >> 31 == 0)
+-		mmuAddressLUT[vaddr >> 12] = paddr & ~0xfff;
++		mmuAddressLUT[vaddr >> 12] = mmuAddressEntry(vaddr, paddr);
+ #endif
+ 
+ 	return paddr;
+diff --git a/core/rec-ARM64/arm64_regalloc.h b/core/rec-ARM64/arm64_regalloc.h
+index 4b74fbb..629f048 100644
+--- a/core/rec-ARM64/arm64_regalloc.h
++++ b/core/rec-ARM64/arm64_regalloc.h
+@@ -37,7 +37,7 @@ static eFReg alloc_fregs[] = { S8, S9, S10, S11, S12, S13, S14, S15, (eFReg)-1 }
+ 
+ class Arm64Assembler;
+ 
+-struct Arm64RegAlloc : RegAlloc<eReg, eFReg, ALLOC_F64>
++struct Arm64RegAlloc : RegAlloc<eReg, eFReg, ALLOC_F64, true>
+ {
+ 	Arm64RegAlloc(Arm64Assembler *assembler) : assembler(assembler) {}
+ 
+diff --git a/core/rec-ARM64/rec_arm64.cpp b/core/rec-ARM64/rec_arm64.cpp
+index 32005b6..a56a7eb 100644
+--- a/core/rec-ARM64/rec_arm64.cpp
++++ b/core/rec-ARM64/rec_arm64.cpp
+@@ -17,6 +17,7 @@
+     along with reicast.  If not, see <https://www.gnu.org/licenses/>.
+  */
+ 
++#include <functional>
+ #include <deque>
+ #include "types.h"
+ 
+@@ -71,6 +72,7 @@ static DynaCode *arm64_no_update;
+ static DynaCode *arm64_intc_front;	// in front of each block
+ static DynaCode *arm64_sq_write;
+ static DynaCode *arm64_exit_block;
++static DynaCode *arm64_mmu_jump;	// full mmu: to the block at w29
+ static DynaCode *blockCheckFail;
+ static DynaCode *checkBlockAddr;
+ static DynaCode *checkBlockFpu;
+@@ -124,6 +126,13 @@ static void do_sqw_mmu_no_ex(u32 addr, Sh4Context *ctx, u32 pc)
+ 	}
+ }
+ 
++// For code that goes on with its virtual address after the page has been looked up
++static u32 mmuFillAddress(u32 vaddr, u32 write, u32 pc)
++{
++	mmuDynarecLookup(vaddr, write, pc);
++	return vaddr;
++}
++
+ class Arm64Assembler : public MacroAssembler
+ {
+ 	typedef void (MacroAssembler::*Arm64Op_RRO)(const Register&, const Register&, const Operand&);
+@@ -294,7 +303,7 @@ public:
+ 		//printf("REC-ARM64 compiling %08x\n", block->addr);
+ 		jitWriteProtect(codeBuffer, false);
+ 		this->block = block;
+-		Label sched_slow, cycles_remaining;
++		Label sched_slow;
+ 		if (!mmu_enabled())
+ 		{
+ 			// End of the time slice: rarely taken, so out of the way in front of the block
+@@ -305,8 +314,8 @@ public:
+ 		}
+ 		CheckBlock(force_checks, block);
+ 		
+-		if (!mmu_enabled())
+-			dropBranchCopy(block);
++		block->full_mmu = mmu_enabled();
++		dropBranchCopy(block);
+ 		// run register allocator
+ 		regalloc.DoAlloc(block);
+ 
+@@ -321,12 +330,13 @@ public:
+ 		else
+ 		{
+ 			Ldr(w1, sh4_context_mem_operand(&sh4ctx.cycle_counter));
+-			Cmp(w1, 0);
+-			B(&cycles_remaining, pl);
+-			Mov(w0, block->vaddr);
+-			GenCall(arm64_intc_sched);
+-			Mov(w1, w0);
+-			Bind(&cycles_remaining);
++			SlowPath& sp = addSlowPath([this, block]() {
++				Mov(w0, block->vaddr);
++				GenCall(arm64_intc_sched);
++				Mov(w1, w0);
++			});
++			Tbnz(w1, 31, &sp.start);
++			Bind(&sp.back);
+ 			Sub(w1, w1, block->guest_cycles);
+ 			Str(w1, sh4_context_mem_operand(&sh4ctx.cycle_counter));
+ 		}
+@@ -1080,7 +1090,7 @@ public:
+ 		}
+ 		if (!mmu_enabled() && callsMade)
+ 			LoadCycles();
+-		if (!mmu_enabled() && BET_GET_CLS(block->BlockType) == BET_CLS_COND)
++		if (BET_GET_CLS(block->BlockType) == BET_CLS_COND)
+ 		{
+ 			// Skips the first slot of the relinkable code when the branch is taken
+ 			Register cond = w29;	// set by jcond
+@@ -1097,10 +1107,11 @@ public:
+ 			}
+ 			regalloc.Cleanup();
+ 			vixl::ExactAssemblyScope scope(this, kInstructionSize);
++			const int skip = mmu_enabled() ? 1 + MMU_SLOT_SIZE : 2;
+ 			if (block->BlockType & 1)
+-				cbnz(cond, 2);
++				cbnz(cond, skip);
+ 			else
+-				cbz(cond, 2);
++				cbz(cond, skip);
+ 		}
+ 		else
+ 			regalloc.Cleanup();
+@@ -1118,6 +1129,12 @@ public:
+ 			GenCall(arm64_sq_write);
+ 			B(&sq.end);
+ 		}
++		for (SlowPath& sp : slowPaths)
++		{
++			Bind(&sp.start);
++			sp.generate();
++			B(&sp.back);
++		}
+ 
+ 		Finalize();
+ 		jitWriteProtect(codeBuffer, true);
+@@ -1333,9 +1350,123 @@ public:
+ 		GenLinkSlot(block->pNextBlock, linkBlockNextStub);
+ 	}
+ 
++	// Full mmu. Always 3 instructions: to the linked block behind its address check, to a stub that links it,
++	// or to the lookup if the address may be mapped differently the next time.
++	static constexpr int MMU_SLOT_SIZE = 3;
++	void GenMmuSlot(const RuntimeBlockInfo *block, u32 target, RuntimeBlockInfo *next, DynaCode *linkStub, bool call = false)
++	{
++		if (!sh4ctx.CpuRunning)
++		{
++			Mov_2ops(w29, target);
++			GenBranch(arm64_exit_block);
++		}
++		else if (!mmuLinkable(block->vaddr, target) || block->temp_block || (block->no_link && next == nullptr))
++		{
++			Mov_2ops(w29, target);
++			if (call)
++				GenCall(arm64_mmu_jump);
++			else
++				GenBranch(arm64_mmu_jump);
++		}
++		else
++		{
++			if (call)
++			{
++				// Last, so that the return address is predicted
++				Nop();
++				Nop();
++			}
++			if (next == nullptr)
++				GenCall(linkStub);
++			else if (call)
++				GenCall((DynaCode *)((u8 *)next->code + MMU_LINK_ENTRY));
++			else
++				GenBranch((DynaCode *)((u8 *)next->code + MMU_LINK_ENTRY));
++			if (!call)
++			{
++				Nop();
++				Nop();
++			}
++		}
++	}
++
++	void PadTo(ptrdiff_t start_offset, int ops)
++	{
++		while (GetBuffer()->GetCursorOffset() - start_offset < ops * (int)kInstructionSize)
++			Nop();
++		verify(GetBuffer()->GetCursorOffset() - start_offset == ops * (int)kInstructionSize);
++	}
++
++	// Full mmu: the size must not depend on what is linked, or if the cpu is being stopped
++	u32 RelinkMmuBlock(RuntimeBlockInfo *block)
++	{
++		const ptrdiff_t start_offset = GetBuffer()->GetCursorOffset();
++		const bool isCall = block->BlockType == BET_StaticCall || block->BlockType == BET_DynamicCall;
++		if (isCall)
++		{
++			Label return_slot;
++			if (sh4ctx.CpuRunning)
++				GenSetReturn(block, return_slot);
++			PadTo(start_offset, 5);
++			if (block->BlockType == BET_StaticCall)
++				GenMmuSlot(block, block->BranchBlock, block->pBranchBlock, linkBlockGenericStub, true);
++			else if (sh4ctx.CpuRunning)
++				GenCall(arm64_mmu_jump);
++			else
++				GenBranch(arm64_exit_block);
++			Bind(&return_slot);
++			block->return_offset = block->relink_offset + (u32)(GetBuffer()->GetCursorOffset() - start_offset);
++			GenMmuSlot(block, block->NextBlock, block->pNextBlock, linkBlockNextStub);
++			return GetBuffer()->GetCursorOffset() - start_offset;
++		}
++		switch (block->BlockType)
++		{
++		case BET_StaticJump:
++			GenMmuSlot(block, block->BranchBlock, block->pBranchBlock, linkBlockGenericStub);
++			break;
++
++		case BET_Cond_0:
++		case BET_Cond_1:
++			GenMmuSlot(block, block->NextBlock, block->pNextBlock, linkBlockNextStub);
++			GenMmuSlot(block, block->BranchBlock, block->pBranchBlock, linkBlockBranchStub);
++			break;
++
++		case BET_DynamicRet:
++			if (sh4ctx.CpuRunning)
++			{
++				Label miss;
++				Ubfx(w1, w29, 1, 7);
++				Sub(x2, x28, RETURN_CACHE_OFFSET);
++				Add(x2, x2, Operand(x1, LSL, 4));
++				Ldp(x1, x15, MemOperand(x2));
++				Cmp(w1, w29);
++				B(&miss, ne);
++				Ret(x15);
++				Bind(&miss);
++				GenBranch(arm64_mmu_jump);
++			}
++			else
++			{
++				GenBranch(arm64_exit_block);
++				PadTo(start_offset, 8);
++			}
++			break;
++
++		case BET_DynamicJump:
++			GenBranch(sh4ctx.CpuRunning ? arm64_mmu_jump : arm64_exit_block);
++			break;
++
++		default:
++			die("Invalid block end type");
++		}
++		return GetBuffer()->GetCursorOffset() - start_offset;
++	}
++
+ 	u32 RelinkBlock(RuntimeBlockInfo *block)
+ 	{
+ 		ptrdiff_t start_offset = GetBuffer()->GetCursorOffset();
++		if (block->full_mmu && block->BlockType != BET_StaticIntr && block->BlockType != BET_DynamicIntr)
++			return RelinkMmuBlock(block);
+ 		if (!mmu_enabled())
+ 		{
+ 			// The size must not depend on what is linked
+@@ -1716,7 +1847,7 @@ public:
+ 			// and x27 as base of the guest memory
+ 			Add(x27, x28, sizeof(Sh4Context));
+ 		}
+-		Label do_interrupts, exit_block;
++		Label do_interrupts, exit_block, mmu_jump;
+ 
+ 		// w29 is next_pc
+ 		Ldr(w29, MemOperand(x28, offsetof(Sh4Context, pc)));
+@@ -1741,8 +1872,21 @@ public:
+ 		}
+ 		else
+ 		{
++			Bind(&mmu_jump);
++			Ubfx(w1, w29, 1, 12);
++			static_assert(MMU_JUMPS == 1 << 12 && sizeof(MmuJump) == 16
++					&& offsetof(MmuTables, address) == offsetof(MmuTables, jumps) + 8);
++			Ldr(x2, MemOperand(x27, -8));
++			Add(x2, x2, Operand(x1, LSL, 4));
++			Ldp(x1, x15, MemOperand(x2));
++			Cmp(x1, x29);
++			Label not_known;
++			B(&not_known, ne);
++			Br(x15);
++			Bind(&not_known);
++			Str(w29, sh4_context_mem_operand(&sh4ctx.pc));
+ 			Mov(w0, w29);
+-			GenCallRuntime(bm_GetCodeByVAddr);
++			GenCallRuntime(bm_GetCodeForJump);
+ 		}
+ 		LoadCycles();
+ 		Br(x0);
+@@ -1904,6 +2048,8 @@ public:
+ 
+ 		arm64_no_update = GetLabelAddress<DynaCode *>(&no_update);
+ 		arm64_exit_block = GetLabelAddress<DynaCode *>(&exit_block);
++		if (mmu_enabled())
++			arm64_mmu_jump = GetLabelAddress<DynaCode *>(&mmu_jump);
+ 		handleException = (void (*)())CC_RW2RX(GetLabelAddress<uintptr_t>(&handleExceptionLabel));
+ 		blockCheckFail = GetLabelAddress<DynaCode *>(&blockCheckFailLabel);
+ 		writeStoreQueue32 = GetLabelAddress<DynaCode *>(&writeStoreQueue32Label);
+@@ -2011,29 +2157,58 @@ private:
+ 	{
+ 		if (mmu_enabled())
+ 		{
+-			Label inCache;
+-			Label done;
+-
+-			Lsr(w1, w0, 12);
+-			Ldr(w1, MemOperand(x27, x1, LSL, 2));
+-			Cbnz(w1, &inCache);
++			// Only for temporary blocks, the others use genMmuOffset()
++			for (const auto& reg : regalloc.unsavedRegs())
++				regalloc.SaveReg(reg);
+ 			Mov(w1, write);
+ 			Mov(w2, block->vaddr + op.guest_offs - (op.delay_slot ? 2 : 0));	// pc
+ 			GenCallRuntime(mmuDynarecLookup);
+-			B(&done);
+-			Bind(&inCache);
+-			And(w0, w0, 0xFFF);
+-			Orr(w0, w0, w1);
+-			Bind(&done);
+ 		}
+ 	}
+ 
++	// Out of the way, behind the block
++	struct SlowPath
++	{
++		Label start, back;
++		std::function<void()> generate;
++	};
++	std::deque<SlowPath> slowPaths;
++
++	SlowPath& addSlowPath(std::function<void()> generate)
++	{
++		slowPaths.emplace_back();
++		slowPaths.back().generate = std::move(generate);
++		return slowPaths.back();
++	}
++
++	// Full mmu: offset of the memory at the virtual address in addr from the context.
++	// The last instruction must be next to the access, see rewriteDirect()
++	void genMmuOffset(const shil_opcode& op, const Register& addr, const Register& offset, u32 write)
++	{
++		const u32 pc = block->vaddr + op.guest_offs - (op.delay_slot ? 2 : 0);
++		const auto unsaved = regalloc.unsavedRegs();
++		SlowPath& sp = addSlowPath([this, unsaved, addr, write, pc]() {
++			// May raise an exception
++			for (const auto& reg : unsaved)
++				regalloc.SaveReg(reg);
++			if (!addr.Is(w0))
++				Mov(w0, addr);
++			Mov(w1, write);
++			Mov(w2, pc);
++			GenCallRuntime(mmuFillAddress);
++		});
++		Bind(&sp.back);
++		Lsr(offset, addr, 12);
++		Ldr(offset, MemOperand(x27, offset.X(), LSL, 2));
++		Cbz(offset, &sp.start);
++	}
++
+ 	void GenReadMemory(const shil_opcode& op, size_t opid, bool optimise)
+ 	{
+ 		if (GenReadMemoryImmediate(op))
+ 			return;
+ 
+-		if (optimise && !mmu_enabled() && addrspace::virtmemEnabled())
++		if (optimise && addrspace::virtmemEnabled())
+ 		{
+ 			GenReadMemoryDirect(op);
+ 			return;
+@@ -2041,8 +2216,7 @@ private:
+ 		GenMemAddr(op, &w0);
+ 		genMmuLookup(op, 0);
+ 
+-		if (!optimise || !GenReadMemoryFast(op, opid))
+-			GenReadMemorySlow(op.size);
++		GenReadMemorySlow(op.size);
+ 
+ 		if (op.size < 8)
+ 			host_reg_to_shil_param(op.rd, w0);
+@@ -2058,8 +2232,15 @@ private:
+ 	{
+ 		const Register addr = GenMemAddr(op);
+ 
+-		Ubfx(x1, addr.X(), 0, 29);
+-		const MemOperand mem(x27, x1);
++		const Register base = mmu_enabled() ? x28 : x27;
++		if (mmu_enabled())
++		{
++			genMmuOffset(op, addr, w1, 0);
++			Add(w1, w1, addr);
++		}
++		else
++			Ubfx(x1, addr.X(), 0, 29);
++		const MemOperand mem(base, x1);
+ 		const bool alloc = regalloc.IsAllocAny(op.rd);
+ 		switch (op.size)
+ 		{
+@@ -2091,7 +2272,7 @@ private:
+ 		case 8:
+ 			if (alloc)
+ 			{
+-				Add(x1, x27, x1);
++				Add(x1, base, x1);
+ 				Ldp(regalloc.MapVRegister(op.rd, 0), regalloc.MapVRegister(op.rd, 1), MemOperand(x1));
+ 			}
+ 			else
+@@ -2107,17 +2288,28 @@ private:
+ 		}
+ 	}
+ 
++	void GenWriteOffset(const Register& addr)
++	{
++		if (mmu_enabled())
++			Add(w7, w7, addr);
++		else
++			Ubfx(x7, addr.X(), 0, 29);
++	}
++
+ 	void GenWriteMemoryDirect(const shil_opcode& op)
+ 	{
+ 		const Register addr = GenMemAddr(op);
+-		const MemOperand mem(x27, x7);
++		const Register base = mmu_enabled() ? x28 : x27;
++		const MemOperand mem(base, x7);
++		if (mmu_enabled())
++			genMmuOffset(op, addr, w7, 1);
+ 
+ 		if (regalloc.IsAllocf(op.rs2))
+ 		{
+-			Ubfx(x7, addr.X(), 0, 29);
++			GenWriteOffset(addr);
+ 			if (op.size == 8)
+ 			{
+-				Add(x7, x27, x7);
++				Add(x7, base, x7);
+ 				Stp(regalloc.MapVRegister(op.rs2, 0), regalloc.MapVRegister(op.rs2, 1), MemOperand(x7));
+ 			}
+ 			else
+@@ -2137,7 +2329,7 @@ private:
+ 		}
+ 		else
+ 			shil_param_to_host_reg(op.rs2, w1);
+-		Ubfx(x7, addr.X(), 0, 29);	// must be next to the access
++		GenWriteOffset(addr);	// must be next to the access
+ 		switch (op.size)
+ 		{
+ 		case 1:
+@@ -2178,6 +2370,13 @@ public:
+ 		if (access.read)
+ 		{
+ 			Mov(w0, addr);
++			if (mmu_enabled())
++			{
++				// No exception: the address was known
++				Mov(w1, 0);
++				Mov(w2, 0);
++				GenCallRuntime(mmuDynarecLookup);
++			}
+ 			switch (access.size)
+ 			{
+ 			case 1:
+@@ -2250,6 +2449,14 @@ public:
+ 			else
+ 				Uxtb(w1, Register(access.data, 32));
+ 			Mov(w0, addr);
++			if (mmu_enabled())
++			{
++				Str(x1, MemOperand(sp, -16, PreIndex));
++				Mov(w1, 1);
++				Mov(w2, 0);
++				GenCallRuntime(mmuDynarecLookup);
++				Ldr(x1, MemOperand(sp, 16, PostIndex));
++			}
+ 			switch (access.size)
+ 			{
+ 			case 1:
+@@ -2405,48 +2612,12 @@ private:
+ 		return true;
+ 	}
+ 
+-	bool GenReadMemoryFast(const shil_opcode& op, size_t opid)
+-	{
+-		// Direct memory access. Need to handle SIGSEGV and rewrite block as needed. See rewrite()
+-		if (!addrspace::virtmemEnabled())
+-			return false;
+-
+-		Instruction *start_instruction = GetCursorAddress<Instruction *>();
+-
+-		// WARNING: the rewrite code relies on having 2 ops before the memory access
+-		// Update rewrite (and perhaps read_memory_rewrite_size) if adding or removing code
+-		Ubfx(x1, x0, 0, 29);
+-		Add(x1, x1, sizeof(Sh4Context), LeaveFlags);
+-
+-		switch (op.size)
+-		{
+-		case 1:
+-			Ldrsb(w0, MemOperand(x28, x1));
+-			break;
+-
+-		case 2:
+-			Ldrsh(w0, MemOperand(x28, x1));
+-			break;
+-
+-		case 4:
+-			Ldr(w0, MemOperand(x28, x1));
+-			break;
+-
+-		case 8:
+-			Ldr(x0, MemOperand(x28, x1));
+-			break;
+-		}
+-		EnsureCodeSize(start_instruction, read_memory_rewrite_size);
+-
+-		return true;
+-	}
+-
+ 	void GenWriteMemory(const shil_opcode& op, size_t opid, bool optimise)
+ 	{
+ 		if (GenWriteMemoryImmediate(op))
+ 			return;
+ 
+-		if (optimise && !mmu_enabled() && addrspace::virtmemEnabled())
++		if (optimise && addrspace::virtmemEnabled())
+ 		{
+ 			GenWriteMemoryDirect(op);
+ 			return;
+@@ -2458,9 +2629,6 @@ private:
+ 			shil_param_to_host_reg(op.rs2, w1);
+ 		else
+ 			shil_param_to_host_reg(op.rs2, x1);
+-		if (optimise && GenWriteMemoryFast(op, opid))
+-			return;
+-
+ 		GenWriteMemorySlow(op.size);
+ 	}
+ 
+@@ -2552,42 +2720,6 @@ private:
+ 		return true;
+ 	}
+ 
+-	bool GenWriteMemoryFast(const shil_opcode& op, size_t opid)
+-	{
+-		// Direct memory access. Need to handle SIGSEGV and rewrite block as needed. See rewrite()
+-		if (!addrspace::virtmemEnabled())
+-			return false;
+-
+-		Instruction *start_instruction = GetCursorAddress<Instruction *>();
+-
+-		// WARNING: the rewrite code relies on having 2 ops before the memory access
+-		// Update rewrite (and perhaps write_memory_rewrite_size) if adding or removing code
+-		Ubfx(x7, x0, 0, 29);
+-		Add(x7, x7, sizeof(Sh4Context), LeaveFlags);
+-
+-		switch(op.size)
+-		{
+-		case 1:
+-			Strb(w1, MemOperand(x28, x7));
+-			break;
+-
+-		case 2:
+-			Strh(w1, MemOperand(x28, x7));
+-			break;
+-
+-		case 4:
+-			Str(w1, MemOperand(x28, x7));
+-			break;
+-
+-		case 8:
+-			Str(x1, MemOperand(x28, x7));
+-			break;
+-		}
+-		EnsureCodeSize(start_instruction, write_memory_rewrite_size);
+-
+-		return true;
+-	}
+-
+ 	void EnsureCodeSize(Instruction *start_instruction, int code_size)
+ 	{
+ 		while (GetCursorAddress<Instruction *>() - start_instruction < code_size * kInstructionSize)
+@@ -2600,9 +2732,12 @@ private:
+ 		if (mmu_enabled())
+ 		{
+ 			// Verify that pc == block->vaddr
+-			Mov(w0, block->vaddr);
+-			Mov(w1, block->addr);
++			const ptrdiff_t start = GetBuffer()->GetCursorOffset();
++			Mov_2ops(w0, block->vaddr);
++			Mov_2ops(w1, block->addr);
+ 			GenCall(checkBlockAddr);
++			// Linked blocks and known jumps enter here
++			verify(GetBuffer()->GetCursorOffset() - start == MMU_LINK_ENTRY);
+ 		}
+ 
+ 		if (force_checks)
+@@ -2648,6 +2783,11 @@ private:
+ 			Label blockcheck_success;
+ 			B(&blockcheck_success);
+ 			Bind(&blockcheck_fail);
++			if (mmu_enabled())
++			{
++				Mov(w0, block->vaddr);
++				Str(w0, sh4_context_mem_operand(&sh4ctx.pc));
++			}
+ 			Mov(w0, block->addr);
+ 			GenBranch(blockCheckFail);
+ 
+@@ -2657,8 +2797,13 @@ private:
+ 		if (mmu_enabled() && block->has_fpu_op)
+ 		{
+ 			// Verify that the FPU is enabled
+-			Mov(w0, block->vaddr);
+-			GenCall(checkBlockFpu);
++			SlowPath& sp = addSlowPath([this, block]() {
++				Mov(w0, block->vaddr);
++				GenCall(checkBlockFpu);
++			});
++			Ldr(w10, sh4_context_mem_operand(&sh4ctx.sr.status));
++			Tbnz(w10, 15, &sp.start);
++			Bind(&sp.back);
+ 		}
+ 	}
+ 
+@@ -2962,7 +3107,7 @@ private:
+ 			if (base != (access.read ? 1 : 7))
+ 				return false;
+ 		}
+-		else if (base == 27 && (op & 0x3B200C00) == 0x38200800)	// register offset
++		else if ((base == 27 || base == 28) && (op & 0x3B200C00) == 0x38200800)	// register offset
+ 		{
+ 			access.size = 1 << (op >> 30);
+ 			access.fp = (op & 0x04000000) != 0;
+@@ -2970,10 +3115,19 @@ private:
+ 		}
+ 		else
+ 			return false;
++		const u32 offsetReg = access.read ? 1 : 7;
++		if (mmu_enabled())
++		{
++			// add w1/w7, w1/w7, wn: genMmuOffset()
++			if ((*ubfx & 0xFFE0FFFF) != (0x0B000000 | offsetReg << 5 | offsetReg))
++				return false;
++			access.addr = (*ubfx >> 16) & 0x1f;
++		}
+ 		// ubfx x1/x7, xn, #0, #29
+-		if ((*ubfx & 0xFFFFFC00) != 0xD3407000 || (int)(*ubfx & 0x1f) != (access.read ? 1 : 7))
++		else if ((*ubfx & 0xFFFFFC00) != 0xD3407000 || (int)(*ubfx & 0x1f) != (access.read ? 1 : 7))
+ 			return false;
+-		access.addr = (*ubfx >> 5) & 0x1f;
++		else
++			access.addr = (*ubfx >> 5) & 0x1f;
+ 		if (codeBuffer->getFreeSpace() < 256)
+ 		{
+ 			ERROR_LOG(DYNAREC, "Code buffer full in rewrite");

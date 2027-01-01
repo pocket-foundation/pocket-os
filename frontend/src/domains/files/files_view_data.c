@@ -28,9 +28,11 @@ const fs_card_t *fs_cards(int *n) {
         struct statvfs sv;
         c->have = access(paths[i], R_OK) == 0;
         c->pct = c->low = 0;
+        c->avail = c->total = 0;
         if (c->have && statvfs(paths[i], &sv) == 0 && sv.f_blocks > 0) {
             double total = (double)sv.f_blocks * (double)sv.f_frsize / 1e9, avail = (double)sv.f_bavail * (double)sv.f_frsize / 1e9;
             int free_pct = (int)((sv.f_bavail * 100) / sv.f_blocks);
+            c->avail = avail; c->total = total;
             c->pct = 100 - free_pct;
             c->low = free_pct < 10;
             snprintf(c->space, sizeof(c->space), "%.1f GB free of %.0f GB", avail, total);

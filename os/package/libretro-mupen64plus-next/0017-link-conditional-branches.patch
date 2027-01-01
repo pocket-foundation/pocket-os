@@ -1,0 +1,93 @@
+Link conditional branches between blocks of recompiled code on 64-bit ARM.
+They were looked up again every time they were taken: 14 % of the emulation thread in Perfect Dark. Such a branch
+reaches 1MB only, so the jump in its stub is what is linked.
+Signed-off-by: PocketOS
+
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/assem_arm64.c
+@@ -334,16 +334,21 @@
+   literalcount++;
+ }
+ 
++static int is_bcond(int insn) { return (insn&0xff000000)==0x54000000; }
++static intptr_t b_target(int *ptr) { return (intptr_t)ptr+(((signed int)((unsigned int)*ptr<<6)>>6)*4); }
++
+ static void *add_pointer(void *src, void* addr)
+ {
+   int *ptr=(int*)src;
+-  assert((*ptr&0xFC000000)==0x14000000); //b
+-  int offset=((signed int)(*ptr<<6)>>6)<<2;
++  int bcond=is_bcond(*ptr);
++  assert(bcond||(*ptr&0xFC000000)==0x14000000); //b
++  int offset=bcond?((signed int)((unsigned int)*ptr<<8)>>13)*4:((signed int)(*ptr<<6)>>6)<<2;
+   int *ptr2=(int*)((intptr_t)ptr+offset);
+   assert((ptr2[0]&0xFFE00000)==0x52A00000); //movz
+   assert((ptr2[1]&0xFFE00000)==0x72800000); //movk
+   assert((ptr2[2]&0x9f000000)==0x10000000); //adr
+-  set_jump_target((intptr_t)src,(intptr_t)addr);
++  if(bcond) ptr=ptr2+3;
++  set_jump_target((intptr_t)ptr,(intptr_t)addr);
+   intptr_t ptr_rx=((intptr_t)ptr-(intptr_t)base_addr)+(intptr_t)base_addr_rx;
+   cache_flush((void*)ptr_rx, (void*)(ptr_rx+4));
+   return ptr2;
+@@ -355,8 +360,14 @@
+   assert((*ptr&0x9f000000)==0x10000000); //adr
+   int offset=(((signed int)(*ptr<<8)>>13)<<2)|((*ptr>>29)&0x3);
+   int *i_ptr=(int*)((intptr_t)ptr+offset);
++  if(is_bcond(*i_ptr)) {
++    i_ptr=(int*)stub+3;
++    set_jump_target((intptr_t)i_ptr,b_target(i_ptr+1));
++  }
++  else {
+   assert((*i_ptr&0xfc000000)==0x14000000); //b
+   set_jump_target((intptr_t)i_ptr,(intptr_t)stub);
++  }
+   
+   intptr_t ptr_rx=((intptr_t)i_ptr-(intptr_t)base_addr)+(intptr_t)base_addr_rx;
+   cache_flush((void*)ptr_rx, (void*)(ptr_rx+4));
+@@ -369,6 +380,7 @@
+   assert((*ptr&0x9f000000)==0x10000000); //adr
+   int offset=(((signed int)(*ptr<<8)>>13)<<2)|((*ptr>>29)&0x3);
+   int *i_ptr=(int*)((intptr_t)ptr+offset);
++  if(is_bcond(*i_ptr)) return b_target((int*)stub+3);
+   assert((*i_ptr&0xfc000000)==0x14000000); //b
+   return (intptr_t)i_ptr+(((signed int)(*i_ptr<<6)>>6)<<2);
+ }
+@@ -3141,6 +3153,9 @@
+   //offset shouldn't exceed +/-1MB
+   emit_adr(addr,0);
+   emit_jmp(linker);
++  /* PocketOS: a conditional branch only reaches 1MB, so it always goes through here, and the jump above is what is
++     linked to the other block. The second one is never run: it keeps the way back for kill_pointer(). */
++  emit_jmp(linker);
+ }
+ 
+ static void do_invstub(int n)
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+@@ -2611,11 +2611,7 @@
+   if(head!=NULL){
+     void* src_rw=(void*)(((intptr_t)src-(intptr_t)base_addr_rx)+(intptr_t)base_addr);
+ #if NEW_DYNAREC == NEW_DYNAREC_ARM64
+-    //TODO: Avoid disabling link between blocks for conditional branches
+-    int *ptr=(int*)src_rw;
+-    if((*ptr&0xfc000000)==0x14000000) { //b
+-      add_link(vaddr, add_pointer(src_rw,head->addr));
+-    }
++    add_link(vaddr, add_pointer(src_rw,head->addr));   /* PocketOS: conditional branches too, see emit_extjump2() */
+ #else
+     add_link(vaddr, add_pointer(src_rw,head->addr));
+ #endif
+@@ -2669,11 +2665,7 @@
+   if(head!=NULL){
+     void* src_rw=(void*)(((intptr_t)src-(intptr_t)base_addr_rx)+(intptr_t)base_addr);
+ #if NEW_DYNAREC == NEW_DYNAREC_ARM64
+-    //TODO: Avoid disabling link between blocks for conditional branches
+-    int *ptr=(int*)src_rw;
+-    if((*ptr&0xfc000000)==0x14000000) { //b
+-      add_link(vaddr, add_pointer(src_rw,head->addr));
+-    }
++    add_link(vaddr, add_pointer(src_rw,head->addr));   /* PocketOS: conditional branches too, see emit_extjump2() */
+ #else
+     add_link(vaddr, add_pointer(src_rw,head->addr));
+ #endif

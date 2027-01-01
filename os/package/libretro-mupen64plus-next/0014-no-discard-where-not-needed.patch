@@ -1,0 +1,89 @@
+A shader without "discard" for all drawing that never throws a pixel away (no alpha test, coverage not times alpha).
+With it in every shader the PowerVR cannot skip what is hidden behind a wall and draws all of it.
+Perfect Dark, turning around, three runs each: 53 pictures a second before (lowest 36 to 44), 58 after (46 to 55) (handheld, 2026-12-31).
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/CombinerKey.h
++++ b/GLideN64/src/CombinerKey.h
+@@ -20,6 +20,8 @@
+ 
+ 	bool isHWLSupported() const;
+ 
++	bool keepsAllPixels() const;
++
+ 	u32 getCycleType() const;
+ 
+ 	u32 getBilerp() const;
+--- a/GLideN64/src/CombinerKey.cpp
++++ b/GLideN64/src/CombinerKey.cpp
+@@ -16,6 +16,7 @@
+ 	// [3 - 3] bi_lerp1
+ 	// [4 - 4] bi_lerp0
+ 	// [5 - 5] is HWL supported
++	// [6 - 6] no pixel can be thrown away: no alpha test and coverage is not multiplied by alpha
+ 	u32 flags = CombinerInfo::get().isRectMode() ? 1U : 0U;
+ 	const u32 cycleType = gDP.otherMode.cycleType;
+ 	const u32 bilerp = (gDP.otherMode.h >> 10) & 3;
+@@ -23,6 +24,9 @@
+ 	flags |= (cycleType << 1);
+ 	flags |= (bilerp << 3);
+ 	flags |= (isHWLSupported << 5);
++	if (cycleType == G_CYC_FILL ||
++		(gDP.otherMode.cvgXAlpha == 0 && (gDP.otherMode.alphaCompare & G_AC_THRESHOLD) == 0))
++		flags |= (1U << 6);
+ 
+ 	m_key.muxs0 |= (flags << 24);
+ }
+@@ -72,6 +76,11 @@
+ 	return ((m_key.muxs0 >> 29) & 1) != 0;
+ }
+ 
++bool CombinerKey::keepsAllPixels() const
++{
++	return ((m_key.muxs0 >> 30) & 1) != 0;
++}
++
+ void CombinerKey::read(std::istream & _is)
+ {
+ 	_is.read(reinterpret_cast<char*>(&m_key.mux), sizeof(m_key.mux));
+--- a/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilder.cpp
++++ b/GLideN64/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilder.cpp
+@@ -245,6 +245,10 @@
+ 
+ CombinerInputs CombinerProgramBuilder::compileCombiner(const CombinerKey & _key, Combiner & _color, Combiner & _alpha, std::string & _strShader)
+ {
++	// A shader with "discard" in it makes tile based GPUs (PowerVR) draw everything that is hidden behind it too.
++	// Most drawing never uses it: that gets a shader without.
++	const bool mayDiscard = !_key.keepsAllPixels();
++
+ 	gDPCombine combine;
+ 	combine.mux = _key.getMux();
+ 
+@@ -265,7 +269,7 @@
+ 	else if (combinedAlphaABD(combine))
+ 		_writeSignExtendAlphaABD(ssShader);
+ 
+-	if (CombinerProgramBuilder::s_cycleType < G_CYC_FILL)
++	if (mayDiscard && CombinerProgramBuilder::s_cycleType < G_CYC_FILL)
+ 		_writeAlphaTest(ssShader);
+ 
+ 	ssShader << "  color1 = ";
+@@ -287,7 +291,8 @@
+ 		else
+ 			ssShader << "  alpha2 = alpha1;" << std::endl;
+ 
+-		ssShader << "  if (uCvgXAlpha != 0 && alpha2 < 0.125) discard;" << std::endl;
++		if (mayDiscard)
++			ssShader << "  if (uCvgXAlpha != 0 && alpha2 < 0.125) discard;" << std::endl;
+ 
+ 		if (_color.numStages == 2) {
+ 			ssShader << "  color2 = ";
+@@ -300,7 +305,7 @@
+ 		ssShader << "  lowp vec4 cmbRes = vec4(color2, alpha2);" << std::endl;
+ 	}
+ 	else {
+-		if (CombinerProgramBuilder::s_cycleType < G_CYC_FILL)
++		if (mayDiscard && CombinerProgramBuilder::s_cycleType < G_CYC_FILL)
+ 			ssShader << "  if (uCvgXAlpha != 0 && alpha1 < 0.125) discard;" << std::endl;
+ 		ssShader << "  lowp vec4 cmbRes = vec4(color1, alpha1);" << std::endl;
+ 	}

@@ -3,7 +3,7 @@
  * State comes from core/webd_client (cached, polled off-thread). Keybed look:
  * flat keys, tabular URL/PIN digits, the QR as one filled rect per dark module
  * (cached in a texture, rebuilt when the daemon rotates the token). */
-#include "domains/files/files_priv.h"
+#include "domains/files/files_dots.h"
 #include "core/dev_mode.h"
 #include "core/empty_state.h"
 #include "core/kb.h"
@@ -29,6 +29,7 @@ static SDL_Texture *g_qr_tex;
 static unsigned g_qr_gen = ~0u;
 static int g_qr_px;
 
+int fs_net_sel(void) { return g_sel; }
 void fs_net_enter(void) { g_sel = N_TOGGLE; }
 
 static int is_on(const webd_status_t *s) { return s->reachable && !strcmp(s->state, "on"); }

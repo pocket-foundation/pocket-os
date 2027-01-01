@@ -135,6 +135,7 @@ int  art_job_have_roots(void);
 const char *art_job_root(int i);
 /* 1 when pocket-scraper exists (or fake mode). */
 int  art_job_available(void);
+int  art_job_online(void);          /* 0 = this handheld has no Wi-Fi link: nothing can be looked up */
 int  art_job_fake(void);
 
 /* Every main-loop pass (shell_tick). */

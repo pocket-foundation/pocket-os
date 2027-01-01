@@ -4,6 +4,7 @@
 #include "domains/media/media_session.h"
 #include "domains/media/media_session_priv.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "domains/media/media_pl.h"
 #include "domains/media/media_vsheet.h"
 #include "domains/media/video_player.h"
@@ -76,7 +77,7 @@ static void want_playlist(int what) {
     else media_plui_pick("c", ms->title[0] ? ms->title : "this song", media_session_lib_index());
 }
 
-/* Up on a song: favourite on / off, with a toast. */
+/* Up on a song: favorite on / off, with a toast. */
 static void music_like(app_ctx_t *ctx) {
     media_liked_toggle();
     shell_toast(ctx, media_liked_current() ? "Added to liked songs" : "Removed from liked songs", 0);
@@ -87,7 +88,7 @@ static void open_queue(app_ctx_t *ctx, int is_music) { shell_set_fullscreen(ctx,
 
 /* Music Now Playing (docs/ux/01-media-apps.md §2.2.1): no focus, one button
  * per action and the key deck is its legend. A play/pause, Left/Right
- * -10 s / +10 s, Up favourite, Down Up Next; F1 / F2, X, Y, L1/R1, L2/R2 and
+ * -10 s / +10 s, Up favorite, Down Up Next; F1 / F2, X, Y, L1/R1, L2/R2 and
  * B in on_action. */
 static void music_nav(app_ctx_t *ctx, input_action_t act) {
     if (act == ACT_CONFIRM) toggle_play(1);
@@ -139,6 +140,7 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
     if (media_plui_active()) { media_plui_on_action(ctx, act); return; }
     if (media_session_browse()) { media_browse_on_action(ctx, act); return; }
     int is_music = (media_session_tab() == MEDIA_TAB_MUSIC);
+    if (!media_vsheet_active() && g_mui.sheet.kind == MEDIA_SHEET_NONE && !g_mui.queue_open) media_pad_press(act);
     if (act == ACT_R3) {   /* R3 (right stick click): stop, music and video (user decision) */
         if (is_music && media_remote_home(ctx)) return;   /* a browser plays: R3 brings the sound back */
         if (has_current(is_music) && (is_music || !media_video_stopped())) {
@@ -237,6 +239,11 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
     if (is_music) music_nav(ctx, act); else video_nav(ctx, act);
 }
 
+/* B is a verb like everywhere else: "home" when it lands on Home's main row, else "back". */
+static const char *back_label(const app_ctx_t *ctx) {
+    return !media_session_from_browse() && shell_b_lands_home(ctx) ? "Home" : "Back";
+}
+
 static void render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (video_player_take_stutter()) shell_toast(ctx, "This video may stutter on this device", 0);
     int pl = media_plui_active();
@@ -254,20 +261,15 @@ static void render(app_ctx_t *ctx, SDL_Renderer *r) {
     int overlay = pl || g_mui.queue_open || g_mui.sheet.kind != MEDIA_SHEET_NONE || media_vsheet_active();
     if (overlay) kb_focus_suppress(1); /* one focus at a time: the sheet's */
     if (shell_is_fullscreen(ctx)) media_hud_render(ctx, r, is_music);
-    else if ((g_mui.queue_open || g_mui.sheet.kind != MEDIA_SHEET_NONE) && ui_console()) { /* dimmed wallpaper sits cleanly behind sheet */ }
-    else if (!has_current(is_music)) media_idle_render(ctx, r, is_music);
-    else if (is_music) media_now_render(ctx, r);
-    else media_vctl_render(ctx, r);
+    else if ((g_mui.queue_open || g_mui.sheet.kind != MEDIA_SHEET_NONE || (ui_dots() && media_vsheet_active())) && ui_console()) { /* dimmed wallpaper sits cleanly behind sheet */ }
+    else if (!has_current(is_music)) media_idle_render(ctx, r, is_music, back_label(ctx));
+    else if (is_music) media_now_render(ctx, r, back_label(ctx));
+    else media_vctl_render(ctx, r, back_label(ctx));
     if (overlay) kb_focus_suppress(0);
     if (g_mui.queue_open) media_queue_render(ctx, r, is_music);
     media_sheet_render(&g_mui.sheet, ctx, r);
     media_vsheet_render(ctx, r);
     media_plui_render(ctx, r);
-}
-
-/* B is a verb like everywhere else: "home" when it lands on Home's main row, else "back". */
-static const char *back_label(const app_ctx_t *ctx) {
-    return !media_session_from_browse() && shell_b_lands_home(ctx) ? "Home" : "Back";
 }
 
 /* A sheet opened from options: B goes back there, Y closes everything. */
@@ -283,13 +285,17 @@ static const char *hint_text(const app_ctx_t *ctx) {
     if (media_plui_active()) return media_plui_hint();
     if (media_session_browse()) return media_browse_hint(ctx);
     int is_music = (media_session_tab() == MEDIA_TAB_MUSIC);
-    if (!has_current(is_music)) return shell_hint_home(ctx, "[A] Open Library  [B] Back");
+    int idle = !has_current(is_music), down = is_music && idle && !media_session_connected();
+    if (idle && ui_dots() && !down) return md_player_hint(back_label(ctx), 1, 0, is_music && media_remote_on());
+    if (idle && ui_console() && !down) return "";   /* the controller is the legend (media_pad.c) */
+    if (idle) return shell_hint_home(ctx, "[A] Open Library  [B] Back");
     const char *vh = media_vsheet_hint();
     if (vh) return sub_hint(vh, g_mui.vs_from_opt);
     const char *sh = media_sheet_hint(&g_mui.sheet);
     if (sh) return sub_hint(sh, g_mui.sheet.from_options);
     if (g_mui.queue_open) return media_queue_hint(is_music);
-    if (shell_is_fullscreen(ctx)) return "";   /* no hint bar: the overlay is the legend (media_fs.c) */
+    if (ui_dots() && !shell_is_fullscreen(ctx)) return md_player_hint(back_label(ctx), 0, is_music || !media_video_stopped(), is_music && media_remote_on());
+    if (shell_is_fullscreen(ctx) || ui_console()) return "";   /* no hint bar: the overlay or the controller is the legend */
     /* the deck shows the rest; these four are the same on a song and a video */
     static char h[160];
     if (!is_music && media_video_stopped()) snprintf(h, sizeof(h), "[A] Play  [X] Fullscreen  [Y] Options  [B] %s", back_label(ctx));
@@ -320,13 +326,18 @@ static const char *media_badge(const app_ctx_t *ctx) {
 }
 
 /* The players show their own position (status line, queue key): no meta here. */
-static const char *media_hint_meta(const app_ctx_t *ctx) { return media_session_browse() ? media_browse_meta(ctx) : NULL; }
+static const char *media_hint_meta(const app_ctx_t *ctx) {
+    if (ui_dots() && media_plui_active()) return NULL;   /* the page under the panel has no say now */
+    return media_session_browse() ? media_browse_meta(ctx) : ui_dots() && media_modal_open(ctx) ? md_sheet_meta() : NULL;
+}
+
+static int media_bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
 
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_MEDIA, .name = "Media", .on_enter = on_enter,
     .on_action = on_action, .render = render, .hint_text = hint_text,
     .breadcrumb = media_breadcrumb, .modal_open = media_modal_open,
-    .badge = media_badge, .hint_meta = media_hint_meta,
+    .badge = media_badge, .bare = media_bare, .hint_meta = media_hint_meta,
 };
 static void media_rescan(void) {
     media_session_cmd("RESCAN");   /* pocket-musicd scans the music folders again */
@@ -351,11 +362,16 @@ int media_screen_viz_visible(const app_ctx_t *ctx) {
  * else 1 a second (other screens show at most a mini bar). A loaded video: new
  * frames wake the loop; 250 ms for the timecode while it plays; paused, only
  * the auto-hiding fullscreen controls need a wake. */
-int media_screen_wait_ms(const app_ctx_t *ctx, domain_id_t cur, int music_playing, int game) {
+static int wait_ms(const app_ctx_t *ctx, domain_id_t cur, int music_playing, int game) {
     if (cur != DOMAIN_MEDIA) left_player();   /* Home / another app: at once, not at the next sync */
     int player = cur == DOMAIN_MEDIA && !media_session_browse();
     int ms = !music_playing ? 1000 : (game && cur == DOMAIN_GAMES) ? 500 : player ? 250 : 1000;
     if (!video_player_active()) return ms;
     if (media_prefs_get()->video_playing) return ms < 250 ? ms : 250;
     return shell_is_fullscreen(ctx) && !SDL_TICKS_PASSED(SDL_GetTicks(), g_mui.hud_until) ? (ms < 500 ? ms : 500) : ms;
+}
+
+int media_screen_wait_ms(const app_ctx_t *ctx, domain_id_t cur, int music_playing, int game) {
+    int ms = wait_ms(ctx, cur, music_playing, game);
+    return cur == DOMAIN_MEDIA && !media_session_browse() ? media_pad_wait_ms(ms) : ms;   /* a pressed key goes dark again */
 }

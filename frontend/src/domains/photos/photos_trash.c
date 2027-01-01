@@ -3,7 +3,7 @@
 /* Deleted photos: moving one to the trash of its card (core/trash.h, shared with Files), and the trash as a wall of its
  * own (ph_trash): the pictures in both cards' trash, newest first, with put back, delete for good and empty. Other
  * deleted files are left to Files. Nothing goes for good without a question; after 30 days it goes by itself. */
-#include "domains/photos/photos_priv.h"
+#include "domains/photos/photos_dots.h"
 #include "core/fsx.h"
 #include "core/kb.h"
 #include "core/kb_form.h"
@@ -185,7 +185,8 @@ void pht_sheet(app_ctx_t *ctx, SDL_Renderer *r, int idx, int nk, int sel, int fo
     char n[32];
     snprintf(n, sizeof(n), "All %d photos", pht_n);
     const char *const sec[3] = {"This photo", n, NULL};
-    ph_sheet_draw(ctx, r, "Trash", idx >= 0 && idx < ph_count ? ph_entries[idx].name : NULL, sec, k, nk, sel, NULL, foot);
+    if (ui_dots()) phd_trash_menu(ctx, r, idx, nk, sel, foot);
+    else ph_sheet_draw(ctx, r, "Trash", idx >= 0 && idx < ph_count ? ph_entries[idx].name : NULL, sec, k, nk, sel, NULL, foot);
     if (!pht_ask) return;
     char body[160];
     if (pht_ask == 2) snprintf(body, sizeof(body), "%d photo%s deleted for good. This can't be undone.", pht_n, pht_n == 1 ? " is" : "s are");

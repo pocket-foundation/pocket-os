@@ -8,7 +8,7 @@
 
 typedef struct app_ctx app_ctx_t;
 
-#define SCREEN_DAMAGE_MAX 4   /* rects a screen's damage() may give */
+#define SCREEN_DAMAGE_MAX 6   /* rects a screen's damage() may give */
 
 /* Uniform contract every domain screen implements */
 typedef struct {
@@ -32,6 +32,8 @@ typedef struct {
     /* optional: shell_back() popped back onto this screen (on_enter is not
      * called then); e.g. a paused game takes the full screen again. */
     void        (*on_return)(app_ctx_t *ctx, domain_id_t from);
+    int         (*own_select)(const app_ctx_t *ctx);  /* optional: Select is the page's own button now, not the way to the player */
+    int         (*bare)(const app_ctx_t *ctx);        /* optional: the page draws from the top edge, without the top band */
 } screen_vtable_t;
 
 /* Navigation helpers provided by shell */

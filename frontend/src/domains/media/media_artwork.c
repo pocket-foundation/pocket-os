@@ -107,7 +107,7 @@ static SDL_Texture *make_tex(const unsigned char *rgb, int size) {
     const char *oldq = SDL_GetHint(SDL_HINT_RENDER_SCALE_QUALITY);
     char keep[8];
     snprintf(keep, sizeof(keep), "%s", oldq ? oldq : "0");
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");  /* linear when fullscreen scales the 320 px art */
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");  /* linear when fullscreen scales the big art */
     SDL_Texture *t = SDL_CreateTexture(g_r, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STATIC, size, size);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, keep);
     if (t) SDL_UpdateTexture(t, NULL, rgb, size * 3);

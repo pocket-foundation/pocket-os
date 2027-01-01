@@ -3,6 +3,7 @@
  * console has (games_turbo.h). */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/games_turbo.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_marks.h"
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/games_ui.h"
@@ -63,7 +64,28 @@ int games_turbo_page_action(app_ctx_t *ctx, input_action_t act) {
     return 0;
 }
 
+static void render_dots(app_ctx_t *ctx, SDL_Renderer *r) {
+    dk_t k = gd_kit(ctx, r);
+    char s[200];
+    int lr[8], n = list(lr) + 1, rh = ui_px(62);
+    if (n * rh > 550) rh = 550 / n;
+    gd_page(&k);
+    dk_head(&k, "Turbo", NULL);
+    for (int i = 0; i < n; ++i) {
+        SDL_Rect q = {12, 80 + i * rh, 1000, rh - 6};
+        int foc = i == g_sel, on = i && ra_turbo_on() >> lr[i - 1] & 1u;
+        if (i) snprintf(s, sizeof(s), "Button %s", games_turbo_btn(lr[i - 1]));
+        dk_row(&k, q, &(dk_row_t){.label = i ? s : "Speed", .value = i ? NULL : SPEED[ra_turbo_speed()]}, foc, i == n - 1);
+        if (i) gd_switch(&k, on, q.x + q.w - 18, q.y + q.h / 2, foc);
+    }
+    const char *key = games_turbo_key_name();
+    if (!g_sel) snprintf(s, sizeof(s), "How fast the buttons repeat, kept for this game. Slow helps when a game misses presses.");
+    else snprintf(s, sizeof(s), "While you play: hold %s and press the button. %s alone stops it, and it ends with the game.", key, key);
+    gd_help(&k, s);
+}
+
 void games_turbo_page_render(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t cap) {
+    if (ui_dots()) { render_dots(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     gp_lay_t L = gp_lay();
     int lr[8], n = list(lr) + 1;

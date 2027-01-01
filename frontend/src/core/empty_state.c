@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "core/empty_state.h"
 #include "core/kb.h"
+#include "core/dkit.h"
 #include "core/fun.h"
 #include "core/sprite.h"
 #include "core/ui.h"
@@ -124,6 +125,23 @@ static int ill_for(uint32_t cp) {
     }
 }
 
+/* The same places as big dot pictures (core/dots_art.c). */
+static const char *art_name(uint32_t cp) {
+    switch (cp) {
+    case PH_MUSIC: case PH_PLAY: case PH_PAUSE: case PH_SPEAKER: return "music";
+    case PH_VIDEO:      return "video";
+    case PH_GAMEPAD:    return "games";
+    case PH_BOOK:       return "books";
+    case PH_IMAGE:      return "photos";
+    case PH_SEARCH:     return "search";
+    case PH_WIFI:       return "wifi";
+    case PH_HARD_DRIVE: return "card";
+    case PH_HEART:      return "heart";
+    case PH_LIST:       return "queue";
+    default:            return "folder";
+    }
+}
+
 void empty_state_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
                         int x, int y, int w, int h, const empty_state_t *es) {
     empty_state_render_art(r, f, th, x, y, w, h, es, NULL);
@@ -132,6 +150,13 @@ void empty_state_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th,
 void empty_state_render_art(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y, int w, int h,
                             const empty_state_t *es, int (*pic)(SDL_Renderer *r, SDL_Rect box)) {
     if (!r || !f || !th || !es || w <= 0 || h <= 0) return;
+    if (ui_dots()) {   /* one tile: the words in dots, a picture in dots; the hint bar names the button */
+        char body[ES_MAX_LINES * ES_LINE_MAX];
+        snprintf(body, sizeof(body), "%s", es->body ? es->body : "");
+        for (char *p = body; *p; ++p) if (*p == '\n') *p = ' ';   /* it breaks where it fits */
+        dk_empty(&(dk_t){r, f, th}, (SDL_Rect){x, y, w, h}, art_name(es->icon), es->title ? es->title : "", body);
+        return;
+    }
 
     int compact = (h < 320 || w < 420);
     int pw = compact ? 120 : 240, ph = compact ? 68 : 135;

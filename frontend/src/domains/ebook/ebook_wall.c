@@ -10,6 +10,7 @@
  * glide (MO_SCROLL); focus is the kit's cell focus. Reading now: ebook_now.c. */
 #include "domains/ebook/ebook_priv.h"
 #include "domains/ebook/ebook_cover.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_store.h"
 #include "core/empty_state.h"
 #include "core/kb.h"
@@ -168,6 +169,7 @@ static void wall(app_ctx_t *ctx, SDL_Renderer *r, const int *idxs, int cnt) {
 }
 
 void eb_shelf_render(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { eb_cover_begin_frame(); ebd_shelf(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     eb_cover_begin_frame();

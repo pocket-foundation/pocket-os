@@ -4,6 +4,7 @@
 #include "core/clock.h"
 #include "core/dev_mode.h"
 #include "core/fsx.h"
+#include "core/motion.h"
 #include "core/prefs.h"
 #include "core/sys_hw.h"
 
@@ -20,6 +21,7 @@
 
 static int    g_sim;        /* 1 = simulated clock (desktop / snapshot) */
 static time_t g_sim_off;    /* simulated - real seconds */
+static time_t g_fake;       /* POCKETOS_FAKE_CLOCK */
 
 /* Real clock changes only on the handheld, outside snapshot mode. */
 static int real_clock(void) { return sys_hw_is_handheld() && !dev_snapshot_active(); }
@@ -27,11 +29,14 @@ static int real_clock(void) { return sys_hw_is_handheld() && !dev_snapshot_activ
 void clock_init(void) {
     g_sim = !real_clock();
     const char *fake = getenv("POCKETOS_FAKE_CLOCK");
-    if (g_sim && fake && fake[0]) g_sim_off = (time_t)strtoll(fake, NULL, 10) - time(NULL);
+    if (g_sim && fake && fake[0]) g_sim_off = (g_fake = (time_t)strtoll(fake, NULL, 10)) - time(NULL);
     clock_apply_tz(prefs_get()->time_zone, 0);
 }
 
-time_t clock_now(void) { return time(NULL) + (g_sim ? g_sim_off : 0); }
+time_t clock_now(void) {
+    if (g_sim && g_fake && motion_step() > 0) return g_fake + (time_t)(motion_now() / 1000);   /* scripts/test-motion.sh: in step with the moves */
+    return time(NULL) + (g_sim ? g_sim_off : 0);
+}
 int    clock_valid(void) { return clock_now() >= CLOCK_VALID_EPOCH; }
 
 void clock_local(struct tm *out) {

@@ -3,6 +3,7 @@
  * that replace something, and the page about matching. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/covers_priv.h"
+#include "domains/games/covers_dots.h"
 #include "core/ui.h"
 #include "domains/games/games_cover.h"
 #include "domains/games/games_ui.h"
@@ -165,6 +166,10 @@ void cov_sheet_poll(app_ctx_t *ctx) {
 
 static void list_render(app_ctx_t *ctx, SDL_Renderer *r) {
     static kb_slide_t slide;
+    if (ui_dots()) {
+        cov_dots_menu(ctx, r, &(cov_menu_t){g_title, g_sub, g_lab, g_val, g_n, g_y, g_armed, g_cur == CH_FIX ? &g_game : NULL});
+        return;
+    }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int con = ui_console(), w = con ? 680 : 660, pad = 20, gy = 8, ch = con ? ui_px(84) : 66, pic = g_cur == CH_FIX && g_game.image[0] && g_game.state == AST_CHECK;
@@ -200,6 +205,7 @@ static void help_render(app_ctx_t *ctx, SDL_Renderer *r) {
         "Short arcade names are known, too.",
         "A name that is only similar is never used without asking. You find it under To fix.",
     };
+    if (ui_dots()) { cov_dots_help(ctx, r, k, (int)(sizeof(k) / sizeof(k[0]))); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int con = ui_console(), w = 760, x = (SCREEN_W - w) / 2, hp = con ? ui_px(28) : 24, px = con ? ui_px(22) : 18, lh = px + 10, lines = 0, n = (int)(sizeof(k) / sizeof(k[0]));

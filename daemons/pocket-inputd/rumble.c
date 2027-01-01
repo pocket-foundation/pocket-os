@@ -20,6 +20,7 @@
 static struct { int strength; long len, until; } g_fx[UINPUT_PAD_EFFECTS];   /* until: 0 = not playing */
 static int  g_fd = -2, g_motor, g_phase;
 static long g_next;
+static int  g_held;
 
 static void motor(int on) {
     if (on == g_motor) return;
@@ -66,7 +67,10 @@ void rumble_event(int fd, unsigned short type, unsigned short code, int value, l
     }
 }
 
+void rumble_hold(int on) { g_held = on; motor(on); }
+
 long rumble_tick(long now) {
+    if (g_held) return -1;
     int s = 0;
     long end = 0;
     for (int i = 0; i < UINPUT_PAD_EFFECTS; ++i) {
@@ -87,6 +91,7 @@ long rumble_tick(long now) {
 }
 
 void rumble_stop(void) {
+    g_held = 0;
     for (int i = 0; i < UINPUT_PAD_EFFECTS; ++i) g_fx[i].until = 0;
     motor(0);
 }

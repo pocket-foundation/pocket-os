@@ -149,6 +149,12 @@ static void controls_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *
     keys(ctx, r, "Next", KEY_PRI, NULL, 0, -1);
 }
 
+static void look_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
+    head(ctx, r, ST_LOOK, "Which look do you like?", "You can change it at any time in Settings \xE2\x80\xBA Look.");
+    setup_look_draw(ctx, r, s, BODY_Y, KEY_Y - 20, X0);
+    keys(ctx, r, "Next", KEY_PRI, NULL, 0, -1);
+}
+
 static void done_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
     head(ctx, r, ST_DONE, "You're all set", "Change any of this later in Settings.");
     ctrl_row_t rows[3] = {
@@ -162,9 +168,11 @@ static void done_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
 }
 
 void setup_draw_step(app_ctx_t *ctx, SDL_Renderer *r, const setup_state_t *s) {
+    if (ui_dots()) { setup_draw_dots(ctx, r, s); return; }
     draw_rect(r, 0, TOPBAR_H, SCREEN_W, KB_CONTENT_H - TOPBAR_H, app_theme(ctx)->bg);
     switch (s->step) {
     case ST_WELCOME:  welcome(ctx, r); break;
+    case ST_LOOK:     look_step(ctx, r, s); break;
     case ST_WIFI:     wifi_step(ctx, r, s); break;
     case ST_TIME:     time_step(ctx, r, s); break;
     case ST_CONTROLS: controls_step(ctx, r, s); break;

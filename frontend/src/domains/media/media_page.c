@@ -98,7 +98,7 @@ static void group_panel(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const
     } else if (v->tab == MTAB_ARTISTS) {
         snprintf(kind, sizeof(kind), "Artist");
         snprintf(l2, sizeof(l2), "%d %s", g_f.albums, g_f.albums == 1 ? "album" : "albums");
-    } else snprintf(kind, sizeof(kind), "%s", v->liked_list ? "Your favourites" : "Playlist");
+    } else snprintf(kind, sizeof(kind), "%s", v->liked_list ? "Your favorites" : "Playlist");
     int text_h = nl * p.tlh + p.spx + 10 + p.mpx + 8 + (l2[0] ? p.mpx + 8 : 0);
     int pic = tw;
     if (p.pad + pic + 14 + text_h + p.pad > max_h) pic = max_h - 2 * p.pad - 14 - text_h;

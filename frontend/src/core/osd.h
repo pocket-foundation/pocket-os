@@ -23,6 +23,7 @@ typedef struct {
     char   msg[128];
     int    is_error;
     Uint32 until_ms;
+    Uint32 nudge_ms;   /* another message took the place of one on show: when */
     Uint32 start_ms;   /* fade + drop in (MO_TOAST), fade out over the last MO_TOAST ms */
 } toast_state_t;
 
@@ -35,8 +36,11 @@ void      osd_show_brightness(osd_state_t *osd, int pct);
 void      osd_render(const osd_state_t *osd, SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int toast_up);
 void      toast_show(toast_state_t *t, const char *msg, int is_error);
 int       toast_is_active(const toast_state_t *t);
+#define TOAST_BAR_MS   200   /* in place of the hint bar: the bar goes down, the label comes up, and back */
+#define TOAST_NUDGE_MS 120
+int       toast_bar_dy(const toast_state_t *t);   /* how far the hint bar is pushed down, 0..HINTBAR_H */
 void      toast_render(const toast_state_t *t, SDL_Renderer *r, font_ctx_t *f,
-                       const theme_t *th, int osd_active);
+                       const theme_t *th, int osd_active, int on_bar);
 
 /* Shared helpers reused by Quick Settings & topbar */
 void      osd_draw_vol_icon(SDL_Renderer *r, int cx, int cy, int vol, SDL_Color col);

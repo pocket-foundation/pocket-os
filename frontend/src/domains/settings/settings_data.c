@@ -52,7 +52,7 @@ const char *set_help(const setting_item_t *it) {
     static char buf[160];
     const char *h = set_time_help(it);
     if (h || (h = set_side_help(it))) return h;
-    if (it->id == SID_WALLPAPER && !ui_console()) return "The picture behind the lock screen: one of ours, or a photo of yours.";
+    if (it->id == SID_WALLPAPER && (!ui_console() || ui_dots())) return "The picture behind the lock screen: one of ours, or a photo of yours.";
     if (it->id == SID_USB) {
         const usb_debug_status_t *u = settings_usb_status();
         if (u->state != USB_ST_ERROR || !u->error[0]) return it->help;
@@ -147,7 +147,7 @@ static int sys_page(set_id_t id) {
 
 static int ctrl_page(set_id_t id) {
     return id == SID_STICKS ? CTRL_STICKS : id == SID_REMAP ? CTRL_REMAP : id == SID_HOTKEYS ? CTRL_HOTKEYS :
-           id == SID_LIGHTS ? CTRL_LIGHTS : id == SID_WALLPAPER ? CTRL_WALL : CTRL_NONE;
+           id == SID_CHECK ? CTRL_CHECK : id == SID_LIGHTS ? CTRL_LIGHTS : id == SID_WALLPAPER ? CTRL_WALL : CTRL_NONE;
 }
 
 static void words_of(const setting_item_t *it, int v, char *out, size_t cap) {
@@ -174,7 +174,7 @@ void set_format(const setting_item_t *it, char *out, size_t cap) {
     case SID_GAME_ART:  art_job_value(out, cap); return;
     case SID_ABOUT:     s = version_str(); break;
     case SID_ACHV:      s = acc_summary(); break;
-    case SID_RESET:     s = ""; break;
+    case SID_RESET: case SID_CHECK: s = ""; break;
     case SID_STICKS: case SID_REMAP: case SID_HOTKEYS: s = settings_ctrl_summary(ctrl_page(it->id)); break;
     default: if (sys_page(it->id) != SYS_NONE) s = settings_sys_summary(sys_page(it->id)); break;
     }
@@ -250,7 +250,7 @@ int set_changed(const setting_item_t *it) {
     if (it->id == SID_WALLPAPER) return strcmp(wall_label(), wall_name(WALL_NONE)) != 0;
     if (it->id == SID_USB) return settings_usb_state_code() != 0;
     if (it->factory == FAC_PAGE) return settings_ctrl_changed(ctrl_page(it->id));
-    return it->factory >= 0 && value_now(it) != it->factory && !set_is_inert(it);
+    return it->factory >= 0 && value_now(it) != it->factory && !set_is_inert(it) && set_row_shown(it);
 }
 
 int set_can_reset(const setting_item_t *it) { return set_changed(it) && (it->factory >= 0 || it->id == SID_WALLPAPER); }

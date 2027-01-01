@@ -8,7 +8,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 W = "wait"
 SOME = [W] * 14
 LONG = [W] * 110   # over two seconds: the next press is a new one
-START = ["a", "down", "a", "a"] + SOME   # Home, Games on Favorites, the first system under it, its first game
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # Console UI; its tiles are in other places
+WALL = ["right", "a", "down", "a"] if DOTS else ["a", "down", "right", "right", "a"]   # Home, Games on Favorites, the first system
+START = WALL + ["a"] + SOME   # its first game
+EMU = ["right", "a"] + SOME + ["right"] * 4 + ["a"] if DOTS else ["a"] + SOME + ["up", "left", "left", "right", "right", "right", "a"]   # Games, Emulation settings
 
 
 class Card:
@@ -127,7 +130,7 @@ def menu():
 
 def turbo():
     """the turbo speed is kept for its game, the buttons that repeat are not; back at normal there is no line"""
-    c, page = Card("turbo"), ["fn-b", "down", "down", "down", "a", "down", "down", "down", "down", "a"]
+    c, page = Card("turbo"), ["fn-b"] + ["down"] * (4 if DOTS else 3) + ["a", "down", "down", "down", "down", "a"]
     f = c.dir + "/.pocketos/turbo.tsv"
     os.makedirs(c.dir + "/.pocketos", exist_ok=True)
     open(f, "w").write("nes\tCounter.gba\t0\ngba\tOther.gba\t2\n")
@@ -212,7 +215,7 @@ def here():
     seed(c, "7", 7000, when=1700000300)
     seed(c, "6", 6000, when=1700000100)
     seed(c, ".auto", 5000, when=1700000200)
-    app = ["a"] + SOME + ["up", "left", "left", "right", "right", "a"] + SOME + ["a"]   # Games, Save states, the game
+    app = EMU + SOME + ["a"]   # Games, Save states, the game
     p = c.start(app + ["down", "right", "right", "a"] + SOME + SOME + ["fn-start"] + SOME + SOME)
     assert p.wait(90) == 0
     did = c.did()
@@ -227,13 +230,13 @@ def here():
 def bios():
     """BIOS files: Y opens the same page for one system and for all, B leads back to the wall and A starts the game; the tab in the app too"""
     c = Card("bios")
-    for keys in (["y", "right", "right", "down", "a"] + SOME + ["down", "a"] + SOME + ["b", "b"], ["y", "right", "down", "down", "a"] + SOME + ["b", "b"]):
-        p = c.start(["a", "down", "a"] + SOME + keys + SOME)
+    for keys in (["y", "right", "right", "down", "a"] + SOME + ["down", "a"] + SOME + ["b", "b"], ["y", "right", "down", "down", "down", "a"] + SOME + ["b", "b"]):
+        p = c.start(WALL + SOME + keys + SOME)
         assert p.wait(90) == 0 and not c.did(), c.did()
-        p = c.start(["a", "down", "a"] + SOME + keys + SOME + ["a"] + SOME)
+        p = c.start(WALL + SOME + keys + SOME + ["a"] + SOME)
         assert p.wait(90) == 0 and [k for k, _ in c.did()][:1] == ["start"], c.did()
     seed(c, "7", 7000)
-    app = ["a"] + SOME + ["up", "left", "left", "right", "right", "a"] + SOME
+    app = EMU + SOME
     p = c.start(app + ["l1", "l1", "down", "right", "a", "l1", "a", "b", "l1", "x", "a"] + SOME + ["x"] + SOME + ["x"] + SOME)   # there and back: the saves still work
     assert p.wait(90) == 0 and c.files() == [], c.files()
 

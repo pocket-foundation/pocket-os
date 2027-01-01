@@ -60,6 +60,7 @@ int saves_sheet_action(input_action_t act) {
 void saves_sheet_render(app_ctx_t *ctx, SDL_Renderer *r, const save_game_t *g) {
     static kb_slide_t slide;
     if (!g_open || !g) return;
+    if (ui_dots()) { saves_dots_sheet(ctx, r, g, &(saves_menu_t){g_what, g_lab, g_val, g_n, g_y, g_armed}); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int con = ui_console(), w = con ? 680 : 600, pad = 20, gy = 8, ch = con ? ui_px(84) : 66;

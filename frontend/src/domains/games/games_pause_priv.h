@@ -67,3 +67,19 @@ SDL_Rect gp_drawer_rect(void);
 /* Clock and battery above the game picture (drawn by gp_frame); the sig changes with what they show. */
 SDL_Rect gp_status_rect(void);
 unsigned gp_status_sig(void);
+
+/* The words of a row (games_pause_list.c), for both looks. */
+const char *gp_row_title(int row);
+int  gp_row_opens(int row);
+void gp_row_value(int row, char *v, size_t cap, int *accent);
+
+#include "core/dkit.h"
+/* ---- the new look (games_pause_dots.c, games_pause_card_dots.c) ---- */
+void gp_dots_release(void);
+int  gp_dots_stage_ok(unsigned gen);
+SDL_Texture *gp_dots_game(const dk_t *k, unsigned gen);   /* the stopped game as a picture, 564 x 430 */
+unsigned gp_stage_gen(void);
+void gp_dots_frame(app_ctx_t *ctx, SDL_Renderer *r, unsigned gen, int live);   /* the stopped game in its tile */
+void gp_dots_list(app_ctx_t *ctx, SDL_Renderer *r, const char *con_tag, const char *title);
+void gp_dots_card(app_ctx_t *ctx, SDL_Renderer *r, int list_open);
+void gp_dots_hints(app_ctx_t *ctx, SDL_Renderer *r, const char *hint);

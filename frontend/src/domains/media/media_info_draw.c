@@ -6,6 +6,7 @@
  * width and size, so a frame costs one measure per visible row. */
 #include "domains/media/media_sheets.h"
 #include "domains/media/media_session.h"
+#include "domains/media/media_dots.h"
 #include "core/kb.h"
 #include "core/ui.h"
 #include "core/kb_form.h"
@@ -31,6 +32,7 @@ static ilay_t lay(void) {
 }
 
 int media_info_visible(void) {
+    if (ui_dots()) return md_info_rows();
     ilay_t L = lay();
     return ui_rows_fit(L.avail - L.title_h - 16, L.rh, 0);
 }
@@ -39,7 +41,7 @@ int media_info_visible(void) {
 static size_t lead(const char *s, size_t i) { while (i > 0 && ((unsigned char)s[i] & 0xC0) == 0x80) --i; return i; }
 
 /* head + "…" + tail of s that fits max_w (binary search on the kept length). */
-static void fit_middle(font_ctx_t *f, const char *s, int max_w, int px, char *out, size_t cap) {
+void media_info_fit(font_ctx_t *f, const char *s, int max_w, int px, char *out, size_t cap) {
     size_t n = strlen(s);
     if (font_measure(f, s, px, FONT_SEMIBOLD) <= max_w || n < 8) { snprintf(out, cap, "%s", s); return; }
     size_t lo = 2, hi = n - 1, best = 2;
@@ -84,7 +86,7 @@ void media_info_render(const media_sheet_state_t *st, app_ctx_t *ctx, SDL_Render
             continue;
         }
         if (fit_row != top + i || fit_src != rows || fit_w != vw || fit_px != L.vpx || strcmp(fit_val, row->val) != 0) {
-            fit_middle(f, row->val, vw, L.vpx, fit, sizeof(fit));
+            media_info_fit(f, row->val, vw, L.vpx, fit, sizeof(fit));
             fit_row = top + i; fit_src = rows; fit_w = vw; fit_px = L.vpx;
             snprintf(fit_val, sizeof(fit_val), "%s", row->val);
         }

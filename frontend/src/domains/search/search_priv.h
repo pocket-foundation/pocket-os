@@ -38,9 +38,12 @@ void ss_show_in_files(app_ctx_t *ctx, const si_hit_t *h);
 extern int ss_opts_open;                    /* the hit's options sheet (Y) is up */
 void ss_opts_show(const si_hit_t *h);
 void ss_opts_action(app_ctx_t *ctx, input_action_t act);
+int  ss_opts_sel(const char **name);        /* search_open.c: the chosen line and the hit's name */
 void ss_opts_render(app_ctx_t *ctx, SDL_Renderer *r);
 
 /* search_view.c */
 void search_render(app_ctx_t *ctx, SDL_Renderer *r);
 int  ss_page_rows(void);                    /* result rows per page (8 modern, fits 84 px rows in console) */
 int  ss_kind_icon(int kind);
+void search_dots_render(app_ctx_t *ctx, SDL_Renderer *r);   /* search_dots.c: the new look */
+int  ss_dots_page_rows(void);

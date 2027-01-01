@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* The list of a game's achievements (achv_list.h). */
 #include "domains/games/achv_list.h"
-#include "domains/games/achv_data.h"
+#include "domains/games/achv_list_priv.h"
 #include "domains/games/achv_pic.h"
 #include "domains/games/games_cheats_priv.h"
 #include "domains/games/games_time.h"
@@ -17,7 +17,7 @@ static kb_slide_t g_slide;
 static int row_h(void)  { return ui_px(88); }
 static int pitch(void)  { return row_h() + 8; }
 static int top(void)    { return ui_content_top() + 16 + ui_px(44) + 14; }
-static int fits(void)   { int n = (ui_content_bot() - 8 - top() + 8) / pitch(); return n < 1 ? 1 : n; }
+static int fits(void)   { if (ui_dots()) return achv_dots_fits(); int n = (ui_content_bot() - 8 - top() + 8) / pitch(); return n < 1 ? 1 : n; }
 
 int achv_list_open(const char *key, const char *title) {
     achv_data_free(&g_s);
@@ -62,6 +62,13 @@ static void row(app_ctx_t *ctx, SDL_Renderer *r, const achv_item_t *a, int y, in
 
 void achv_list_render(app_ctx_t *ctx, SDL_Renderer *r, int bands) {
     if (!g_open) return;
+    if (ui_dots()) {
+        char m[24];
+        achv_dots_render(ctx, r, &g_s, g_title, g_sel, g_first);
+        snprintf(m, sizeof(m), "%d of %d", g_sel + 1, g_s.n);
+        if (bands) gc_hintbar(ctx, r, achv_list_hint(), g_s.n > fits() ? m : NULL);
+        return;
+    }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     draw_rect(r, 0, bands ? 0 : ui_content_top(), SCREEN_W, bands ? SCREEN_H : ui_content_bot() - ui_content_top(), th->bg);

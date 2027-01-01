@@ -7,9 +7,12 @@ D, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 SOME = ["wait"] * 25
 DAY = 86400
 NOW = int(time.time())
-OPEN = ["right"] * 3 + ["a"] + SOME       # Home: games, music, video, photos
-Y_DELETE = ["y", "down", "down", "a"] + SOME
-Y_TRASH = ["y", "down", "down", "right", "a"] + SOME
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # Console UI; its tiles are in other places
+HOME = (["right"] * 3, ["right", "down", "down", "left", "left"])
+OPEN = HOME[DOTS] + ["a"] + SOME   # Home: photos
+Y_DELETE = ["y"] + ["down"] * (4 if DOTS else 2) + ["a"] + SOME   # Console UI: one list, Classic UI: rows of two
+Y_TRASH = ["y"] + (["down"] * 5 if DOTS else ["down", "down", "right"]) + ["a"] + SOME
+T_GONE, T_ALL, T_EMPTY = (["down"], ["down"] * 2, ["down"] * 3) if DOTS else (["right"], ["down"], ["down", "right"])   # in the trash: delete for good, put all back, empty
 
 
 def png(path, rgb):
@@ -84,7 +87,9 @@ def wall():
 def viewer(mode="console"):
     """delete while looking: the next one shows, at the end the one before; the last one closes the viewer"""
     c = Card("viewer_" + mode)
-    gone = ["y", "down", "down", "a"] + SOME
+    dots = DOTS and mode == "console"
+    gone = ["y"] + ["down"] * (4 if dots else 2) + ["a"] + SOME
+    OPEN = HOME[dots] + ["a"] + SOME
     c.run(OPEN + ["right", "right", "a"] + SOME + gone + gone + gone, mode)
     assert c.photos() == "a" and [x[3] for x in c.index()] == ["c.png", "d.png", "b.png"], (c.photos(), c.index())
     c.run(OPEN + ["a"] + SOME + gone + ["y"] + SOME, mode, tag="-last")   # the wall is empty now, Y opens the trash
@@ -102,13 +107,13 @@ def good():
     c.held("note.txt", NOW - DAY)
     for n in "pqr":
         c.held(n + ".png", NOW - 2 * DAY)
-    ask = OPEN + Y_TRASH + ["y", "right", "a"]
+    ask = OPEN + Y_TRASH + ["y"] + T_GONE + ["a"]
     c.run(ask + ["a"] + SOME, tag="-cancel")
     assert len(c.index()) == 4, c.index()
     c.run(ask + ["right"] + SOME, tag="-ask")
     c.run(ask + ["right", "a"] + SOME + SOME, tag="-one")
     assert len(c.index()) == 3 and len(c.boxes()) == 3, (c.index(), c.boxes())
-    c.run(OPEN + Y_TRASH + ["y", "down", "right", "a", "right", "a"] + SOME + SOME, tag="-all")
+    c.run(OPEN + Y_TRASH + ["y"] + T_EMPTY + ["a", "right", "a"] + SOME + SOME, tag="-all")
     assert [x[3] for x in c.index()] == ["note.txt"] and len(c.boxes()) == 1 and c.photos() == "abcd", (c.index(), c.boxes())
 
 
@@ -118,7 +123,7 @@ def taken():
     c.held("a.png", NOW - DAY)
     c.held("z.png", NOW - DAY, orig=c.ph + "/trip")
     before = open(c.ph + "/a.png", "rb").read()
-    c.run(OPEN + Y_TRASH + ["y", "down", "a"] + SOME)
+    c.run(OPEN + Y_TRASH + ["y"] + T_ALL + ["a"] + SOME)
     assert open(c.ph + "/a.png", "rb").read() == before and os.path.exists(c.ph + "/a (2).png") and os.path.exists(c.ph + "/trip/z.png"), os.listdir(c.ph)
     assert c.index() == [] and c.boxes() == []
 

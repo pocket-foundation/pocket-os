@@ -28,6 +28,7 @@ typedef struct {
     int  warn_sel, warn_entry;
     /* match picker */
     int  pk_sel, pk_n, pk_search, pk_from_sheet;
+    const char *pk_region;   /* the version of the game when every file is for another one */
     cdb_row_t pk_rows[GC_PICK_MAX];
     char pk_query[96];
     /* session */
@@ -73,3 +74,11 @@ void gc_form_open(int entry);          /* -1 = add a code */
 int  gc_form_action(app_ctx_t *ctx, input_action_t act);     /* 1 = closed, 2 = MENU */
 void gc_form_draw(app_ctx_t *ctx, SDL_Renderer *r);
 const char *gc_form_hint(void);
+void gc_sheet_text(int row, char *t, size_t tc, char *sub, size_t sc, char *val, size_t vc);
+
+/* games_cheats_dots.c: the new look */
+int  gc_dots_page(void);   /* rows of a page (L2 / R2) */
+void gc_dots_list(app_ctx_t *ctx, SDL_Renderer *r);
+void gc_dots_sheet(app_ctx_t *ctx, SDL_Renderer *r);
+void gc_dots_warn(app_ctx_t *ctx, SDL_Renderer *r);
+void gc_dots_picker(app_ctx_t *ctx, SDL_Renderer *r, int search, const char *say);

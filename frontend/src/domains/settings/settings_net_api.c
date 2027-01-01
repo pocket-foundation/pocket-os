@@ -203,11 +203,20 @@ int settings_net_radio_on(int is_wifi) { return is_wifi ? net_wifi()->enabled : 
 
 int settings_net_radio_pending(int is_wifi) { return net_busy(is_wifi ? J_WIFI_TOGGLE : J_BT_TOGGLE); }
 
+/* On or off, or what it is being switched to: the radio reports its new state before the job is over, so
+ * "the opposite of now" said "Turning off" for a moment while it was turned on. */
+static int g_radio_to[2];
+int net_radio_to(int is_wifi) {
+    if (settings_net_radio_pending(is_wifi)) return g_radio_to[!!is_wifi];
+    return is_wifi ? net_wifi()->enabled : net_bt()->enabled;
+}
+
 int settings_net_radio_toggle(int is_wifi) {
     if (!net_backend()) return 0;
     const char *to = settings_net_radio_on(is_wifi) ? "off" : "on";
     const char *argv[] = {is_wifi ? "wifi-toggle" : "bt-toggle", to, NULL};
     if (is_wifi) net_quiet();
+    if (!settings_net_radio_pending(is_wifi)) g_radio_to[!!is_wifi] = to[1] == 'n';
     return net_spawn(is_wifi ? J_WIFI_TOGGLE : J_BT_TOGGLE, argv, NULL, to);
 }
 
@@ -216,7 +225,7 @@ const char *settings_net_wifi_summary(void) {
     static char buf[NET_NAME + 24];
     const wifi_status_t *w = net_wifi();
     if (!net_backend() || (w->known && !w->hw)) return "Unavailable";
-    if (net_busy(J_WIFI_TOGGLE)) return anim(w->enabled ? "Turning off" : "Turning on");
+    if (net_busy(J_WIFI_TOGGLE)) return anim(net_radio_to(1) ? "Turning on" : "Turning off");
     if (!w->known) return ELLIPSIS;
     if (!w->enabled) return "Off";
     if (w->state == WS_CONNECTING || net_busy(J_CONNECT)) return anim("Connecting");
@@ -232,7 +241,7 @@ const char *settings_net_wifi_summary(void) {
 const char *settings_net_bt_summary(void) {
     const bt_status_t *b = net_bt();
     if (!net_backend()) return "Unavailable";
-    if (net_busy(J_BT_TOGGLE)) return anim(b->enabled ? "Turning off" : "Turning on");
+    if (net_busy(J_BT_TOGGLE)) return anim(net_radio_to(0) ? "Turning on" : "Turning off");
     if (!b->enabled) return "Off";
     return (b->connected && b->device[0]) ? b->device : "On";
 }
@@ -242,7 +251,7 @@ const char *settings_net_wifi_tile(void) { return settings_net_wifi_summary(); }
 const char *settings_net_bt_tile(void) {
     const bt_status_t *b = net_bt();
     if (!net_backend()) return "Unavailable";
-    if (net_busy(J_BT_TOGGLE)) return anim(b->enabled ? "Turning off" : "Turning on");
+    if (net_busy(J_BT_TOGGLE)) return anim(net_radio_to(0) ? "Turning on" : "Turning off");
     if (!b->known) return ELLIPSIS;
     if (!b->enabled) return "Off";
     return (b->connected && b->device[0]) ? b->device : "Not connected";

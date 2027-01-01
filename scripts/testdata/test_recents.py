@@ -5,6 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 D, HERE = os.path.realpath(sys.argv[1]), os.path.dirname(os.path.abspath(__file__))
 SOME = ["wait"] * 24
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # the new look: other places on the shelf of Games
+REEL = ["home"] if DOTS else ["left", "a"]   # Home: what was played last
+FIRST = ["down"] if DOTS else ["down", "right", "right"]
 
 
 class Card:
@@ -44,11 +47,11 @@ def starts(mode="console"):
     """Home, left, A: the games played last; A there starts one, quitting comes back to the list, A starts again; B, then A on Games opens the shelf"""
     c = Card("starts_" + mode)
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    assert c.run(["left", "a"] + SOME, mode, "-list") == 0
-    assert c.run(["left", "a"] + SOME + ["right" if mode == "console" else "down", "a"] + SOME + ["fn-start"] + SOME + ["a"] + SOME + ["fn-start"] + SOME, mode, "-back") == 2
-    c.run(["left", "a"] + SOME + ["l1", "r1", "left", "b"] + SOME, mode, "-home")
-    c.run(["left", "a"] + SOME + ["b"] + SOME + ["right", "a"] + SOME, mode, "-games")
-    c.run(["left", "a"] + SOME, mode, "-large", 2)
+    assert c.run(REEL + SOME, mode, "-list") == 0
+    assert c.run(REEL + SOME + ["right" if mode == "console" else "down", "a"] + SOME + ["fn-start"] + SOME + ["a"] + SOME + ["fn-start"] + SOME, mode, "-back") == 2
+    c.run(REEL + SOME + ["l1", "r1", "left", "b"] + SOME, mode, "-home")
+    c.run(REEL + SOME + ["b"] + SOME + ["right", "a"] + SOME, mode, "-games")
+    c.run(REEL + SOME, mode, "-large", 2)
 
 
 def starts_modern():
@@ -64,14 +67,14 @@ def update():
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
     os.rename(c.dir + "/recents", sys_dir + "/recents.tsv")
     c.env = dict(POCKETOS_RECENTS=None, HOME=c.dir + "/slot")
-    c.run(["left", "a"] + SOME)
+    c.run(REEL + SOME)
     shutil.rmtree(c.dir + "/slot")
     os.makedirs(c.dir + "/slot")
-    assert c.run(["left", "a"] + SOME + ["right", "a"] + SOME + ["fn-start"] + SOME, shot="-after") == 1, "the list was gone after an update"
+    assert c.run(REEL + SOME + ["right", "a"] + SOME + ["fn-start"] + SOME, shot="-after") == 1, "the list was gone after an update"
     assert sum(1 for _ in open(c.dir + "/recents.tsv")) == 2
 
 
-SWITCH = ["fn-b", "wait", "wait"] + ["down"] * 4 + ["a"] + SOME + ["right"] + SOME   # in-game menu, Switch game: it opens on the running game, the one before is next
+SWITCH = ["fn-b", "wait", "wait"] + ["down"] * (5 if DOTS else 4) + ["a"] + SOME + ["right"] + SOME   # in-game menu, Switch game: it opens on the running game, the one before is next
 
 SWITCH_BACK = SWITCH[:SWITCH.index("right")] + ["left"] + SOME   # every game keeps its place: the first one is on the left now
 
@@ -85,17 +88,17 @@ def switch():
     c = Card("switch")
     c.resume = 1
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH, shot="-reel")
+    c.run(REEL + SOME + ["a"] + SOME + SWITCH, shot="-reel")
     os.remove(c.dir + "/log")
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2 + SWITCH_BACK + ["a"] + SOME * 2, shot="-there") == 3
+    assert c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2 + SWITCH_BACK + ["a"] + SOME * 2, shot="-there") == 3
     assert did(c) == ["start", "save", "quit", "start", "save", "quit", "start", "load", "quit"], did(c)
     pic = open(c.dir + "/states/snes/Made Up 03.state.auto.thumb", "rb").read()
     big = pic[16 + 176 * 132 * 2:]
     assert big[:4] == b"PSTL" and len(zlib.decompress(big[16:])) == 784 * 588 * 2   # the whole screen, look and bezel too
     order = [l.split("\t")[4] for l in open(c.dir + "/recents")]
     assert "Made Up 03" in order[0] and len(order) == 2, order
-    c.run(["left", "a"] + SOME, shot="-pictures")
+    c.run(REEL + SOME, shot="-pictures")
 
 
 def switch_unsaved():
@@ -104,8 +107,8 @@ def switch_unsaved():
         c = Card("switch_" + name)
         c.resume, c.env = resume, env
         c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-        assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a", "wait", "b", "b", "b"] + SOME) == 1, name
-        assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a", "wait", "a"] + SOME * 2) == 2, name
+        assert c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["a", "wait", "b", "b", "b"] + SOME) == 1, name
+        assert c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["a", "wait", "a"] + SOME * 2) == 2, name
 
 
 def switch_full():
@@ -114,7 +117,7 @@ def switch_full():
     c.resume = 1
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
     os.makedirs(c.dir + "/states/snes/Made Up 03.state.auto/x")   # a folder in its place: writing fails
-    assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2) == 1
+    assert c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2) == 1
     assert "quit" not in did(c)[:-1], did(c)
 
 
@@ -133,7 +136,7 @@ def switch_places():
 
 def leave():
     """leaving with its effect (tests run without): saved and closed once, and the page is there again"""
-    for name, keys in (("reel", ["home"]), ("wall", ["a"] + SOME + ["down", "a"])):
+    for name, keys in (("reel", ["home"]), ("wall", ["a"] + SOME + FIRST + ["a"])):
         c = Card("leave_" + name)
         c.resume = 1
         c.env = dict(POCKETOS_LEAVE_AT="9000")
@@ -148,7 +151,7 @@ def switch_leave():
     c.resume = 1
     c.env = dict(POCKETOS_LEAVE_AT="9000")
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    go = ["a"] + SOME + ["down", "a"] + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2
+    go = ["a"] + SOME + FIRST + ["a"] + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2
     assert c.run(go, shot="-left") == 2
     assert c.run(go + ["a"] + SOME * 2) == 3
     last = max((l.split("\t") for l in open(c.dir + "/recents")), key=lambda l: int(l[1]))[4]
@@ -178,7 +181,7 @@ def loads_black():
         c.env = dict(FAKE_BLACK=black)
         png(c.dir + "/roms/snes/images/Made Up 03.png", (200, 0, 0))
         c.past("snes/Made Up 03.sfc")
-        assert c.run(["left", "a"] + SOME + ["a"] + SOME * 2, shot=shot) == 1, "no game started"
+        assert c.run(REEL + SOME + ["a"] + SOME * 2, shot=shot) == 1, "no game started"
         blue, red = middle("loads_black%s-console%s" % (shot, shot))
         assert (red > 150) == (shot == "-loads"), "%s: the middle is %d red, %d blue" % (shot, red, blue)
 
@@ -191,7 +194,7 @@ def switch_cover():
     png(c.dir + "/roms/gba/images/Made Up 00.png", (200, 0, 0))
     png(c.dir + "/roms/snes/images/Made Up 03.png", (0, 0, 200))
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    c.run(["a"] + SOME + ["a"] + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2, shot="-cover")
+    c.run((["right", "a"] + SOME + ["down", "a"] if DOTS else ["a"] + SOME + ["a"]) + SOME + ["a"] + SOME * 2 + ["home"] + SOME + ["right"] + SOME + ["a"] + SOME * 2 + ["fn-start"] + SOME * 2, shot="-cover")
     blue, red = middle("switch_cover-console-cover")
     assert blue > 150 and red < 60, "the middle is %d red, %d blue" % (red, blue)
 
@@ -201,8 +204,8 @@ def switch_stay():
     c = Card("switch_stay")
     c.resume = 1
     c.past("snes/Made Up 03.sfc", "gba/Made Up 01.gba")
-    assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["left"] + SOME + ["a"] + SOME * 2, shot="-back") == 1
-    c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH[:SWITCH.index("right")], shot="-opens")
+    assert c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["left"] + SOME + ["a"] + SOME * 2, shot="-back") == 1
+    c.run(REEL + SOME + ["a"] + SOME + SWITCH[:SWITCH.index("right")], shot="-opens")
 
 
 def side_button():
@@ -222,7 +225,7 @@ def switch_alone():
     """no other game was played: the row says so"""
     c = Card("switch_alone")
     c.past("snes/Made Up 03.sfc")
-    assert c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME) == 1
+    assert c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME) == 1
 
 
 def switch_ports():
@@ -234,9 +237,9 @@ def switch_ports():
         os.makedirs(c.dir + "/roms/ports")
         open(c.dir + "/roms/" + port, "w").write("#!/bin/sh\n")
         c.past(*past)
-        c.run(["left", "a"] + SOME + ["right"] + SOME, shot="-recents")
-        c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH, shot="-reel")
-        n = c.run(["left", "a"] + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2)
+        c.run(REEL + SOME + ["right"] + SOME, shot="-recents")
+        c.run(REEL + SOME + ["a"] + SOME + SWITCH, shot="-reel")
+        n = c.run(REEL + SOME + ["a"] + SOME + SWITCH + ["a"] + SOME * 2)
         assert n == want, (name, n)
         assert "Made Up Port" in open(c.dir + "/recents").read(), "it left Recents too"
 
@@ -244,7 +247,7 @@ def switch_ports():
 def empty(mode="console"):
     """nothing played yet: it says so, and A starts nothing"""
     c = Card("empty_" + mode)
-    assert c.run(["left", "a"] + SOME + ["a", "y", "b", "a"] + SOME, mode) == 0
+    assert c.run(REEL + SOME + ["a", "y", "b", "a"] + SOME, mode) == 0
 
 
 def empty_modern():

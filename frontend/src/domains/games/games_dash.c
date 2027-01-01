@@ -29,6 +29,7 @@ static void note_revs(void) { g_trev = games_time_rev(); g_mrev = games_marks_re
 static void sums(void) {
     games_stats_sums(&D.sums);
     games_stats_days(NULL, NULL, STATS_WEEK, D.day);
+    if (ui_dots()) games_stats_days(NULL, NULL, DASH_YEAR, D.year);
 }
 
 /* The cursor follows its game to its new place, or stays on its row. */
@@ -106,7 +107,7 @@ int games_done_toggle(app_ctx_t *ctx, const char *folder, const char *rel) {
     game_time_t k;
     if (games_time_get(folder, rel, &k)) games_time_text(k.secs, t, sizeof(t));
     if (games_done_set(folder, rel, on) != 0) { shell_toast(ctx, "Couldn't save that", 1); return -1; }
-    snprintf(m, sizeof(m), "finished!%s%s", t[0] ? " " : "", t);
+    snprintf(m, sizeof(m), "Finished!%s%s", t[0] ? " " : "", t);
     shell_toast(ctx, on ? m : "Marked as not finished", 0);
     return 0;
 }
@@ -173,6 +174,6 @@ const char *games_dash_meta(void) {
     static char m[32];
     const dash_t *d = games_dash_state();
     if (d->n <= 0 || games_dash_achv_shown()) return NULL;
-    snprintf(m, sizeof(m), "%d / %d", d->sel + 1, d->n);
+    snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", d->sel + 1, d->n);
     return m;
 }

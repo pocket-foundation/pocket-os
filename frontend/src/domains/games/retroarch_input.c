@@ -31,7 +31,7 @@ static int16_t g_axis[4];      /* left x, y, right x, y: -32767..32767, +y down 
 static int16_t g_pad_out[16], g_axis_out[4];
 /* Pads with a second pair of shoulder buttons and stick clicks. Others never see them:
  * some of those cores use the ids for something else (coins, a light sensor). */
-static const char *const SHOULDERS[] = {"psx", "dreamcast", "n64"};
+static const char *const SHOULDERS[] = {"psx", "dreamcast", "n64", "saturn"};
 /* Pads with two buttons: the emulators make X and Y a turbo of their own there, which nothing on the screen tells. */
 static const char *const TWO[] = {"gb", "gbc", "gba", "nes", "fds"};
 static int     g_two;

@@ -52,7 +52,7 @@ Components under other licences
   among them the PSP (PPSSPP, GPL-2.0-or-later) and Dreamcast (Flycast,
   GPL-2.0) speed work. Each is under the licence of the project it changes.
 - Bundled fonts in frontend/assets/fonts keep their own licences (Inter,
-  Literata: SIL OFL 1.1; Phosphor icons: MIT).
+  Literata, Geist, Geist Mono: SIL OFL 1.1; Phosphor icons: MIT).
 - frontend/vendor/rcheevos: the RetroAchievements library, MIT, (c) 2018
   RetroAchievements.org, unchanged; with libretro.h, MIT, (c) the RetroArch team.
 - frontend/vendor/libchdr: BSD-3-Clause, (c) Romain Tisserand, unchanged; with

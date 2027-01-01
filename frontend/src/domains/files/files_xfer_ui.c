@@ -4,8 +4,7 @@
  * shows "copying 42%"), the name-conflict dialog (skip is the safe default
  * focus, replace is red and says it overwrites, "apply to all"), and the
  * results sheet listing what failed. Polls xf_get() per frame only. */
-#include "domains/files/files_priv.h"
-#include "domains/files/files_xfer.h"
+#include "domains/files/files_dots.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +16,7 @@ static int g_foc;            /* progress panel: 0 keep browsing, 1 cancel */
 static int g_cf_sel, g_cf_all; /* conflict: 0 skip, 1 keep both, 2 replace, 3 apply-to-all row */
 static int g_done_seen, g_ask_told, g_result_pending;
 
-static const char *verb(xf_op_t op, int past) {
+const char *fs_xfer_verb(xf_op_t op, int past) {
     if (op == XF_GET) return past ? "Downloaded" : "Downloading";
     if (op == XF_PUT) return past ? "Uploaded" : "Uploading";
     if (op == XF_MOVE) return past ? "Moved" : "Moving";
@@ -52,6 +51,8 @@ int fs_xfer_begin_net(app_ctx_t *ctx, int op, const char *srv, const char *src_d
     return 0;
 }
 
+int fs_xfer_foc(int *apply_all) { *apply_all = g_cf_all; return g_cf_sel; }
+
 int fs_xfer_modal(void) { xf_status_t s; xf_get(&s); return s.state == XS_ASK; }
 
 static void close_result(void) {
@@ -77,6 +78,11 @@ void fs_xfer_action(app_ctx_t *ctx, input_action_t act) {
     }
     if (fs_sheet == SHEET_RESULT) { if (act == ACT_BACK || act == ACT_CONFIRM) close_result(); return; }
     if (act == ACT_BACK) { fs_sheet = SHEET_NONE; return; }   /* hide: keeps running */
+    if (ui_dots()) {   /* the two keys carry their buttons: A leaves it running, X stops it */
+        if (act == ACT_CTX && s.state != XS_DONE) xf_cancel();
+        else if (act == ACT_CONFIRM) fs_sheet = SHEET_NONE;
+        return;
+    }
     if (act == ACT_LEFT || act == ACT_RIGHT) { g_foc = !g_foc; return; }
     if (act != ACT_CONFIRM) return;
     if (s.state == XS_DONE || g_foc == 0) { fs_sheet = SHEET_NONE; return; }
@@ -102,10 +108,10 @@ void fs_xfer_tick(app_ctx_t *ctx, int files_on_top) {
     } else if (s.fatal == XE_NET) snprintf(m, sizeof(m), "%s", s.why);
     else if (s.fatal == XE_INTO_SELF) snprintf(m, sizeof(m), "Can't put a folder inside itself");
     else if (s.fatal) snprintf(m, sizeof(m), "Couldn't start the transfer");
-    else if (s.cancelled) snprintf(m, sizeof(m), "Stopped \xC2\xB7 %d of %d %s", s.ok, s.items, verb(s.op, 1));
-    else if (bad) snprintf(m, sizeof(m), "%d file%s couldn't be %s", s.nerr, s.nerr == 1 ? "" : "s", verb(s.op, 1));
+    else if (s.cancelled) snprintf(m, sizeof(m), "Stopped \xC2\xB7 %d of %d %s", s.ok, s.items, fs_xfer_verb(s.op, 1));
+    else if (bad) snprintf(m, sizeof(m), "%d file%s couldn't be %s", s.nerr, s.nerr == 1 ? "" : "s", fs_xfer_verb(s.op, 1));
     else if (s.dry) snprintf(m, sizeof(m), "Snapshot mode: files untouched");
-    else snprintf(m, sizeof(m), "%s %d item%s", verb(s.op, 1), s.ok, s.ok == 1 ? "" : "s");
+    else snprintf(m, sizeof(m), "%s %d item%s", fs_xfer_verb(s.op, 1), s.ok, s.ok == 1 ? "" : "s");
     shell_toast(ctx, m, bad || s.fatal);
     if (bad) {
         g_result_pending = 1;
@@ -129,7 +135,7 @@ const char *fs_xfer_meta(void) {
     static char m[40];
     xf_status_t s; xf_get(&s);
     if (s.state == XS_PLAN) snprintf(m, sizeof(m), "Preparing\xE2\x80\xA6");
-    else if (s.state == XS_RUN) snprintf(m, sizeof(m), "%s %d%%", verb(s.op, 0), fs_xfer_pct());
+    else if (s.state == XS_RUN) snprintf(m, sizeof(m), "%s %d%%", fs_xfer_verb(s.op, 0), fs_xfer_pct());
     else if (s.state == XS_ASK) snprintf(m, sizeof(m), "Waiting for you");
     else return NULL;
     return m;
@@ -154,7 +160,7 @@ static void render_progress(app_ctx_t *ctx, SDL_Renderer *r, const xf_status_t *
     int x = px + P.pad, iw = pw - 2 * P.pad;
     kb_panel(r, th, px, py, pw, ph);
     char t[96], pc[16], l1[96], l2[96], a[24], b[24];
-    snprintf(t, sizeof(t), "%s %d item%s", verb(s->op, 0), s->items, s->items == 1 ? "" : "s");
+    snprintf(t, sizeof(t), "%s %d item%s", fs_xfer_verb(s->op, 0), s->items, s->items == 1 ? "" : "s");
     int hy = P.c ? py + 48 : py + 40;
     font_draw(f, r, t, x, kb_ty(hy, P.t), P.t, FONT_SEMIBOLD, th->text);
     int p = fs_xfer_pct();
@@ -220,9 +226,9 @@ static void render_result(app_ctx_t *ctx, SDL_Renderer *r, const xf_status_t *s)
     int x = px + P.pad, iw = pw - 2 * P.pad, kh = P.c ? P.kh : 56, lp = P.c ? P.p + P.mt + 24 : 52;
     kb_panel(r, th, px, py, pw, ph);
     char t[80];
-    snprintf(t, sizeof(t), "%d file%s couldn't be %s", s->nerr, s->nerr == 1 ? "" : "s", verb(s->op, 1));
+    snprintf(t, sizeof(t), "%d file%s couldn't be %s", s->nerr, s->nerr == 1 ? "" : "s", fs_xfer_verb(s->op, 1));
     font_draw(f, r, t, x, kb_ty(P.c ? py + 48 : py + 40, P.t), P.t, FONT_SEMIBOLD, th->text);
-    snprintf(t, sizeof(t), "%d of %d item%s %s", s->ok, s->items, s->items == 1 ? "" : "s", verb(s->op, 1));
+    snprintf(t, sizeof(t), "%d of %d item%s %s", s->ok, s->items, s->items == 1 ? "" : "s", fs_xfer_verb(s->op, 1));
     font_draw(f, r, t, x, kb_ty(P.c ? py + 90 : py + 74, P.s), P.s, FONT_MEDIUM, th->muted);
     int top = P.c ? py + 122 : py + 104, max = P.c ? (py + ph - P.pad - kh - 40 - top) / lp : 6, shown = 0;
     for (int i = 0; i < s->nerr && shown < max; ++i, ++shown) {

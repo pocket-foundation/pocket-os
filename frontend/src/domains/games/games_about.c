@@ -7,6 +7,7 @@
 #include "domains/games/achv_list.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_dash.h"
+#include "domains/games/games_dots_about.h"
 #include "domains/games/games_facts.h"
 #include "domains/games/games_marks.h"
 #include "domains/games/games_time.h"
@@ -17,7 +18,8 @@
 #include <string.h>
 
 #define ROWS 18
-static struct { const char *label; char value[384]; } g_row[ROWS];
+static about_row_t g_row[ROWS];
+static about_t  g_dots;                       /* what the page of the new look shows besides */
 static char     g_title[96], g_path[384], g_time[32];
 static const char *g_label, *g_start;         /* over the time; what A does, NULL = the game is gone */
 static const game_rom_t *g_rom;               /* its cover: the sheet closes before a rescan */
@@ -44,6 +46,8 @@ static void record(const char *folder, const char *rel, const game_done_t *dn) {
     game_sums_t s;
     char b[40];
     if (rel) games_time_get(folder, rel, &t);
+    g_dots.plays = t.plays;
+    gd_about_months(&g_dots, folder, rel);
     g_done = dn != NULL;
     if (dn) { games_day_text(dn->when, b, sizeof(b)); add("Finished", b[0] ? b : "Yes"); }
     snprintf(b, sizeof(b), t.plays == 1 ? "Once" : "%d times", t.plays);
@@ -62,6 +66,7 @@ static void record(const char *folder, const char *rel, const game_done_t *dn) {
     if (t.plays > 1) add("First played", b);
     games_time_text(t.secs, g_time, sizeof(g_time));
     if (!g_time[0]) snprintf(g_time, sizeof(g_time), "%s", t.plays > 0 ? "Under a minute" : "Not played yet");
+    g_dots.nrec = g_n;
 }
 
 static void start(const char *title, const game_rom_t *rom, int con) {
@@ -70,6 +75,7 @@ static void start(const char *title, const game_rom_t *rom, int con) {
     g_rom = rom; g_con = con;
     g_label = rom ? "Play time" : "Not on the card any more";
     g_start = !rom ? NULL : games_block(rom) ? "Why" : games_will_continue(rom) ? "Continue" : "Play";
+    g_dots.got = g_dots.of = 0;
     g_achv = 0; g_n = 0; g_top = 0; g_more = 0; g_open = 1;
     gui_sheet_open(&g_mo);
 }
@@ -79,7 +85,7 @@ void games_about_open_stat(const game_stat_t *g) {
     int con = games_stat_con(g);
     start(g->title, NULL, con);
     record(g->folder, g->rel, games_done_of(g->folder, g->rel));
-    if (con >= 0) add("System", games_wall_label(con));
+    if (con >= 0 && !ui_dots()) add("System", games_wall_label(con));
 }
 
 void games_about_open(const game_rom_t *rom) {
@@ -89,14 +95,14 @@ void games_about_open(const game_rom_t *rom) {
     char dir[384] = "";
     start(rom->title, rom, rom->con);
     record(c->folder, rel, rel ? games_done_of(c->folder, rel) : NULL);
-    add("System", games_wall_label(rom->con));
+    if (!ui_dots()) add("System", games_wall_label(rom->con));   /* there it stands under the cover */
     add("Made by", rom->maker);
     char genre[80];
     kb_sentence(genre, sizeof(genre), rom->genre ? rom->genre : "");
     add("Genre", genre);
     add("Released", k->released);
     add("Players", k->players);
-    add("Achievements", k->achv);
+    if (!ui_dots() || sscanf(k->achv, "%d of %d", &g_dots.got, &g_dots.of) != 2) add("Achievements", k->achv);
     g_achv = k->achv[0] != 0;
     add_num("Save states", k->slots);
     if (k->discs > 1) add_num("Discs", k->discs);
@@ -156,7 +162,14 @@ static void head(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x, int y
 
 void games_about_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!g_open) return;
+    if (ui_dots()) {
+        const dk_t k = {r, app_font(ctx), app_theme(ctx)};
+        g_dots.rom = g_rom; g_dots.title = g_title; g_dots.time = g_time; g_dots.con = g_con;
+        g_dots.row = g_row; g_dots.n = g_n; g_dots.top = g_top;
+        g_more = gd_about_render(&k, &g_dots);
+    }
     if (achv_list_shown()) { achv_list_render(ctx, r, 0); return; }
+    if (ui_dots()) return;
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int con = ui_console(), px = con ? ui_px(22) : 18, rh = con ? ui_px(40) : 34;

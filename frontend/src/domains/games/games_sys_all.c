@@ -5,6 +5,7 @@
  * Under each emulator its version (user request 2026-12-27, games_corever.c).
  * The line at the bottom names the kinds of files the focused system opens. */
 #include "domains/games/games_sys_all.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_library.h"
 #include "core/kb.h"
@@ -66,4 +67,42 @@ void games_sys_all_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {
     if (games_lib_console(g_sel)->launch == GAME_LAUNCH_PORT) snprintf(t, sizeof(t), "PortMaster puts its games here for you");
     else snprintf(t, sizeof(t), "Copy games to roms/%s on the card \xC2\xB7 file types: %s", games_lib_console(g_sel)->folder, k);
     font_draw_ellipsis(f, r, t, x + 6, ui_content_bot() - foot, w - 12, m->meta_px, FONT_REGULAR, th->muted);
+}
+
+void games_sys_all_dots(const dk_t *k) {
+    const theme_t *th = k->th;
+    int h = ui_px(74) < 92 ? ui_px(74) : 92, n = 0;
+    char v[32], s[200];
+    g_vis = (DK_BOT - 74) / (h + 4);
+    ui_scroll_follow(&g_top, g_sel, g_vis, GAMES_CON_COUNT);
+    for (int i = g_top; i < GAMES_CON_COUNT && i < g_top + g_vis; ++i) {
+        const game_console_t *c = games_lib_console(i);
+        games_lib_roms(i, &n);
+        snprintf(v, sizeof(v), "%d", n);
+        dk_row(k, (SDL_Rect){12, 74 + (i - g_top) * (h + 4), 622, h}, &(dk_row_t){.label = c->full_name, .sub = g_have[i] ? c->core_name : "Not installed", .value = n ? v : NULL}, i == g_sel, i == GAMES_CON_COUNT - 1);
+    }
+    const game_console_t *c = games_lib_console(g_sel);
+    const int x = 668, w = 328;
+    float p = 17;
+    dk_tile(k, (SDL_Rect){646, 76, 372, 622});
+    while (p > 5 && dots_caps_w(c->tag, p) > w + 8) p -= 0.5f;
+    dots_caps(k->r, c->tag, 664, 104, p, th->text, DOTS_LEFT);
+    int y = 104 + (int)(7 * p) + 24;
+    y += dk_title(k, c->full_name, x, y, w, 38, 26, 2, th->text) + 26 + ui_px(20) / 2;
+    games_lib_roms(g_sel, &n);
+    snprintf(v, sizeof(v), "%d", n);
+    snprintf(s, sizeof(s), "roms/%s", c->folder);
+    dk_fact(k, x, y, w, "Emulator", g_have[g_sel] ? c->core_name : "Not installed");
+    y += ui_px(42);
+    const char *ver = g_have[g_sel] ? games_core_version(c->core_so) : "";
+    if (ver[0]) { dk_fact(k, x, y, w, "Version", ver); y += ui_px(42); }
+    dk_fact(k, x, y, w, "Folder", s);
+    y += ui_px(42);
+    dk_fact(k, x, y, w, "Games", v);
+    y += ui_px(42);
+    char kd[128];
+    kinds(c->exts, kd, sizeof(kd));
+    if (c->launch == GAME_LAUNCH_PORT) snprintf(s, sizeof(s), "PortMaster puts its games here for you");
+    else snprintf(s, sizeof(s), "Plays %s", kd);
+    dk_text(k, s, x, y, w, 19, (690 - y) / (ui_px(19) + 7), FONT_MEDIUM, th->muted);
 }

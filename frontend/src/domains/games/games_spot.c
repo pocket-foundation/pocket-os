@@ -2,6 +2,7 @@
 /* Pictures of where the player stopped (games_spot.h). */
 #include "domains/games/games_spot.h"
 #include "core/dev_mode.h"
+#include "core/dots.h"
 #include "core/motion.h"
 #include "domains/games/games_look.h"
 #include "domains/games/games_saves.h"
@@ -104,17 +105,37 @@ static int not_yet(const game_rom_t *rom) {
 
 static void check_renderer(SDL_Renderer *r) { if (g_r != r) { games_spot_flush(); g_r = r; } }
 
-int games_spot_strip(SDL_Renderer *r, const game_rom_t *rom, int x, int y, int rest) {
+/* The picture as saved, read at rest. */
+static SDL_Texture *strip(SDL_Renderer *r, const game_rom_t *rom, int rest) {
     check_renderer(r);
     Uint32 k = key_of(rom, SZ_STRIP);
     if (!g_strip.used || g_strip.key != k) {
-        if (!rest || not_yet(rom)) return 0;
+        if (!rest || not_yet(rom)) return NULL;
         if (g_strip.t) SDL_DestroyTexture(g_strip.t);
         g_strip = (spot_t){k, 1, 0, 0, NULL, 0};
         g_strip.t = bake(r, rom, SZ_STRIP, &g_strip.w, &g_strip.h);
     }
-    if (!g_strip.t) return 0;
-    games_corner_copy(r, g_strip.t, x, y, g_strip.w, g_strip.h, 10, 0);
+    return g_strip.t;
+}
+
+int games_spot_strip(SDL_Renderer *r, const game_rom_t *rom, int x, int y, int rest) {
+    SDL_Texture *t = strip(r, rom, rest);
+    if (t) games_corner_copy(r, t, x, y, g_strip.w, g_strip.h, 10, 0);
+    return t != NULL;
+}
+
+int games_spot_fill(SDL_Renderer *r, const game_rom_t *rom, SDL_Rect q, int rad, SDL_Color ground, int rest) {
+    SDL_Texture *t = strip(r, rom, rest);
+    if (!t || q.w < 1 || q.h < 1) return 0;
+    SDL_Rect s = {0, 0, TW, TH};
+    if (q.w * TH > q.h * TW) { s.h = TW * q.h / q.w; s.y = (TH - s.h) / 2; }
+    else { s.w = TH * q.w / q.h; s.x = (TW - s.w) / 2; }
+#if SDL_VERSION_ATLEAST(2, 0, 12)
+    SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+#endif
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    SDL_RenderCopy(r, t, &s, &q);
+    dots_round(r, q, rad, ground);
     return 1;
 }
 

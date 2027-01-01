@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "shell/shell_priv.h"
+#include "core/home_data.h"
 #include "domains/games/game_overlay_screen.h"
 #include "core/still.h"
 #include "core/fsx.h"
@@ -17,6 +18,8 @@
 #include "core/prefs.h"   /* + core/sys_hw.h */
 #include "core/draw.h"
 #include "core/fun.h"
+#include "core/moves.h"
+#include "core/page_move.h"
 #include "core/sfx.h"
 #include "core/webd_client.h"
 #include "core/net_power.h"
@@ -64,7 +67,7 @@ app_ctx_t *shell_create(font_ctx_t *font) {
 domain_id_t shell_current(const app_ctx_t *ctx) { return ctx ? ctx->current : DOMAIN_HOME; }
 
 void shell_destroy(app_ctx_t *ctx) {   /* before font_quit / SDL_DestroyRenderer (main.c) */
-    ebook_save(); settings_sys_shutdown(); lock_music_shutdown(); media_card_shutdown(); lock_wall_shutdown(); shell_wall_shutdown(); media_session_shutdown(); logo_shutdown(); free(ctx);
+    page_move_stop(); mv_sheet_free(); ebook_save(); settings_sys_shutdown(); lock_music_shutdown(); media_card_shutdown(); lock_wall_shutdown(); shell_wall_shutdown(); media_session_shutdown(); logo_shutdown(); free(ctx);
 }
 
 void shell_register(app_ctx_t *ctx, const screen_vtable_t *vt) {
@@ -176,6 +179,7 @@ void shell_dispatch(app_ctx_t *ctx, input_action_t act) {
 
 static void dispatch_inner(app_ctx_t *ctx, input_action_t act) {
     if (!ctx || act == ACT_NONE) return;
+    mv_press(act);
     fun_enter_drop();   /* input during a staggered entry: draw the screen live again */
     if (act != ACT_SLEEP) ctx->last_input_ms = SDL_GetTicks();
     if (keys_filter(ctx, act)) return;   /* side switch "lock buttons": only power passes */
@@ -220,7 +224,7 @@ static void dispatch_inner(app_ctx_t *ctx, input_action_t act) {
     int in_modal = (vt && vt->modal_open && vt->modal_open(ctx));
     if (!in_modal) {
         if (act == ACT_QUICK) { cc_open(ctx); return; }
-        if (act == ACT_SELECT) {
+        if (act == ACT_SELECT && !(vt && vt->own_select && vt->own_select(ctx))) {
             if (ctx->current == DOMAIN_MEDIA && !media_session_browse()) shell_back(ctx);
             else { int lib = ctx->current == DOMAIN_MEDIA; shell_push_music(ctx); if (lib) media_session_set_from_browse(1); }   /* B: back to the library */
             return;
@@ -248,7 +252,9 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r);
 
 void shell_render(app_ctx_t *ctx, SDL_Renderer *r) {
     shell_prof_begin(ctx);
-    still_frame(r);   /* the frame before this one, for an effect that starts from it */
+    mv_frame();
+    if (!ctx->fullscreen) mv_sheet_before(r);
+    font_look(ctx->font); still_frame(r);   /* the frame before this one, for an effect that starts from it */
     shell_damage_reset();
     kb_plate_reset();
     render_frame(ctx, r);
@@ -256,7 +262,7 @@ void shell_render(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 /* Everything drawn over the screen and its bands. */
-static void render_overlays(app_ctx_t *ctx, SDL_Renderer *r) {
+void shell_render_overlays(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     shell_render_quick_sheet(ctx, r);   /* open, or sliding closed */
     clock_prompt_render(ctx, r);
@@ -267,12 +273,12 @@ static void render_overlays(app_ctx_t *ctx, SDL_Renderer *r) {
 
     int show_osd = (!ctx->quick_open || ctx->osd.note) && osd_is_active(&ctx->osd);   /* the Control Center has its own bar */
     if (show_osd) osd_render(&ctx->osd, r, ctx->font, th, toast_is_active(&ctx->toast));
-    toast_render(&ctx->toast, r, ctx->font, th, show_osd);
+    toast_render(&ctx->toast, r, ctx->font, th, show_osd, !ctx->fullscreen && shell_has_hintbar(ctx));
 }
 
 void shell_frame_ticks(app_ctx_t *ctx) {
     webd_frame();   /* worker polls only while the companion is on or a companion UI is open */
-    settings_net_tick(ctx); settings_usb_tick(ctx);   /* network jobs/polling/toasts; usb debugging state (never blocks) */
+    settings_net_tick(ctx); settings_usb_tick(ctx); home_fact_set(HOME_WIFI, settings_net_bar_level());   /* network jobs/polling/toasts; usb debugging state (never blocks) */
     if (webd_take_new_pairs() > 0) shell_toast(ctx, "New browser connected", 0);
     settings_time_tick(ctx);   /* clock set / sync results */
     first_boot_frame(ctx);    /* setup wizard (before the clock prompt it replaces), update result, low space */
@@ -287,7 +293,7 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
         /* Unchanged and nothing on top, on a surface that keeps its pixels: skip. */
         int busy = shell_hud_active(ctx) || pmenu_open() || shell_sleep_pending() || shot_busy() || lock_animating() ||
                    SDL_RenderGetWindow(r) != NULL;
-        if (lock_frame_same(ctx, r, busy)) { shell_damage_none(); return; }
+        if (lock_frame_same(ctx, r, busy)) { mv_digits_kept(MV_D_LOCK_H); mv_digits_kept(MV_D_LOCK_M); shell_damage_none(); return; }
         lock_render(ctx, r);
         shell_sleep_frame();   /* sleep: this frame is what wakes up */
         int saved = ctx->theme_idx;
@@ -297,29 +303,14 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
         shot_frame(ctx, r);   /* a capture asked for just before locking: take what is shown */
         int lock_osd = osd_is_active(&ctx->osd);
         if (lock_osd) osd_render(&ctx->osd, r, ctx->font, lth, toast_is_active(&ctx->toast));
-        toast_render(&ctx->toast, r, ctx->font, lth, lock_osd);
+        toast_render(&ctx->toast, r, ctx->font, lth, lock_osd, 0);
         ctx->theme_idx = saved;
         return;
     }
     const screen_vtable_t *vt = ctx->screens[ctx->current];
-    /* Screen push / pop (core/motion.h): the new screen slides in 24 px from the
-     * side it comes from and fades up from the case colour. Pop slides back the
-     * other way. Bands stay put. Off when a game or fullscreen video draws. */
-    static int last_dom = -1, last_sp = 0;
-    static motion_t push_mo;
-    static int push_dir = 1;
-    if ((int)ctx->current != last_dom) {
-        fun_cancel();   /* a confirm pop never lands on the new screen */
-        if (last_dom >= 0 && !ctx->fullscreen) {
-            push_dir = ctx->sp >= last_sp ? 1 : -1;
-            fun_enter_start();   /* console, motion on: staggered entry instead of the slide */
-            if (!fun_enter_active()) { motion_set(&push_mo, 0.0f); motion_to(&push_mo, 1.0f, MO_PUSH); }
-        }
-        last_dom = (int)ctx->current;
-    }
-    last_sp = ctx->sp;
-    float pp = ctx->fullscreen ? 1.0f : motion_progress(&push_mo);
-    int top = ctx->fullscreen ? 0 : TOPBAR_H, bot = ctx->fullscreen ? SCREEN_H : SCREEN_H - HINTBAR_H;
+    float pp = shell_turn(ctx);   /* push / pop: shell_page.c */
+    if (shell_page_frame(ctx, r)) return;
+    int top = ctx->fullscreen || shell_bare(ctx) ? 0 : TOPBAR_H, bot = ctx->fullscreen || !shell_has_hintbar(ctx) ? SCREEN_H : SCREEN_H - HINTBAR_H;
     int edy = ctx->fullscreen ? 0 : fun_enter_dy();
     /* Only a rect of the screen changes (a focus move in Home's tile row):
      * redraw just that on the retained frame (shell_partial.c). */
@@ -328,10 +319,10 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
     if (cc_backdrop_draw(ctx, r)) {
         kb_focus_suppress_reset();
         kb_focus_suppress(1);
-        if (!ctx->fullscreen) shell_repaint_hintbar(ctx, r);
+        if (!ctx->fullscreen) shell_bar(ctx, r, 1);
         prof_mark("bars");
         kb_focus_suppress_reset();
-        render_overlays(ctx, r);
+        shell_render_overlays(ctx, r);
         return;
     }
 
@@ -340,12 +331,12 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!still) {
         SDL_SetRenderDrawColor(r, th->bg.r, th->bg.g, th->bg.b, 255);
         SDL_RenderClear(r);
-        if (ui_console() && !ctx->fullscreen) shell_render_wallpaper(ctx, r, ctx->current != DOMAIN_HOME);
+        if (ui_console() && !ui_dots() && !ctx->fullscreen) shell_render_wallpaper(ctx, r, ctx->current != DOMAIN_HOME);   /* dots: plain, as it is now */
         prof_mark("clear");
     }
 
     /* Under the Control Center the screen keeps drawing but shows no focus. */
-    kb_focus_suppress_reset();
+    kb_focus_suppress_reset(); osk_frame_begin();
     if (ctx->quick_open || clock_prompt_open() || lock_setup_open() || switcher_open() || pmenu_open()) kb_focus_suppress(1);
     if (!ctx->fullscreen) shell_render_topbar(ctx, r);
     prof_mark("topbar");
@@ -363,10 +354,7 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
         fun_enter_compose(r, th, edy, top, bot);
         prof_mark("veil");
     } else {
-        if (pp < 1.0f) {
-            SDL_Rect vp = {(int)(push_dir * motion_dx(MO_PUSH_DX) * (1.0f - pp)), 0, SCREEN_W, SCREEN_H};
-            SDL_RenderSetViewport(r, &vp);
-        }
+        shell_turn_shift(r, pp);
         if (edy) { SDL_Rect vp = {0, edy, SCREEN_W, SCREEN_H}; SDL_RenderSetViewport(r, &vp); }
         if (vt && vt->render) vt->render(ctx, r);
         if (edy) SDL_RenderSetViewport(r, NULL);
@@ -374,21 +362,15 @@ static void render_frame(app_ctx_t *ctx, SDL_Renderer *r) {
         if (!ctx->fullscreen) fun_enter_veil(r, th, top, bot);
         prof_mark("veil");
     }
-    if (pp < 1.0f) {
-        SDL_RenderSetViewport(r, NULL);
-        SDL_Color c = th->bg;
-        c.a = (Uint8)(200.0f * (1.0f - pp));
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        draw_rect(r, 0, top, SCREEN_W, bot - top, c);
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-    }
+    shell_turn_veil(r, th, pp, top, bot);
     if ((pp < 1.0f || (edy && !still) || ui_console()) && !ctx->fullscreen)
         shell_render_topbar(ctx, r);   /* band over the sliding screen or full-bleed wallpaper */
-    if (!ctx->fullscreen) shell_render_hintbar(ctx, r);
+    mv_sheet_after(r, th->bg, !ctx->fullscreen && !ctx->quick_open && pp >= 1.0f && !fun_enter_active());
+    if (!ctx->fullscreen) shell_bar(ctx, r, 0);
     prof_mark("bars");
     kb_focus_suppress_reset();
     game_overlay_page(ctx, r);
-    render_overlays(ctx, r);
+    shell_render_overlays(ctx, r);
 }
 
 int shell_overlay_modal(const app_ctx_t *ctx) {

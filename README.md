@@ -29,6 +29,7 @@ More than 25 systems, from Game Boy to Nintendo 64, PSP and Dreamcast, plus PICO
   <img src="images/games.webp" width="100%" alt="Left: a wall of game covers with details of the chosen game. Right: the play time page, with the last 7 days as bars and the most played games.">
 </p>
 
+- **Can't decide?** **What to play** in Games suggests games you own. Shuffle until you like one.
 - **Made a mistake?** In many classic systems you can rewind and pick a moment from the last minutes.
 - **Slow part?** Hold `MENU` and `Right` to fast forward.
 - **Tired thumb?** Hold `F1` and press a button: it repeats automatically until you press `F1` again.
@@ -218,6 +219,12 @@ Check that each game is in the folder of its system. A system appears only when 
 <summary><b>A game does not start</b></summary>
 
 Some systems need a BIOS file, see above. PocketOS tells you which one is missing.
+</details>
+
+<details>
+<summary><b>A button or stick does not work well</b></summary>
+
+Open **Settings › Buttons › Check the controls** and press everything once. It shows what works and what does not, and helps you calibrate a stick.
 </details>
 
 <details>

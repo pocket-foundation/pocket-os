@@ -92,7 +92,7 @@ static void write_conf_to(const char *path, int tpl) {
     fprintf(fp, "colors=%06X %06X %06X %06X %06X\n", c[0], c[1], c[2], c[3], c[4]);
     /* Always steady: breathe is off for now (the LEDs step visibly when they fade,
      * 2026-12-07); prefs led_effect is kept but ignored. */
-    fprintf(fp, "scale=%d\neffect=4\nduration=4000\n", leds_template_is_off(tpl) ? 0 : SCALE[b]);
+    fprintf(fp, "scale=%d\nblink_scale=%d\neffect=4\nduration=4000\n", leds_template_is_off(tpl) ? 0 : SCALE[b], SCALE[b]);
     fprintf(fp, "screen_off=%s\nlow_batt=%s\n", SCREEN_OFF_KEY[so], LOWBATT_KEY[lb]);
     fclose(fp);
 }
@@ -136,6 +136,7 @@ static int reap(int block) {   /* 1 = no helper running */
 }
 
 static int g_blink;   /* leds_blink */
+static int g_test;    /* leds_test */
 
 static void run_state(void) {
     if (!helper_ok()) return;
@@ -143,7 +144,14 @@ static void run_state(void) {
     g_pending = 0;
     static const char *const BATT[3] = {"ok", "low", "critical"}, *const BLINK[3] = {"0", "f1", "f2"};
     const char *argv[] = {LED_BIN, "state", g_screen_off ? "off" : "on", BATT[g_batt], BLINK[g_blink], NULL};
-    g_pid = spawn(argv);
+    const char *test[] = {LED_BIN, "test", NULL};
+    g_pid = spawn(g_test ? test : argv);
+}
+
+void leds_test(int on) {
+    if (on == g_test) return;
+    g_test = on;
+    run_state();
 }
 
 void leds_refresh(void) {

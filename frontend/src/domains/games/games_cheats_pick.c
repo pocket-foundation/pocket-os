@@ -25,6 +25,7 @@ static void load_cands(void) {
     if (n > GC_PICK_MAX) n = GC_PICK_MAX;
     memcpy(g_gc.pk_rows, rows, (size_t)n * sizeof(*rows));
     g_gc.pk_n = n;
+    g_gc.pk_region = cheat_store_other_region();
     g_gc.pk_search = 0;
 }
 
@@ -112,8 +113,17 @@ void gc_picker_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     if (g_gc.pk_search && g_gc.pk_n) snprintf(body, sizeof(body), "%d found for \xE2\x80\x9C%.60s\xE2\x80\x9D.", g_gc.pk_n, g_gc.pk_query);
     else if (g_gc.pk_search) snprintf(body, sizeof(body), "Nothing matches \xE2\x80\x9C%.60s\xE2\x80\x9D.", g_gc.pk_query);
     else if (!g_gc.pk_n) snprintf(body, sizeof(body), has_search() ? "No close matches. Search by name, or add your own code." : "There is no built-in cheat list for this system.");
+    else if (close && g_gc.pk_region) snprintf(body, sizeof(body), "Your game is the %s version. These are for other versions and may not work.", g_gc.pk_region);
     else if (close) snprintf(body, sizeof(body), "No exact match. These come close.");
     else snprintf(body, sizeof(body), g_gc.pk_n > 1 ? "We found more than one cheat list for this game." : "The cheat list we found for this game.");
+    if (ui_dots()) {
+        gc_dots_picker(ctx, r, has_search(), body);
+        if (over) kb_focus_suppress(0);
+        snprintf(crumb, sizeof(crumb), "%d of %d", g_gc.pk_sel + 1, items());
+        gc_hintbar(ctx, r, gc_picker_hint(), over ? NULL : crumb);
+        if (over) osk_draw(ctx, r);
+        return;
+    }
     font_draw_ellipsis(f, r, body, L.x, kb_ty(KB_TABS_Y + m->tabs_h / 2, m->secondary_px), L.w, m->secondary_px, FONT_REGULAR, th->muted);
 
     int n = items(), pitch = L.row_h + L.gap, box = L.list_bot - L.list_y + 40, vis = ui_rows_fit(box, L.row_h, L.gap);

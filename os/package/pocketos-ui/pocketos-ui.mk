@@ -48,6 +48,9 @@ define POCKETOS_UI_INSTALL_TARGET_CMDS
 	# Console Home app pictures (core/app_icon.c)
 	mkdir -p $(TARGET_DIR)/usr/share/pocketos/app-icons
 	$(INSTALL) -m 0644 $(@D)/assets/app-icons/*.png $(TARGET_DIR)/usr/share/pocketos/app-icons/
+	# "Check the controls" (domains/settings/settings_check_draw.c)
+	mkdir -p $(TARGET_DIR)/usr/share/pocketos/controls
+	$(INSTALL) -m 0644 $(@D)/assets/controls/*.png $(TARGET_DIR)/usr/share/pocketos/controls/
 	# Games shelf system icons (domains/games/games_sysart.c; private build, user decision 2026-12-21)
 	mkdir -p $(TARGET_DIR)/usr/share/pocketos/system-icons
 	$(INSTALL) -m 0644 $(@D)/assets/system-icons/*.png $(TARGET_DIR)/usr/share/pocketos/system-icons/

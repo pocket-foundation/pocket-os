@@ -12,6 +12,8 @@ int          eb_book_meta(const char *path, char *title, size_t tcap, char *auth
  * it in the cover box); NULL while pending or when it has none
  * (eb_cover_known tells the two apart). Budget: one decode per frame. */
 SDL_Texture *eb_cover_get(SDL_Renderer *r, const char *path);
+/* The new look: made for a box `box` wide, or another size the caller scales (the large one is on its way). */
+SDL_Texture *eb_cover_at(SDL_Renderer *r, const char *path, int box);
 /* Width of the cover box the shelf draws (<= 204): textures are made for it. */
 void         eb_cover_size(int box_w);
 int          eb_cover_known(const char *path);

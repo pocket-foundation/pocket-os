@@ -87,7 +87,7 @@ void gc_sheet_action(app_ctx_t *ctx, input_action_t act) {
     }
 }
 
-static void row_text(int row, char *t, size_t tc, char *sub, size_t sc, char *val, size_t vc) {
+void gc_sheet_text(int row, char *t, size_t tc, char *sub, size_t sc, char *val, size_t vc) {
     int on = cheat_store_on_count();
     t[0] = sub[0] = val[0] = '\0';
     switch (row) {
@@ -110,6 +110,7 @@ void gc_sheet_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();
     sheet_rows();
+    if (ui_dots()) { gc_dots_sheet(ctx, r); return; }
     int c = m->console, rh = m->sheet_row_h, gap = c ? 8 : 6, tp = c ? ui_px(28) : 20, sp = c ? ui_px(22) : 16;
     int head = c ? 76 : 60, bottom = SCREEN_H - HINTBAR_H, max_h = bottom - TOPBAR_H - 16;
     int fit = ui_rows_fit(max_h - head - 20, rh, gap), vis = g_gc.sh_n < fit ? g_gc.sh_n : fit;
@@ -127,7 +128,7 @@ void gc_sheet_draw(app_ctx_t *ctx, SDL_Renderer *r) {
     for (int k = 0; k < vis; ++k) {
         int i = g_sh_top + k, row = g_gc.sh_rows[i], foc = i == g_gc.sh_sel, ry = y + head + k * (rh + gap);
         int rx = x + 16, rw = w - 32, tx = rx + m->row_pad, right = rx + rw - m->row_pad;
-        row_text(row, t, sizeof(t), sub, sizeof(sub), val, sizeof(val));
+        gc_sheet_text(row, t, sizeof(t), sub, sizeof(sub), val, sizeof(val));
         SDL_Color fg, mu;
         if (row == SR_DELETE && g_gc.sh_arm) { fg = mu = kb_armed_row(r, th, rx, ry, rw, rh, foc); }
         else { kb_row(r, th, rx, ry, rw, rh, foc); fg = kb_row_fg(th, foc); mu = kb_row_muted(th, foc); }
@@ -190,6 +191,7 @@ void gc_warn_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 void gc_warn_draw(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { gc_dots_warn(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();

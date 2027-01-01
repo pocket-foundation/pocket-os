@@ -26,6 +26,7 @@
 #include "domains/media/media_session.h"
 #include "domains/photos/photos_screen.h"
 #include "domains/settings/settings_screen.h"
+#include "domains/settings/settings_ctrl.h"
 
 #include <stdio.h>
 #include <unistd.h>
@@ -154,6 +155,7 @@ int main_idle_frame(app_ctx_t *shell, int handheld) {
     if (say) shell_toast(shell, say, bad);
     run_flag(&g_flag_game, game_overlay_playing(), "game-active");
     sys_hw_battery_worker(game_overlay_playing());
+    settings_ctrl_tick(shell, st != IDLE_OFF && shell_current(shell) == DOMAIN_SETTINGS && !lock_active() && !shell_overlay_modal(shell));
     leds_frame(st == IDLE_OFF);   /* lights when screen off, low battery lights (edges only) */
     if (st == IDLE_OFF && before != IDLE_OFF) {
         game_overlay_pause();      /* a running game is paused before the light goes */

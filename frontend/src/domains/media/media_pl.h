@@ -3,7 +3,7 @@
 /* Playlist overlay (docs/ux/01-media-apps.md §2.5), one panel at a time over
  * the music library or Now Playing:
  *   song sheet   Y on a song: play next, add to queue, add to playlist…,
- *                favourite; in a playlist also move and remove from playlist
+ *                favorite; in a playlist also move and remove from playlist
  *   options      X on a playlist (or inside it): play, shuffle, rename,
  *                delete playlist (liked songs: play, shuffle)
  *   picker       add to playlist: "new playlist…" first, then the playlists
@@ -45,7 +45,7 @@ typedef struct {
     const char *meta;          /* panel title right side, nullable */
     int         sel, n;
     const int  *acts;          /* PLS_SONG / PLS_OPTS: pl_action_t per row */
-    int         liked;         /* favourite toggle state */
+    int         liked;         /* favorite toggle state */
     int         single;        /* picker: library index to mark, -1 */
     int         confirm;       /* PLS_CONFIRM: 1 cancel, 2 the action */
     const char *name;          /* the playlist (confirm) */
@@ -53,3 +53,4 @@ typedef struct {
 } pl_view_t;
 enum { PLS_NONE = 0, PLS_SONG, PLS_OPTS, PLS_PICK, PLS_NAME, PLS_CONFIRM };
 void media_pl_draw(app_ctx_t *ctx, SDL_Renderer *r, const pl_view_t *v);
+void md_pl(app_ctx_t *ctx, SDL_Renderer *r, const pl_view_t *v);   /* media_dots_pl.c: the new Console UI */

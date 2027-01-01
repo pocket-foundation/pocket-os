@@ -3,7 +3,7 @@
  * first (dark, like the boot screen), then call the system once that frame
  * has reached the panel. Stopping services and syncing takes a few seconds;
  * without this the UI just looked frozen. */
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/dev_mode.h"
 #include "core/draw.h"
 #include "core/font.h"
@@ -36,6 +36,8 @@ int shell_power_pending(void) { return g_kind != SHELL_POWER_NONE; }
 void shell_power_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = &THEMES[1];   /* always Onyx: matches the boot screen */
     draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, th->bg);
+    if (ui_dots()) shell_power_dots(ctx, r, g_kind == SHELL_POWER_RESTART ? "Restarting" : "Powering off", g_kind == SHELL_POWER_RESTART ? "Saving your settings, back in a moment" : "Saving your settings");
+    else {
     int lh = 150, lw = logo_width(LOGO_LOCKUP, lh);   /* dark lockup, as on the boot screen */
     logo_draw(r, LOGO_LOCKUP, 1, (SCREEN_W - lw) / 2, 236, lh, 255);
     const char *msg = g_kind == SHELL_POWER_RESTART ? "Restarting\xE2\x80\xA6" : "Powering off\xE2\x80\xA6";
@@ -43,6 +45,7 @@ void shell_power_render(app_ctx_t *ctx, SDL_Renderer *r) {
     font_draw_center(ctx->font, r, msg, SCREEN_W / 2, 440, mp, FONT_MEDIUM, th->muted);
     const char *sub = g_kind == SHELL_POWER_RESTART ? "Saving your settings, back in a moment" : "Saving your settings";
     font_draw_center(ctx->font, r, sub, SCREEN_W / 2, con ? 492 : 484, sp, FONT_REGULAR, th->muted);
+    }
     /* Frame 1 is presented after this render; act on frame 2, once it is visible. */
     if (++g_frames < 2 || dev_snapshot_active()) return;   /* snapshots keep this screen for the capture */
     /* Someone chose this on the screen, so they can see it (S07pocket-rescue). */

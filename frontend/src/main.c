@@ -13,6 +13,7 @@
 #include "core/app_icon.h"
 #include "core/busy.h"
 #include "core/draw.h"
+#include "core/dots.h"
 #include "core/motion.h"
 #include "platform/fbdev.h"
 #include "platform/platform.h"
@@ -217,6 +218,7 @@ int main(void) {
      * restores tab + cursor from the resume file (core/launcher.h). */
     char resume_dom[16];
     if (launcher_resume_get("domain", resume_dom, sizeof(resume_dom)) == 0) {
+        main_wait_pad_ok();   /* now: opening and closing the buttons takes 60 ms, four pictures of a game that goes on */
         if (strcmp(resume_dom, "games") == 0) shell_push(shell, DOMAIN_GAMES);
         else launcher_resume_done();
     }
@@ -356,7 +358,7 @@ int main(void) {
     font_quit(font);          /* frees the glyph cache textures */
     sprite_shutdown();
     app_icon_shutdown();      /* Home's app pictures */
-    draw_shutdown();
+    draw_shutdown(); dots_shutdown();
     SDL_DestroyRenderer(r);
     if (fb_surf) SDL_FreeSurface(fb_surf);
     if (win) SDL_DestroyWindow(win);

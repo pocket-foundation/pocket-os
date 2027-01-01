@@ -7,7 +7,11 @@ double ra_drc_ratio(ra_drc_t *d, double queued, double target, double skew) {
     d->fill = d->fill < 0 ? queued : d->fill + (queued - d->fill) * RA_DRC_SMOOTH;
     double dir = target > 0 ? 1.0 - d->fill / target : 0.0;
     if (dir > 1.0) dir = 1.0; else if (dir < -1.0) dir = -1.0;
-    return skew * (1.0 + RA_DRC_MAX * dir);
+    if (d->learn) {
+        d->trim += RA_DRC_LEARN * dir;
+        if (d->trim > RA_DRC_MAX) d->trim = RA_DRC_MAX; else if (d->trim < -RA_DRC_MAX) d->trim = -RA_DRC_MAX;
+    }
+    return skew * (1.0 + RA_DRC_MAX * dir + d->trim);
 }
 
 size_t ra_drc_run(ra_drc_t *d, const int16_t *in, size_t n, double ratio, int16_t *out, size_t cap, size_t *used) {

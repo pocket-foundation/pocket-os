@@ -2,7 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 /* Files rendering, Keybed style: flat 60 px rows (no card chrome), tonal
  * storage rows with a kb_progress bar, key-based overlay panels. */
-#include "domains/files/files_priv.h"
+#include "domains/files/files_dots.h"
 #include "core/kb.h"
 #include "core/sprite.h"
 #include "core/tabbar.h"
@@ -106,6 +106,7 @@ static void render_browse(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 void files_render(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { fs_dots_render(ctx, r); return; }
     if (fs_sheet == SHEET_TEXT) {   /* the text viewer takes the content area */
         int xm = fs_xfer_modal();
         if (xm) kb_focus_suppress(1);
@@ -131,4 +132,4 @@ void files_render(app_ctx_t *ctx, SDL_Renderer *r) {
     else fs_render_sheet(ctx, r);
 }
 
-int fs_page_rows(void) { return ui_console() ? fs_c_page_rows() : MAX_VIS; }
+int fs_page_rows(void) { return ui_dots() ? fs_dots_page_rows() : ui_console() ? fs_c_page_rows() : MAX_VIS; }

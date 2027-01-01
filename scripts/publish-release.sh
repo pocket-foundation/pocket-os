@@ -30,6 +30,7 @@ PUBLIC_EXCLUDE=(
     device/brick-pro-vendor
     docs/handoff.md
     docs/backlog.md
+    handover.md
     docs/portmaster-mock.html   # pictures of PortMaster and the art of its ports
     frontend/pocketos-ui
     daemons/pocket-inputd/pocket-inputd

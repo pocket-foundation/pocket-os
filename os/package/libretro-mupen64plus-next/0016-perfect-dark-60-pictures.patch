@@ -1,0 +1,65 @@
+Perfect Dark (U) (V1.1): 60 pictures a second instead of 30 to 45.
+The game stops for two pictures whenever a frame starts without a new reading of the controller, and one stop causes
+the next. A frame now starts when the reading is there. The console's processor runs at eight times the core's default
+speed for it, so that every frame is done within one picture (at twice, single ones were late in the heaviest views,
+at the same place each time). It costs nothing: the core skips the time a game waits.
+Signed-off-by: PocketOS
+
+--- a/mupen64plus-core/src/main/main.c
++++ b/mupen64plus-core/src/main/main.c
+@@ -814,8 +814,44 @@
+ 
+ /* called on vertical interrupt.
+  * Allow the core to perform various things */
++/* PocketOS: Perfect Dark (U) (V1.1) begins a frame when a picture is due. Without a new reading of the controller
++   it then starts the controller anew and waits two pictures, is late because of that, begins the next frame at once,
++   again without a new reading, and so on: 30 pictures a second for good, however fast the console is.
++   Here a frame begins only when there is a new reading (the game's loop sleeps until the next picture otherwise).
++   0x80000200 holds what is left of the start code. The change stays in saved states, and does no harm there. */
++static int is_perfect_dark(void) { return strcmp(ROM_SETTINGS.MD5, "E03B088B6AC9E0080440EFED07C1E40F") == 0; }
++
++static void perfect_dark_in_time(void)
++{
++    static const uint32_t code[] = {
++        0x3c08800a,     /* lui  t0, 0x800a                                */
++        0x8d099c48,     /* lw   t1, newest reading                        */
++        0x8d0a9c40,     /* lw   t2, the one of the last frame             */
++        0x152a0008,     /* bne  t1, t2, go                                */
++        0x3c088006,     /* lui  t0, 0x8006                                */
++        0x8d09eebc,     /* lw   t1, times the reading was switched off    */
++        0x15200005,     /* bnez t1, go                                    */
++        0x8d0aeec0,     /* lw   t2, the controller is set up              */
++        0x11400003,     /* beqz t2, go                                    */
++        0,
++        0x03e00008,     /* jr   ra: not yet                               */
++        0,
++        0x080038c9,     /* go: j 0x8000e324, the frame                    */
++        0 };
++    uint32_t *ram = g_dev.rdram.dram, *call = ram + 0xe268 / 4;
++
++    if (call[0] != 0x0c0038c9 || call[1] != 0 || ram[0xe324 / 4] >> 16 != 0x27bd || !is_perfect_dark())
++        return;
++    memcpy(ram + 0x200 / 4, code, sizeof(code));
++    call[0] = 0x0c000080;   /* jal 0x80000200 */
++    invalidate_r4300_cached_code(&g_dev.r4300, 0x80000200, sizeof(code));
++    invalidate_r4300_cached_code(&g_dev.r4300, 0x8000e268, 4);
++}
++
+ void new_vi(void)
+ {
++    perfect_dark_in_time();
++
+ #if defined(PROFILE)
+     timed_sections_refresh();
+ #endif
+@@ -1424,7 +1460,9 @@
+         disable_extra_mem = ForceDisableExtraMem;
+ 
+     if (count_per_op <= 0)
+-        count_per_op = ROM_SETTINGS.countperop;
++        count_per_op = is_perfect_dark() ? 1 : ROM_SETTINGS.countperop;
++    if (count_per_op_denom_pot == 0 && is_perfect_dark())
++        count_per_op_denom_pot = 2;   /* PocketOS: a quarter of that again: eight times the default speed, or a frame is late in the heaviest views */
+ 
+     if (count_per_op_denom_pot > 20)
+         count_per_op_denom_pot = 20;

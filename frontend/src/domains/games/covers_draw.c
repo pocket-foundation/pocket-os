@@ -3,6 +3,7 @@
  * list and picture box its other pages use too. */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/covers_priv.h"
+#include "domains/games/covers_dots.h"
 #include "core/ui.h"
 #include "domains/games/games_cell.h"
 #include "domains/games/games_cover.h"
@@ -14,7 +15,7 @@
 
 /* ---- the newest cover ---- */
 
-#define NEW_PX 192
+#define NEW_PX (ui_dots() ? 272 : 192)
 static SDL_Texture *g_new;          /* our own copy: the picture cache is emptied while covers land */
 static char         g_new_name[96], g_new_path[700], g_new_rel[384];
 static Uint32       g_new_at;
@@ -53,6 +54,12 @@ static void newest(SDL_Renderer *r) {
         art_clean_title(stem, g_new_name, sizeof(g_new_name));
     }
     g_new_path[0] = '\0';
+}
+
+SDL_Texture *cov_newest(SDL_Renderer *r, const char **name) {
+    newest(r);
+    *name = g_new_name;
+    return g_new_name[0] ? g_new : NULL;
 }
 
 void cov_draw_shutdown(void) {
@@ -125,6 +132,7 @@ static cov_geo_t geo(void) {
 }
 
 void cov_main_scroll(int d) {
+    if (ui_dots()) { cov_dots_scroll(d); return; }
     int n = cov_rows(g_rows);
     cov_geo_t g = geo();
     int max = n - rows_fit(&g), to = g_list.first + d;

@@ -11,6 +11,7 @@
  * change, never per frame; their buffers live only while it is open. */
 #include "domains/media/media_browse_priv.h"
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "core/icons.h"
 #include "core/sprite.h"
 #include "core/ui.h"
@@ -216,14 +217,37 @@ static void tabs(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const ql_t *
     }
 }
 
-static void empty(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const ql_t *L, SDL_Rect b) {
+static void none_text(const char **pt, const char **ps) {
     const char *t, *s;
     if (!media_session_connected()) { t = "Music isn't available"; s = "The music service isn't answering. Try again in a moment."; }
     else if (q.tab == QT_NEXT) { t = "Nothing is lined up"; s = "Right: pick a playlist, an album or a song."; }
     else if (q.tab == QT_PLAYLISTS) { t = "No playlists yet"; s = "Make one in the music app (select). Right: albums and songs."; }
     else { t = "No music on the card"; s = "Copy songs to the music folder, then they show here."; }
+    *pt = t; *ps = s;
+}
+
+static void empty(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const ql_t *L, SDL_Rect b) {
+    const char *t, *s;
+    none_text(&t, &s);
     font_draw_ellipsis(f, r, t, b.x + 4, b.y + 24, b.w - 8, L->px1 + 2, FONT_SEMIBOLD, th->text);
     font_draw_wrapped(f, r, s, b.x + 4, b.y + 24 + L->px1 + 14, b.w - 8, L->px2, L->px2 + 8, FONT_REGULAR, th->muted);
+}
+
+/* One row for the new Console UI (media_dots_card.c). */
+static void dots_row(int i, md_qrow_t *w) {
+    int thumb;
+    row_text(w->t, sizeof(w->t), w->s, sizeof(w->s), w->v, sizeof(w->v), i, &w->live, &thumb, &w->off);
+    w->go = thumb != -2;
+    if (w->go) w->art = thumb >= 0 ? thumb : -2;
+    else w->art = w->off ? -2 : q.tab == QT_NEXT ? md_queue_lib(i) : q.map[i];
+}
+
+static void dots_list(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect b, int n, int sel) {
+    md_quick_t d = {k_tab, QT_COUNT, q.tab, n, sel, q.drill >= 0 ? q.v->groups[q.gi[q.drill]].name : NULL, "", "",
+                    0x7A0000u + (unsigned)(q.tab * 4096 + q.drill + 1), dots_row};
+    if (n <= 0 && q.drill >= 0) { d.none = "Nothing in it yet"; d.hint = "Add songs with Y in the music app."; }
+    else if (n <= 0) none_text(&d.none, &d.hint);
+    md_quick(ctx, r, b, &d);
 }
 
 void media_quick_render(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect b) {
@@ -233,6 +257,7 @@ void media_quick_render(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect b) {
     ql_t L = lay();
     int n = count(), *s = cur_sel(), *top = cur_top(), hp = L.con ? ui_m()->heading_px : 24, cy = b.y + (L.con ? 28 : 22);
     if (*s >= n) *s = n > 0 ? n - 1 : 0;
+    if (ui_dots()) { dots_list(ctx, r, b, n, *s); return; }
     char cnt[24] = "";
     if (n > 0) snprintf(cnt, sizeof(cnt), "%d / %d", *s + 1, n);
     int cw = font_draw_tnum_right(f, r, cnt, b.x + b.w - 4, kb_ty(cy, L.px2), L.px2, FONT_MEDIUM, th->muted);

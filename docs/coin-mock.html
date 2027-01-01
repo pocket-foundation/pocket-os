@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>PocketOS coin on SELECT (preview)</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Preview only: SELECT in an arcade game shows a small coin at the bottom right. Made-up games, nothing here is in the firmware.
+     Every picture is a function of time: mock.shot({v, tall, turbo, presses:[ms, ...], t: ms}) draws one exact moment. -->
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0b0c10;color:#eceaf0;font:500 17px/1.45 system-ui,sans-serif;padding:24px 20px 40px}
+main{width:1024px;max-width:100%;margin:auto}h1{font-size:28px;letter-spacing:-.4px}
+#say{color:#c9c8d2;font-size:18px;min-height:54px;margin-top:6px}
+#box{margin:12px 0 16px}
+#scr{display:block;width:100%;background:#000}
+#scr.real{width:303px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button{font:600 17px system-ui,sans-serif;color:#eceaf0;background:#22232c;border:0;border-radius:12px;padding:11px 15px;cursor:pointer;touch-action:manipulation}
+button:hover,button:focus-visible{background:#3a3c4a;outline:none}button[aria-pressed=true]{background:#eceaf0;color:#14151b}
+#sel{background:#c4432d;color:#f4f1ee;min-width:170px}#sel:hover,#sel:focus-visible{background:#a8321f}
+.note{color:#a3a2ad;font-size:16px;margin-top:12px}
+</style></head><body><main>
+<h1>A coin when you press SELECT</h1>
+<p id="say"></p>
+<div class="row" id="vers"></div>
+<div id="box"><canvas id="scr" width="1024" height="768"></canvas></div>
+<div class="row"><button id="sel">SELECT (S)</button><button id="five">Press 5 times quickly (5)</button><button id="tall">Tall game (T)</button><button id="slow">Slow motion (L)</button><button id="turbo">Turbo mark (U)</button><button id="real">About real size (R)</button></div>
+<p class="note">Keys: S or Enter is SELECT, 1 2 3 pick the version. Holding SELECT is one coin. The credit line belongs to the made-up game, not to PocketOS.</p>
+<p class="note" id="rm" hidden>Your computer asks for less motion: the game stands still and the coin is one still picture.</p>
+</main><script>
+"use strict";
+const $=i=>document.getElementById(i),W=1024,H=768,cv=$("scr"),g=cv.getContext("2d");
+const calm=matchMedia("(prefers-reduced-motion: reduce)");
+const YEL="#e0b400",DEEP="#a17c00",PALE="#f3d65c",INK="#14151b",PLATE="#34374a",SLIT="#0b0c12";
+const pic=(w,h,f)=>{const c=document.createElement("canvas");c.width=w;c.height=h;f(c.getContext("2d"));return c};
+const rr=(c,x,y,w,h,r,col)=>{c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()};
+
+/* ---------- the pictures: drawn once, only copied afterwards ---------- */
+const D=60;                                    /* the coin */
+const coinPic=s=>pic(D+4,D,c=>{                /* s: how much of its face is seen, 1 = all, 0.16 = its edge */
+  const cx=(D+4)/2,cy=D/2,rx=(D/2-2)*s,ry=D/2;
+  const el=(x,a,b,col)=>{c.fillStyle=col;c.beginPath();c.ellipse(x,cy,a,b,0,0,7);c.fill()};
+  if(s<.3){rr(c,cx-6,0,12,D,6,DEEP);rr(c,cx-6,0,6,D,[6,0,0,6],YEL);return}
+  el(cx+3,rx,ry,DEEP);el(cx-1,rx,ry,YEL);      /* thickness, face */
+  c.save();c.translate(cx-1,cy);c.scale(s,1);
+  rr(c,-6,-15,12,30,6,DEEP);                   /* the mark on it */
+  c.fillStyle=PALE;c.beginPath();c.arc(-14,-13,4.5,0,7);c.fill();
+  c.restore()});
+const COIN=[1,.8,.45,.16].map(coinPic);
+const SLOT=pic(48,104,c=>{rr(c,0,0,48,104,[16,0,0,16],PLATE);rr(c,14,14,10,76,5,SLIT)});
+const MARK=pic(48,48,c=>{rr(c,0,0,48,48,12,YEL);
+  ["..####..",".######.",".######.",".######.",".######.","..####..","........","########"].forEach((l,y)=>[...l].forEach((p,x)=>{if(p=="#"){c.fillStyle=INK;c.fillRect(8+x*4,8+y*4,4,4)}}))});
+
+/* ---------- the three versions: n = pictures (1/60 s) since the last press ---------- */
+const BOT=H-72;                                /* above the line where games write their credits */
+const A_GO=[0,0,0,.07,.18,.34,.54,.77,.93],A_NUDGE=[4,3,2,1],A_OUT=[2,6,13,23,35],
+      B_FACE=[0,0,1,2,3,2,1,0,0,1,2,3,2,1,0,0,0,0,0,0,0,0,1,2,3];
+const VERS=[
+ {name:"A  Slot",len:27,say:"A, recommended: a small slot comes out of the right edge, the coin goes in, the slot leaves. Press again and the slot stays, a new coin starts at once.",
+  draw(c,n,up,still){
+    let off=0;if(n==0&&!up)off=22;if(n>=9&&n<13)off=A_NUDGE[n-9];if(n>=22)off=A_OUT[n-22];
+    if(still)off=0;
+    const x=W-48+off,y=BOT-104,k=still?.4:n<9?A_GO[n]:1,edge=W-48+19;
+    c.drawImage(SLOT,x,y);
+    if(k<1){c.save();c.beginPath();c.rect(0,y,edge,104);c.clip();c.drawImage(COIN[0],Math.round(edge-D-6+k*(D+6)),y+22);c.restore()}}},
+ {name:"B  Flip",len:25,say:"B: a coin hops up, flips and turns away. The liveliest one, and the one that draws the eye most.",
+  draw(c,n,up,still){
+    const hop=still||n>=17?0:Math.round(44*(1-((n-8.5)/8.5)**2));
+    c.drawImage(COIN[still?0:B_FACE[n]],W-24-D-4,BOT-D-Math.max(0,hop))}},
+ {name:"C  Mark",len:24,say:"C: a small yellow mark, like the turbo one, goes down with the button and is gone. The quietest and cheapest.",
+  draw(c,n,up,still){c.drawImage(MARK,W-20-48,BOT-48-(n<5&&!still?0:5))}}];
+const F=1000/60,fr=ms=>Math.floor(ms/F+1e-6);
+/* Only the last press counts: nothing waits in a line, never more than one coin. */
+function coin(c,v,presses,t,still){
+  const past=presses.filter(p=>p<=t+1e-6);if(!past.length)return;
+  const last=past.at(-1),before=past.at(-2),n=fr(t-last),V=VERS[v];
+  if(n<V.len)V.draw(c,n,before!==undefined&&fr(last-before)<22,still);
+}
+
+/* ---------- made-up games ---------- */
+const FONT={A:"0e11111f111111",B:"1e11111e11111e",C:"0e11101010110e",D:"1e11111111111e",E:"1f10101e10101f",I:"0e04040404040e",N:"11191513111111",O:"0e11111111110e",P:"1e11111e101010",R:"1e11111e141211",S:"0f10100e01011e",T:"1f040404040404",U:"1111111111110e",0:"0e13151519110e",1:"040c040404040e",2:"0e11010204081f",3:"1e01010e01011e",4:"02060a121f0202",5:"1f101e0101111e",6:"0608101e11110e",7:"1f010204040404",8:"0e11110e11110e",9:"0e11110f01020c"};
+function text(c,s,x,y,k,col){c.fillStyle=col;for(const ch of s){const f=FONT[ch];if(f)for(let r=0;r<7;r++){const b=parseInt(f.substr(r*2,2),16);for(let i=0;i<5;i++)if(b>>(4-i)&1)c.fillRect(x+i*k,y+r*k,k,k)}x+=(ch==" "?4:6)*k}}
+const rnd=i=>{const s=Math.sin(i*127.1+11.7)*43758.5453;return s-Math.floor(s)},mod=(a,b)=>((a%b)+b)%b;
+const lo=pic(384,288,()=>{}),l=lo.getContext("2d");
+const R=(x,y,w,h,c)=>{l.fillStyle=c;l.fillRect(Math.round(x),Math.round(y),w,h)};
+function ball(x,y,r,c){l.fillStyle=c;l.beginPath();l.arc(Math.round(x),Math.round(y),r,0,7);l.fill()}
+function boom(x,y,a){if(a<0||a>22)return;ball(x,y,4+a*.8,a<6?"#fbf0b8":"#e9bd35");ball(x,y,2+a*.4,"#d8483c");for(let i=0;i<8;i++)R(x+Math.cos(i*.785)*a*1.6,y+Math.sin(i*.785)*a*1.6,3,3,"#fbe58a")}
+function wide(f,cred){                         /* 384 x 224, a bright side-scroller */
+  R(0,0,384,224,"#5fb8e6");R(0,90,384,50,"#9bdcf0");ball(300,46,22,"#fbeea6");
+  for(let i=0;i<7;i++){const x=mod(i*83-f*.3,480)-60,y=18+rnd(i)*50;R(x,y,48,9,"#e4f3f6");R(x+9,y-6,24,7,"#e4f3f6")}
+  for(let i=0;i<14;i++){const h=34+rnd(i+20)*60,x=mod(i*38-f*.8,532)-60;R(x,166-h,33,h,i%2?"#5a6fb5":"#7a5aa6");for(let j=0;j<h-10;j+=9)for(let k=0;k<3;k++)if(rnd(i*31+j+k)>.35)R(x+5+k*9,170-h+j,5,4,"#f6e27c")}
+  R(0,166,384,58,"#c77f58");R(0,166,384,5,"#e8c07a");
+  for(let i=0;i<14;i++){const x=mod(i*32-f*2.4,448)-32;R(x,176,15,6,"#9c5b45");R(x+12,192,20,7,"#9c5b45");R(x+2,208,16,7,"#9c5b45")}
+  for(let i=0;i<4;i++){const x=mod(i*131-f*2.4,524)-50;R(x,142,8,26,"#3b8f4a");R(x-8,126,24,20,"#55b84f");R(x-3,120,14,8,"#7bd45f")}
+  const px=110+Math.sin(f/50)*24,run=Math.floor(f/5)%4,py=130+(run%2);
+  R(px,py,16,16,"#d8483c");R(px+2,py-11,12,11,"#f0c79a");R(px+1,py-14,14,5,"#29315e");R(px+(run<2?0:7),py+16,6,17-(run%2),"#29315e");R(px+(run<2?10:3),py+16,6,17,"#29315e");R(px+15,py+4,14,5,"#525a78");
+  for(let i=0;i<5;i++)R(px+30+mod(f*7+i*52,260),py+5,9,3,"#fdf3b0");
+  for(let i=0;i<4;i++){const x=400-mod(f*1.7+i*108,432),y=132-(i%2)*46+Math.sin((f+i*40)/14)*8;R(x,y,20,15,i%2?"#7a3f9e":"#3f8f5c");R(x+3,y+4,5,4,"#fdf3b0");R(x+(Math.floor(f/6)%2)*7,y+15,7,8,"#2c2440")}
+  for(let i=0;i<3;i++)boom(190+rnd(i+Math.floor((f+i*17)/50)*7)*170,80+rnd(i*3+Math.floor((f+i*17)/50))*80,mod(f+i*17,50));
+  text(l,"1UP",10,8,1,"#d8483c");text(l,String(12000+Math.floor(f/9)*100),32,8,1,"#fdf3e0");R(10,19,90,6,"#6a2430");R(10,19,72,6,"#f2cf3e");
+  text(l,"CREDITS 0"+cred,316,209,1,"#fdf3e0");
+  g.drawImage(lo,0,0,384,224,0,0,W,H)}
+function tallGame(f,cred){                     /* 216 x 288, a vertical shooter */
+  R(0,0,216,288,"#2d6f8e");
+  for(let i=0;i<26;i++)R(rnd(i)*216,mod(rnd(i+50)*320+f*1.2,320)-16,14+rnd(i+9)*20,2,"#4f9ab0");
+  for(let i=0;i<4;i++){const x=rnd(i+3)*150,y=mod(i*110+f*1.2,440)-90;R(x,y,70,56,"#d9b877");R(x+6,y+6,58,42,"#4f9f52");R(x+18,y+14,16,14,"#7cc25c");R(x+42,y+26,12,12,"#8d93a5")}
+  const px=100+Math.sin(f/33)*52,py=226;
+  for(let i=0;i<7;i++){const y=mod(py-f*8-i*36,250)-10;if(y<py){R(px+3,y,3,10,"#fdf3b0");R(px+12,y,3,10,"#fdf3b0")}}
+  R(px+6,py-10,6,30,"#e8e6ee");R(px-6,py+4,30,7,"#d8483c");R(px+2,py+17,14,4,"#d8483c");R(px+7,py+21,4,4+f%3*2,"#f2cf3e");
+  for(let i=0;i<5;i++){const x=20+i*42+Math.sin((f+i*50)/22)*14,y=mod(f*1.6+i*67,330)-20;R(x,y,16,8,"#7a3f9e");R(x+5,y-5,6,18,"#b45fc0")}
+  for(let i=0;i<18;i++){const a=i*.7+f*.01,d=mod(f*1.5+i*14,190);ball(108+Math.cos(a)*d,60+Math.sin(a)*d,3,i%2?"#f58aa8":"#fbe58a")}
+  for(let i=0;i<3;i++)boom(20+rnd(i+Math.floor((f+i*15)/44)*5)*170,30+rnd(i*3+Math.floor((f+i*15)/44))*150,mod(f+i*15,44));
+  text(l,"1UP",8,6,1,"#fbe58a");text(l,String(48000+Math.floor(f/7)*50),30,6,1,"#fdf3e0");text(l,"CREDIT "+cred,160,276,1,"#fdf3e0");
+  g.fillStyle="#000";g.fillRect(0,0,W,H);g.drawImage(lo,0,0,216,288,224,0,576,768)}
+
+function shot(o){                              /* one exact moment */
+  const still=o.still||false,f=still?200:fr(o.t),cred=o.presses.filter(p=>p<=o.t-60).length%10;
+  g.imageSmoothingEnabled=false;(o.tall?tallGame:wide)(f,cred);g.imageSmoothingEnabled=true;
+  if(o.turbo){rr(g,W-20-141,20,141,40,10,YEL);text(g,"TURBO A",W-20-141+12,30,3,INK)}
+  coin(g,o.v,o.presses,o.t,still);
+}
+
+/* ---------- the page ---------- */
+const S={v:0,tall:false,turbo:false,slow:false,real:false,presses:[],t:0};
+let prev=0,run=true;
+const press=()=>{S.presses=S.presses.filter(p=>p<=S.t);S.presses.push(S.t)};
+const five=()=>{S.presses=S.presses.filter(p=>p<=S.t);for(let i=0;i<5;i++)S.presses.push(S.t+i*130)};
+function ui(){[...$("vers").children].forEach((b,i)=>b.setAttribute("aria-pressed",i==S.v));for(const k of["tall","slow","turbo","real"])$(k).setAttribute("aria-pressed",S[k]);$("say").textContent=VERS[S.v].say;cv.className=S.real?"real":"";$("rm").hidden=!calm.matches}
+const pick=i=>{S.v=i;S.presses=S.presses.filter(p=>p<=S.t);ui();press()},flip=k=>{S[k]=!S[k];ui()};
+VERS.forEach((V,i)=>{const b=document.createElement("button");b.textContent=V.name+" ("+(i+1)+")";b.onclick=()=>pick(i);$("vers").append(b)});
+$("sel").onpointerdown=e=>{if(e.button==0)press()};$("sel").onclick=e=>{if(!e.detail)press()};   /* at the press, not when it is let go */
+$("five").onclick=five;for(const k of["tall","slow","turbo","real"])$(k).onclick=()=>flip(k);
+addEventListener("click",e=>{if(e.detail&&e.target.tagName=="BUTTON")e.target.blur()});
+addEventListener("keydown",e=>{if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key.toLowerCase();
+  if(k=="enter"&&document.activeElement.tagName=="BUTTON")return;
+  if(k=="s"||k=="enter")press();else if("123".includes(k))pick(+k-1);else if(k=="5")five();else if(k=="t")flip("tall");else if(k=="l")flip("slow");else if(k=="u")flip("turbo");else if(k=="r")flip("real");else return;e.preventDefault()});
+calm.onchange=ui;
+function loop(now){if(!run)return;S.t+=Math.min(100,now-prev)*(S.slow?.15:1);prev=now;shot({...S,still:calm.matches});requestAnimationFrame(loop)}
+window.mock={shot,S,F,VERS,stop(){run=false}};
+ui();requestAnimationFrame(n=>{prev=n;loop(n)});
+</script></body></html>

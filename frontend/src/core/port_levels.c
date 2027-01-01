@@ -41,7 +41,7 @@ static void picture(book_t *b, SDL_Renderer *r, SDL_Surface *s, font_ctx_t *f, c
     SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
     SDL_RenderFillRect(r, &all);
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    if (kind >= SIDE) toast_render(&t, r, f, th, 0); else osd_render(&o, r, f, th, 0);
+    if (kind >= SIDE) toast_render(&t, r, f, th, 0, 0); else osd_render(&o, r, f, th, 0);
     SDL_RenderFlush(r);
     int x0 = X0 + W, x1 = -1, y0 = Y0 + H, y1 = -1;
     for (int y = Y0; y < Y0 + H; ++y) {

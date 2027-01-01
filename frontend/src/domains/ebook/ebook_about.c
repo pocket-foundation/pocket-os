@@ -5,7 +5,7 @@
  * the book: author, kind, how far it is read, when it was last open, its
  * bookmarks, file, folder and size. The file is looked at once, when the
  * sheet opens (one stat, and the small position file for the bookmarks). */
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_store.h"
 #include "core/fsx.h"
 #include "core/kb.h"
@@ -21,7 +21,7 @@
 #define ROWS 8
 static struct { const char *label; char value[300]; } g_row[ROWS];
 static char g_title[96];
-static int  g_n, g_open;
+static int  g_n, g_open, g_idx;
 
 static void add(const char *label, const char *value) {
     if (!value || !value[0] || g_n >= ROWS) return;
@@ -32,7 +32,7 @@ static void add(const char *label, const char *value) {
 void eb_about_open(const book_t *b, int book_idx) {
     char v[300], fm[8];
     snprintf(g_title, sizeof(g_title), "%s", b->title);
-    g_n = 0; g_open = 1;
+    g_n = 0; g_open = 1; g_idx = book_idx;
     if (eb_has_author(b)) add("Author", b->author);
     kb_upper(fm, sizeof(fm), b->fmt);
     snprintf(v, sizeof(v), b->kind == BK_COMIC ? "Comic (%s)" : b->kind == BK_PDF ? "Document (%s)" : "Book (%s)", fm);
@@ -64,8 +64,17 @@ void eb_about_open(const book_t *b, int book_idx) {
 int  eb_about_is_open(void) { return g_open; }
 void eb_about_action(input_action_t act) { if (act == ACT_BACK || act == ACT_SEC || act == ACT_CONFIRM) g_open = 0; }
 
+/* The new look: a page, the title as its first row. */
+static void draw_dots(app_ctx_t *ctx, SDL_Renderer *r) {
+    ebd_fact_t f[ROWS + 1] = {{"Title", g_title, 3}};
+    if (g_idx < 0 || g_idx >= eb_book_cnt) return;
+    for (int i = 0; i < g_n; ++i) f[i + 1] = (ebd_fact_t){g_row[i].label, g_row[i].value, !strcmp(g_row[i].label, "Author") || !strcmp(g_row[i].label, "File") || !strcmp(g_row[i].label, "Folder") ? 2 : 1};
+    ebd_about(ctx, r, &eb_books[g_idx], f, g_n + 1);
+}
+
 void eb_about_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (!g_open) return;
+    if (ui_dots()) { draw_dots(ctx, r); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int con = ui_console(), tp = ui_title_px(), tl = tp + 8, px = con ? ui_px(22) : 18, rh = con ? ui_px(40) : 32;

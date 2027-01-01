@@ -3,6 +3,7 @@
  * squares (made with segno from KOFI_URL, level M; scripts/test-about.sh reads it back), so nothing makes one here. */
 #include "domains/settings/settings_sys.h"
 #include "core/draw.h"
+#include "core/ui.h"
 
 #define N 25
 static const unsigned ROWS[N] = {   /* bit 0 = the left square */
@@ -14,7 +15,8 @@ static const unsigned ROWS[N] = {   /* bit 0 = the left square */
 int kofi_qr_size(int px) { return px * (N + 8); }   /* four squares of quiet edge all round, or phones do not see it */
 
 void kofi_qr(SDL_Renderer *r, int x, int y, int px) {
-    draw_rrect(r, x, y, kofi_qr_size(px), kofi_qr_size(px), px * 2, (SDL_Color){242, 242, 238, 255});
+    draw_rrect(r, x, y, kofi_qr_size(px), kofi_qr_size(px), px * 2,
+               ui_dots() ? (SDL_Color){0xF0, 0xE8, 0xD9, 255} : (SDL_Color){242, 242, 238, 255});   /* squares, never dots: a reader could not read those */
     SDL_SetRenderDrawColor(r, 18, 18, 22, 255);
     for (int j = 0; j < N; ++j)
         for (int i = 0, n; i < N; i += n) {   /* one bar per run of squares */

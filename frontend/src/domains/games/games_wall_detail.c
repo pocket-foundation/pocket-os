@@ -51,7 +51,7 @@ void games_wall_chips(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int tab
         n = games_wall_game_count(c);
         if (n > 0) snprintf(cnts[i], sizeof(cnts[i]), "%d", n);
         else cnts[i][0] = '\0';
-        if (c == WALL_TAB_TIME || c == WALL_TAB_SAVES || c == WALL_TAB_COVERS) { ws[i] = -10; continue; }   /* not walls: L1 / R1 pass it by */
+        if (WALL_TAB_IS_APP(c)) { ws[i] = -10; continue; }   /* not walls: L1 / R1 pass it by */
         ws[i] = chip_w(f, names[i], cnts[i], i == tab);
         if (i == tab) here = n;
     }

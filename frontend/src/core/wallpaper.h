@@ -3,7 +3,7 @@
 /* Wallpapers: the picture behind the lock screen, and behind Console ui's
  * screens (docs/ux/lock-wallpaper.md).
  *
- * prefs lock_wall: WALL_NONE (never chosen: shows hills), 1..WALL_STOCK_N
+ * prefs lock_wall: WALL_NONE (never chosen: shows hills), 1..WALL_ID_MAX
  * (PNGs drawn by scripts/gen-wallpapers.py, /usr/share/pocketos/wallpapers),
  * WALL_PLAIN (dark, no picture) or WALL_CUSTOM: the user's picture, cropped once
  * to 1024x768 when it was set and kept as <prefs dir>/lock-wallpaper.bmp
@@ -23,16 +23,18 @@
 #include "core/types.h"
 
 #define WALL_NONE     0
-#define WALL_STOCK_N  68
+#define WALL_STOCK_N  118
+#define WALL_ID_MAX   120   /* the highest number of a stock picture; the two below are not stock */
+#define WALL_CONSOLE  80    /* "orbits": what the first start puts behind Console UI */
 #define WALL_CUSTOM   100
 #define WALL_PLAIN    101
 #define WALL_TW       208   /* thumbnail */
 #define WALL_TH       156
 #define WALL_RECENT_N 5     /* "yours" keeps the last stock pictures used */
 
-/* Collections = the picker's tabs: WALL_TAB_YOURS, then six sets of stock pictures. */
+/* Collections = the picker's tabs: WALL_TAB_YOURS, then eleven sets of stock pictures. */
 #define WALL_TAB_YOURS 0
-#define WALL_TAB_N      7
+#define WALL_TAB_N      12
 #define WALL_SET_MAX   12   /* also enough for yours: 5 used, my photo, plain */
 #define WALL_DAILY_ALL 1    /* prefs wall_daily: 0 off, 1 from all, 1 + tab = from that collection */
 
@@ -47,6 +49,9 @@ const char *wall_label(void);           /* for a settings row or tile: the name,
 int         wall_use(int id);           /* chosen by hand: saves it, stops the daily change. 0 = saved */
 int         wall_use_today(int id);     /* a surprise: the daily change goes on tomorrow */
 const char *wall_tab_name(int tab);
+int         wall_first_look(int dots);     /* the first start chose a look: saves it, with its own wallpaper unless one was chosen; 0 = saved */
+int         wall_tab_at(int pos);          /* the tab at a place on screen, and back */
+int         wall_tab_pos(int tab);
 int         wall_set_of(int id);        /* the tab that holds a stock picture; WALL_TAB_YOURS for the others */
 int         wall_tab_items(int tab, int *ids);   /* ids[WALL_SET_MAX]; returns the count */
 int         wall_can_remove(int id);    /* it can leave "yours": my photo, or a stock picture used before that is not in use now */

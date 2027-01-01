@@ -35,6 +35,7 @@ static int c_row_h(int type) { const ui_metrics_t *m = ui_m(); return type == RO
 #define C_GAP 8
 
 int ss_page_rows(void) {
+    if (ui_dots()) return ss_dots_page_rows();
     if (!ui_console()) return RES_PAGE_ROWS;
     return ui_rows_fit(KB_CONTENT_H - 4 - c_list_y(), ui_m()->row_h_sm, C_GAP);
 }
@@ -233,6 +234,7 @@ static void render_results(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 void search_render(app_ctx_t *ctx, SDL_Renderer *r) {
+    if (ui_dots()) { search_dots_render(ctx, r); return; }
     int over = ss_osk_open || ss_opts_open;
     if (over) kb_focus_suppress(1);
     render_field(ctx, r);

@@ -23,6 +23,7 @@
 #include "shell/shell_priv.h"
 #include "core/hold.h"
 #include "core/leds.h"
+#include "core/pad_test.h"
 #include "core/port_levels.h"
 #include "core/prefs.h"
 #include "core/sfx.h"
@@ -232,6 +233,7 @@ void keys_home(app_ctx_t *ctx, input_action_t act) {
 }
 
 static void side_tick(app_ctx_t *ctx) {
+    if (pad_test_active()) return;   /* "Check the controls": the switch does nothing in there */
     int boot = g_fn < 0;
     side_apply(ctx);
     if (boot) hand_restore();

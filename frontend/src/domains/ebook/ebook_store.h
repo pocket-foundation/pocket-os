@@ -4,6 +4,7 @@
  *   <key>.meta  title / author (key: path + size + mtime)
  *   <key>.cv2   shelf cover, whole (not cropped): RGB24 that fits 204x306, or
  *               an empty marker = no cover
+ *   <key>.cv3   the same for the large cover of the new look (fits 312x468)
  *   <key>.cov   the older 160x240 cover cropped to 2:3: still read, so a
  *               card that has them shows its covers at once; never written
  *   <pkey>.pos  resume position, view flags and bookmarks (key: path):
@@ -20,6 +21,8 @@
 #define ES_COV_H 240
 #define ES_COV2_W 204   /* the box a whole cover fits in: the Console UI shelf cover, drawn 1:1 */
 #define ES_COV2_H 306
+#define ES_COV3_W 312   /* the large one of the new look (reading now, about), .cv3: only for books shown there */
+#define ES_COV3_H 468
 
 #define ES_MAX_MARKS 64
 #define ES_FLAG_RTL      1   /* comics once had a page view (right to left, fit page): kept as read, not used */
@@ -45,6 +48,6 @@ int  es_meta_load(const char *book, char *title, size_t tcap, char *author, size
 void es_meta_save(const char *book, const char *title, const char *author);
 /* 1 = rgb filled (ES_COV_W x ES_COV_H), 0 = cached "no cover", -1 = not cached. */
 int  es_cover_load(const char *book, unsigned char *rgb);
-/* The whole cover: rgb holds up to ES_COV2_W x ES_COV2_H pixels, *w x *h are filled. Same returns. */
-int  es_cover2_load(const char *book, unsigned char *rgb, int *w, int *h);
-void es_cover2_save(const char *book, const unsigned char *rgb, int w, int h);   /* rgb NULL: no-cover marker */
+/* The whole cover: rgb holds up to ES_COV2_W x ES_COV2_H pixels (big: ES_COV3_W x ES_COV3_H), *w x *h are filled. Same returns. */
+int  es_cover2_load(const char *book, int big, unsigned char *rgb, int *w, int *h);
+void es_cover2_save(const char *book, int big, const unsigned char *rgb, int w, int h);   /* rgb NULL: no-cover marker */

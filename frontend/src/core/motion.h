@@ -37,6 +37,10 @@ typedef struct {
     int    ease;   /* 0 ease-out cubic, 1 back-out spring (set by motion_follow) */
 } motion_t;
 
+Uint32   motion_now(void);         /* the clock of every move: SDL_GetTicks(), or the stepped one of scripts/test-motion.sh */
+int      motion_step(void);        /* > 0: that clock is stepped */
+void     motion_frame(void);       /* the shell: a frame begins */
+unsigned motion_frames(void);      /* its number: "was this on show in the frame before?" */
 int   motion_level(void);          /* 0 on, 1 reduced, 2 off */
 float motion_ease(float t);        /* ease-out cubic on 0..1 */
 /* Back-out on 0..1: overshoots past 1 and settles (s 1.3 ~ 6 %, 1.7 ~ 10 %). */
@@ -60,5 +64,6 @@ float motion_progress(motion_t *m);
 int   motion_running(const motion_t *m);
 /* Any tween ran in the last frame (main.c keeps the frame rate up). */
 int   motion_active(void);
+Uint32 motion_quiet_ms(void);      /* how long nothing has moved */
 /* Distance for slides (0 when reduced / off). */
 int   motion_dx(int px);

@@ -72,6 +72,7 @@ int  eb_menu_is_open(void);
 void eb_menu_show(void);
 void eb_menu_on_return(app_ctx_t *ctx, domain_id_t from);   /* back from the Music app */
 void eb_menu_close(void);
+int  eb_page_marked(void);             /* the page on screen has a bookmark */
 void eb_toggle_mark(app_ctx_t *ctx);   /* bookmark / unbookmark the page, with toast (X while reading) */
 void eb_menu_action(app_ctx_t *ctx, input_action_t act);
 void eb_menu_render(app_ctx_t *ctx, SDL_Renderer *r, int top, int bot);

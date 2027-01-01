@@ -5,16 +5,17 @@
  *   music: the visualiser (or the cover) is the hero across the top; a lower
  *          third holds the cover, state, title, artist and a slim progress
  *          line. The key legend shows only while the overlay is up.
- *   video: the picture; the overlay is one flat dark band at the bottom with
- *          state + title, the progress line and the legend.
+ *   video: the picture; the overlay is one flat dark band at the bottom.
  *
- * The legend is the player's key deck in two lines (media_deck.c): transport,
- * then Up, Down, F1, F2 with their value and Y / X / B.
+ * Console ui: the overlay is the controller of the player page (media_pad.c),
+ * at the same place, with the title in its corner. Modern ui: a band with
+ * title, progress line and the keys in two lines (media_deck.c).
  *
  * The overlay shows on entry and on any key (media_screen.c flash_hud) and
  * hides once g_mui.hud_until passes (playing or paused); B hides it at once,
  * a second B leaves fullscreen. */
 #include "domains/media/media_ui.h"
+#include "domains/media/media_dots.h"
 #include "domains/media/media_session.h"
 #include "domains/media/video_player.h"
 #include "core/fun.h"
@@ -118,7 +119,7 @@ static void state_line(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, int x,
     font_draw_tnum(f, r, buf, x + 28, kb_ty(cy, px), px, FONT_MEDIUM, th->display_muted);
 }
 
-/* Cover at any size: the 320 px art scaled once into a cached texture (never
+/* Cover at any size: the big art scaled once into a cached texture (never
  * per frame); no art yet = the generated placeholder (cached in media_cover). */
 static struct { SDL_Texture *tex, *src; SDL_Renderer *r; unsigned seed; int sz; } g_fa;
 
@@ -150,8 +151,9 @@ static void fs_music(app_ctx_t *ctx, SDL_Renderer *r, int show) {
     draw_rect(r, 0, 0, SCREEN_W, SCREEN_H, th->display_bg);
 
     /* hero: everything above the lower third */
+    const int pad = show && ui_console();
     const int low = fm.prog_cy + 14 - fm.art;          /* lower third top = cover top */
-    const int hx = 40, hy = 40, hw = SCREEN_W - 80, hh = low - 28 - hy;
+    const int hx = 40, hy = 40, hw = SCREEN_W - 80, hh = low - 28 - hy;   /* the same with the keys shown: nothing jumps */
     if (dm == DISP_ART_VIZ || dm == DISP_VIZ)
         media_viz_render(r, hx, hy, hw, hh, (int)media_viz_style_get(), ms->playing, th);
     else if (dm == DISP_ART) {
@@ -162,6 +164,8 @@ static void fs_music(app_ctx_t *ctx, SDL_Renderer *r, int show) {
         int px = ui_console() ? 120 : 104, w = font_measure_tnum(f, t, px, FONT_SEMIBOLD);
         font_draw_tnum(f, r, t, SCREEN_W / 2 - w / 2, kb_ty(hy + hh / 2, px), px, FONT_SEMIBOLD, th->display_ink);
     }
+
+    if (pad) { media_pad_render(ctx, r, 1, 0, "Back"); return; }
 
     /* lower third */
     int tx = FS_X;
@@ -193,7 +197,7 @@ static void fs_music(app_ctx_t *ctx, SDL_Renderer *r, int show) {
  * when its content changes (state, title, the time once a second)
  * and copied in one plain blit otherwise. */
 typedef struct {
-    int playing, pos, dur, con;
+    int playing, pos, dur;
     unsigned title, deck;   /* deck: the legend's values (subtitles, speed, aspect) */
     theme_t th;
 } fs_band_key_t;
@@ -209,15 +213,15 @@ static unsigned str_hash(const char *s) {
 static void fs_band(app_ctx_t *ctx, SDL_Renderer *r, const fs_band_key_t *k, const char *title, int by, int bh) {
     const theme_t *th = app_theme(ctx); font_ctx_t *f = app_font(ctx);
     const fs_m_t fm = fs_metrics();
-    const int con = k->con, tpx = con ? ui_m()->primary_px : 22;
+    const int tpx = 22;
     draw_rect(r, 0, by, SCREEN_W, bh, (SDL_Color){16, 18, 26, 255});
     draw_rect(r, 0, by, SCREEN_W, 2, (SDL_Color){255, 255, 255, 38});
-    const int cy = by + (con ? 40 : 34);
+    const int cy = by + 34;
     kb_marker(r, FS_X, cy - 8, 16, k->playing ? (SDL_Color){248, 248, 252, 255} : th->display_muted);
     font_draw_ellipsis(f, r, title && title[0] ? title : "Video", FS_X + 28, kb_ty(cy, tpx), FS_R - FS_X - 28, tpx,
                        FONT_SEMIBOLD, (SDL_Color){248, 248, 252, 255});
-    progress(r, f, th, &fm, FS_X, by + (con ? 98 : 84), FS_R - FS_X, k->pos, k->dur);
-    deck_legend(r, f, th, 0, k->playing, by + (con ? 152 : 130), fm.leg_step);
+    progress(r, f, th, &fm, FS_X, by + 84, FS_R - FS_X, k->pos, k->dur);
+    deck_legend(r, f, th, 0, k->playing, by + 130, fm.leg_step);
 }
 
 static void fs_video(app_ctx_t *ctx, SDL_Renderer *r, int show) {
@@ -230,6 +234,7 @@ static void fs_video(app_ctx_t *ctx, SDL_Renderer *r, int show) {
         sprite_icon(r, ICON_VIDEO, 32, SCREEN_W / 2, SCREEN_H / 2, th->display_muted);
     }
     if (!show) return;
+    if (ui_console()) { media_pad_render(ctx, r, 0, 0, "Hide"); return; }
     Uint64 t1 = t0 ? prof_us() : 0;
 
     fs_band_key_t k;
@@ -237,14 +242,13 @@ static void fs_video(app_ctx_t *ctx, SDL_Renderer *r, int show) {
     k.playing = pr->video_playing;
     k.pos = pr->video_pos_sec < 0 ? 0 : pr->video_pos_sec;
     k.dur = media_video_dur(-1);
-    k.con = ui_console();
     k.th = *th;
     const char *title = media_video_title(-1);
     k.title = str_hash(title);
     media_deck_item_t it[4];
     media_deck_items(0, it);
     k.deck = str_hash(it[0].value) ^ (str_hash(it[2].value) * 3u) ^ (str_hash(it[3].value) * 5u);
-    const int bh = k.con ? 240 : 206, by = SCREEN_H - bh;
+    const int bh = 206, by = SCREEN_H - bh;
     if (!g_band.t || g_band.r != r || g_band.bh != bh || memcmp(&g_band.k, &k, sizeof(k)) != 0) {
         if (g_band.t) SDL_DestroyTexture(g_band.t);
         SDL_BlendMode bm; SDL_GetRenderDrawBlendMode(r, &bm);
@@ -268,5 +272,9 @@ static void fs_video(app_ctx_t *ctx, SDL_Renderer *r, int show) {
 
 void media_hud_render(app_ctx_t *ctx, SDL_Renderer *r, int is_music) {
     int show = SDL_GetTicks() < g_mui.hud_until;   /* always auto-hides, paused too; B hides it at once */
+    SDL_RenderFlush(r); Uint64 t = SDL_GetPerformanceCounter(); static double sum; static int n;
+    if (ui_dots()) md_hud_render(ctx, r, is_music, show); else
     if (is_music) fs_music(ctx, r, show); else fs_video(ctx, r, show);
+    SDL_RenderFlush(r); sum += (double)(SDL_GetPerformanceCounter() - t) * 1000 / (double)SDL_GetPerformanceFrequency();
+    if (++n % 10 == 0) { fprintf(stderr, "viz ms %.2f style %d\n", sum / 10, (int)media_viz_style_get()); sum = 0; }
 }

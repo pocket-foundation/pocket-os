@@ -7,7 +7,8 @@ D, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 W = "wait"
 SOME = [W] * 14
 PLAY = [W] * 380
-START = ["a", "down", "a", "a"] + SOME   # Home, Games on Favorites, the first system under it, its first game
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # the new look: other places on the shelf of Games
+START = ["a"] + (["down"] if DOTS else ["down", "right", "right"]) + ["a", "a"] + SOME   # Home, Games on Favorites, the first system (one down, two right), its first game
 
 
 def run(name, keys, folder="gba", ext="gba", mode="console", prefs="", **env):

@@ -84,7 +84,9 @@ class Card:
         return open(p).read() if os.path.exists(p) else ""
 
 
-SHELF = ["a"] + W + ["right"] * 5   # Home, Games, past Favorites, Play Time, Emulation settings, Covers and one system: Ports
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # the new look: other places on the shelf of Games
+GAMES, REEL = (["right", "a"], ["home"]) if DOTS else (["a"], ["left", "a"])   # Home starts on the game played last
+SHELF = GAMES + W + (["down", "right"] if DOTS else ["right"] * 7)   # Home, Games, past Favorites, What to play, Play Time, Emulation settings, Covers, Refresh and one system: Ports
 WALL = SHELF + ["a"] + W
 GO = ["a"] + ["wait"] * 160         # the cover steps forward, then the program ends for the port
 
@@ -114,12 +116,15 @@ def whole():
         c = Card("whole_" + name, size=size)
         c.run(WALL + ["right"])
         cells = [(408, 185, 158, 139), (408 + 199 * 2, 185, 158, 139), (52, 312, 176, 272)]   # PortMaster, a port, the details
+        if DOTS:
+            cells = [(0, 0, 0, 0), (530, 220, 70, 172), (14, 290, 74, 380)]
         for x, w, y, h in cells[1:]:
-            row = [red(c.px(i, y + h // 2)) for i in range(x, x + w)]
+            row = [red(c.px(i, 156 if DOTS else y + h // 2)) for i in range(x, x + w)]
             col = [red(c.px(x + w // 2, i)) for i in range(y, y + h)]
             for line in (row, col):
                 n = len(line)
-                assert any(line[:n // 2]) and any(line[n // 2:]), "%s: an edge is cut" % name
+                both = sum(line[i] and not line[i - 1] for i in range(1, n)) >= 2 if DOTS else any(line[:n // 2]) and any(line[n // 2:])
+                assert both, "%s: an edge is cut" % name
 
 
 BLUE, YELLOW = (20, 40, 220), (240, 230, 20)   # a screenshot, a cover
@@ -149,14 +154,14 @@ def pictures():
                     whole = open(folder + f, "rb").read()
                     open(folder + f, "wb").write(whole[:60])
         c.run(WALL + ["right"])
-        got = c.px(408 + 199 + 92, 158 + 60), c.px(408 + 199 * 2 + 92, 158 + 60), c.px(208, 312)   # the focused tile, its neighbour, the details
-        assert near(got[0], tile) and near(got[1], tile) and near(got[2], panel), (name, got)
+        got = [c.px(*at) for at in (((645, 154), (857, 154), (156, 187)) if DOTS else ((408 + 199 + 92, 158 + 60), (408 + 199 * 2 + 92, 158 + 60), (208, 312)))]   # the focused tile, its neighbour, the details
+        assert near(got[0], tile) and (near(got[1], tile) or DOTS and near([v / 0.6 for v in got[1]], tile)) and near(got[2], panel), (name, got)
     c.shapes()
     c.run(WALL + ["right"], "-shapes")
     c.run(WALL + ["right"] * 3 + ["x"] + W, "-shapes3")
-    c.run(["left", "a"] + W, "-none")
+    c.run(REEL + W, "-none")
     c.run(WALL + ["right"] * 2 + GO)
-    c.run(["left", "a"] + W * 3, "-reel")
+    c.run(REEL + W * 3, "-reel")
     assert near(c.px(512, 344), YELLOW), "Recents shows %s, not the cover" % (c.px(512, 344),)
 
 
@@ -167,11 +172,11 @@ def favorite():
     assert c.started is None and "PortMaster" not in c.marks(), c.marks()
     c.run(WALL + ["right", "right", "x"], "-heart")
     assert c.started is None and c.marks().split("\t")[:2] == ["ports", "Lantern Keep.sh"] and c.marks().rstrip().endswith("1"), c.marks()
-    c.run(["a"] + W + ["a"] + W, "-list")
-    c.run(["a"] + W + ["a"] + W + GO)
+    c.run(GAMES + W + ["a"] + W, "-list")
+    c.run(GAMES + W + ["a"] + W + GO)
     assert c.started == "Lantern Keep", c.started
     c.run(W, "-return", back=1)
-    c.run(["a"] + W + ["a"] + W + GO)
+    c.run(GAMES + W + ["a"] + W + GO)
     c.run(W + GO, back=1)   # Favorites again, on the same game
     assert c.started == "Lantern Keep", c.started
     c.run(WALL + ["right", "right", "x"])
@@ -201,8 +206,8 @@ def recents():
     c = Card("recents")
     for i in (0, 1, 2):
         c.run(WALL + ["right"] * i + GO)
-    c.run(["left", "a"] + W * 3, "-reel")
-    c.run(["left", "a"] + W * 3 + ["right"] + W * 3 + GO)
+    c.run(REEL + W * 3, "-reel")
+    c.run(REEL + W * 3 + ["right"] + W * 3 + GO)
     assert c.started == NAMES[0], c.started
     c.run(W * 3 + GO, back=1)
     assert c.started == NAMES[0], "came back to %s" % c.started
@@ -225,7 +230,7 @@ def many():
     c.run(WALL + GO)
     assert c.started == "PortMaster", c.started
     c = Card("empty_card", ports=[], gba=0)
-    c.run(["a"] + W + ["right", "a"] + W + GO)
+    c.run(GAMES + W + ["right", "right", "a"] + W + GO)
     assert c.started == "PortMaster", c.started
     c = Card("one", ports=["Only One"])
     c.run(WALL + ["right"], "-port")

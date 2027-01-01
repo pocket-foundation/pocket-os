@@ -8,6 +8,7 @@
 #include "core/kb_form.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void media_fmt_time(int sec, char *buf, size_t cap) {
@@ -137,6 +138,32 @@ void media_cover(SDL_Renderer *r, int x, int y, int sz, unsigned seed, SDL_Color
     hit->used = ++g_cover_tick;
     SDL_Rect dst = {x, y, sz, sz};
     SDL_RenderCopy(r, hit->tex, NULL, &dst);
+}
+
+SDL_Texture *media_round_art(SDL_Renderer *r, SDL_Texture *src, unsigned seed, int sz, int rad) {
+    Uint32 *px = malloc((size_t)sz * (size_t)sz * 4);
+    if (!px) return NULL;
+    fun_target_t sv;
+    SDL_Texture *t = fun_target_begin(r, sz, sz, (SDL_Color){0, 0, 0, 255}, &sv), *out = NULL;
+    if (!t) { free(px); return NULL; }
+    if (src) SDL_RenderCopy(r, src, NULL, NULL); else cover_draw(r, 0, 0, sz, seed, hexc(k_pal[seed % 8u][0]));
+    SDL_Rect all = {0, 0, sz, sz};
+    int ok = SDL_RenderReadPixels(r, &all, SDL_PIXELFORMAT_ARGB8888, px, sz * 4) == 0;
+    fun_target_end(r, &sv);
+    SDL_DestroyTexture(t);
+    for (int y = 0; ok && y < sz; ++y) for (int x = 0; x < sz; ++x) {
+        float dx = x < rad ? rad - x - 0.5f : x >= sz - rad ? x + 0.5f - (sz - rad) : 0;
+        float dy = y < rad ? rad - y - 0.5f : y >= sz - rad ? y + 0.5f - (sz - rad) : 0;
+        float a = rad + 0.5f - SDL_sqrtf(dx * dx + dy * dy);
+        a = a < 0 ? 0 : a > 1 ? 1 : a;
+        px[y * sz + x] = (px[y * sz + x] & 0xFFFFFFu) | ((Uint32)(a * 255.0f) << 24);
+    }
+    if (ok && (out = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, sz, sz)) != NULL) {
+        SDL_UpdateTexture(out, NULL, px, sz * 4);
+        SDL_SetTextureBlendMode(out, SDL_BLENDMODE_BLEND);
+    }
+    free(px);
+    return out;
 }
 
 /* Real cover art at sz x sz with the placeholder's rounded corners (radius 10;

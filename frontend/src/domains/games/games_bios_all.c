@@ -6,6 +6,7 @@
  * cached MD5, games_bios.c), never per frame. */
 #include "domains/games/games_bios_all.h"
 #include "domains/games/games_bios.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_library.h"
 #include "domains/games/games_ui.h"
@@ -15,13 +16,18 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef struct { int con, miss, bad, opt_miss; } bsys_t;
+typedef struct { int con, miss, bad, opt_miss; char files[96]; } bsys_t;   /* files: the names it looks for */
 static bsys_t g_sys[GAMES_CON_COUNT];
 static int      g_n, g_sel, g_top, g_ready, g_vis = 1;
 
 static void summarise(int i) {
     const bios_group_t *gs[8];
     int n = games_bios_groups(games_lib_console(g_sys[i].con)->folder, gs, 8);
+    size_t at = 0;
+    g_sys[i].files[0] = '\0';
+    for (int k = 0; k < n; ++k)
+        for (int j = 0; j < BIOS_MAX_FILES && gs[k]->files[j].name && at < sizeof(g_sys[0].files) - 1; ++j)
+            at += (size_t)snprintf(g_sys[i].files + at, sizeof(g_sys[0].files) - at, "%s%s", at ? ", " : "", gs[k]->files[j].name);
     for (int k = 0; k < n; ++k) {
         int nf = 0, ok = 0, bad = 0, miss = 0;
         for (; nf < BIOS_MAX_FILES && gs[k]->files[nf].name; ++nf) {
@@ -69,6 +75,38 @@ static const char *status(int i, char *buf, size_t cap) {
     else if (g_sys[i].bad) snprintf(buf, cap, "Doesn't match");
     else snprintf(buf, cap, "Ready");   /* an optional bios not added: the built-in one runs, so ready */
     return buf;
+}
+
+static void where(char *out, size_t cap) {
+    char dir[440], card[96];
+    games_bios_dir(dir, sizeof(dir));
+    char *sl = strrchr(dir, '/');
+    const char *b = NULL;
+    if (sl) { *sl = '\0'; b = strrchr(dir, '/'); }
+    kb_upper(card, sizeof(card), b ? b + 1 : "");
+    snprintf(out, cap, "Copy files to %s%sbios. Names must match exactly", card, card[0] ? "/" : "");
+}
+
+void games_bios_all_dots(const dk_t *k) {
+    int h = ui_px(74) < 92 ? ui_px(74) : 92, px = ui_px(19), foot = DK_BOT - 8 - px / 2;
+    char st[32], s[200];
+    g_vis = (foot - px / 2 - 8 - 74) / (h + 4);
+    ui_scroll_follow(&g_top, g_sel, g_vis, g_n);
+    for (int i = g_top; i < g_n && i < g_top + g_vis; ++i) {
+        const bsys_t *b = &g_sys[i];
+        int foc = i == g_sel, warn = b->miss || b->bad;
+        SDL_Rect q = {12, 74 + (i - g_top) * (h + 4), 1000, h};
+        gd_ink_t c = gd_ink(k, foc);
+        dk_row(k, q, &(dk_row_t){.label = games_lib_console(b->con)->full_name, .sub = b->files, .value = status(i, st, sizeof(st)), .art_w = 50}, foc, i == g_n - 1);
+        if (warn) gd_plus(k, q.x + 36, q.y + h / 2, 2.6f, c.ink);
+        else dots_pic(k->r, "tick", q.x + 36, q.y + h / 2, 2.6f, c.ink, DOTS_CENTER);
+    }
+    int rx = 1000;
+    snprintf(s, sizeof(s), "%d of %d ready", g_ready, g_n);
+    gd_right(k, s, rx, foot, px, FONT_MEDIUM, k->th->muted);
+    rx -= font_measure(k->f, s, px, FONT_MEDIUM) + 20;
+    where(s, sizeof(s));
+    font_draw_ellipsis(k->f, k->r, s, 30, kb_ty(foot, px), rx - 30, px, FONT_MEDIUM, k->th->muted);
 }
 
 void games_bios_all_render(SDL_Renderer *r, font_ctx_t *f, const theme_t *th) {

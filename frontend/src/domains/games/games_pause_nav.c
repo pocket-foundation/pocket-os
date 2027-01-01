@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Pause menu focus map (docs/ux/02-content-and-utility-apps.md §1.5): the
  * items of the page shown, nothing else. Up / Down walk the list and wrap,
- * Left / Right step between save and load, reset and quit. Media is never a focus stop: it has
+ * Left / Right step between save and load, reset and quit (the new look has them under each other). Media is never a focus stop: it has
  * its own buttons from every item. The position is forgotten when the menu
  * opens. No drawing, no actions: the volume, fast forward and disc rows keep
  * Left / Right to themselves (games_pause.c asks here only for moves). */
@@ -9,7 +9,7 @@
 
 static int g_sel, g_pair, g_end, g_page;   /* g_pair: save or load, g_end: reset or quit, the half last used */
 
-static int pair_of(int row) { return row == R_SAVE || row == R_LOAD ? 1 : row == R_RESET || row == R_QUIT ? 2 : 0; }
+static int pair_of(int row) { return ui_dots() ? 0 : row == R_SAVE || row == R_LOAD ? 1 : row == R_RESET || row == R_QUIT ? 2 : 0; }
 
 void gp_nav_reset(void) {
     g_sel = R_RESUME;

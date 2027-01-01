@@ -7,6 +7,7 @@
  * all" stands under the list and never scrolls away; Y goes straight to it, and
  * it always asks once more. */
 #include "domains/games/games_core_opts.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_pause_priv.h"
 #include "domains/games/games_ui.h"
 #include "domains/games/retroarch.h"
@@ -33,6 +34,10 @@ int gp_opts_changed(void) {
 typedef struct { int y0, rh, pitch, vis, foot_y, foot_h; } ol_t;
 
 static ol_t lay(void) {
+    if (ui_dots()) {   /* full lines, "reset all" under them */
+        int h = ui_px(62), n = (560 - 80) / h;
+        return (ol_t){.y0 = 80, .rh = h - 6, .pitch = h, .vis = n, .foot_y = 80 + n * h, .foot_h = h - 6};
+    }
     gp_lay_t L = gp_lay();
     ol_t o = {.y0 = L.top, .rh = L.console ? L.px3 + 64 : 62, .foot_h = L.console ? ui_px(60) : 52};
     int gap = L.console ? 10 : 6;
@@ -122,10 +127,48 @@ static void draw_foot(app_ctx_t *ctx, SDL_Renderer *r, const ol_t *o, int foc, i
     font_draw_right(f, r, m, L.x + L.w - 16, kb_ty(cy, L.px3), L.px3, FONT_MEDIUM, kb_row_muted(th, foc));
 }
 
+/* The new look: a page of rows, the chosen one explained under them. */
+static void render_dots(app_ctx_t *ctx, SDL_Renderer *r, int cnt, int n) {
+    dk_t k = gd_kit(ctx, r);
+    char s[300] = "";
+    gd_page(&k);
+    if (cnt <= 0) {
+        dk_empty(&k, (SDL_Rect){6, 6, 1012, 692}, "chip", "No core options", "This emulator sets itself up automatically. There is nothing to change.");
+        return;
+    }
+    dk_head(&k, "Core options", gp_core_name());
+    ol_t o = lay();
+    follow(cnt, o.vis);
+    for (int i = g_scroll; i < cnt && i < g_scroll + o.vis; ++i) {
+        const ra_core_opt_t *op = retroarch_opt_get(i);
+        char v[120];
+        if (changed(i)) snprintf(v, sizeof(v), "%.50s, was %.50s", op->vals[op->cur], op->vals[op->def]);
+        else snprintf(v, sizeof(v), "%s", op->vals[op->cur]);
+        if (v[0] >= 'a' && v[0] <= 'z') v[0] = (char)(v[0] - 32);
+        dk_row_t w = {.label = op->label, .value = v};
+        dk_row(&k, (SDL_Rect){12, o.y0 + (i - g_scroll) * o.pitch, 1000, o.rh}, &w, i == g_sel, 0);
+    }
+    SDL_Rect q = {12, o.y0 + (cnt < o.vis ? cnt : o.vis) * o.pitch, 1000, o.foot_h};
+    if (g_armed) {
+        SDL_Color c = kb_armed_row(r, k.th, q.x, q.y, q.w, q.h, 0);
+        snprintf(s, sizeof(s), "%s %d option%s", ui_ab("Press A again to reset"), n, n == 1 ? "" : "s");
+        gd_center(&k, s, SCREEN_W / 2, q.y + q.h / 2, 900, ui_px(22), FONT_SEMIBOLD, c);
+    } else {
+        snprintf(s, sizeof(s), n ? "%d changed" : "Nothing changed", n);
+        dk_row(&k, q, &(dk_row_t){.label = "Reset all", .value = s, .off = !n}, g_sel == cnt, 1);
+    }
+    const ra_core_opt_t *op = retroarch_opt_get(g_sel);
+    if (op && changed(g_sel)) snprintf(s, sizeof(s), "%s. It was %s, X puts that back.", op->label, op->vals[op->def]);
+    else if (op) snprintf(s, sizeof(s), "%s. As the emulator starts out.", op->label);
+    else snprintf(s, sizeof(s), "%s", n ? "Puts every option back to how the emulator starts out." : "Every option is as the emulator starts out.");
+    gd_help(&k, s);
+}
+
 void games_core_opts_render(app_ctx_t *ctx, SDL_Renderer *r, char *help, size_t hcap) {
     const theme_t *th = app_theme(ctx);
     gp_lay_t L = gp_lay();
     int cnt = retroarch_opt_count(), n = gp_opts_changed();
+    if (ui_dots()) { render_dots(ctx, r, cnt, n); return; }
     char pos[24] = "";
     if (cnt > 0 && g_sel < cnt) snprintf(pos, sizeof(pos), "%d of %d", g_sel + 1, cnt);
     else if (cnt > 0) snprintf(pos, sizeof(pos), cnt == 1 ? "1 option" : "%d options", cnt);

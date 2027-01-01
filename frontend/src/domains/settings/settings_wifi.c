@@ -82,8 +82,7 @@ static void build(void) {
     if (w->known && !w->hw) return;
     memset(&g_rows[0], 0, sizeof(g_rows[0]));
     g_rows[g_nrows++].kind = WR_SWITCH;
-    int on = w->enabled || (net_busy(J_WIFI_TOGGLE) && !w->enabled);
-    if (!on || (net_busy(J_WIFI_TOGGLE) && w->enabled)) return;
+    if (!net_radio_to(1)) return;
     /* Row 2: the join in flight, the connected network, one rejoining after a drop, or a failed one. */
     if (net_busy(J_CONNECT)) {
         add_net(g_join, WN_CURRENT, 0);

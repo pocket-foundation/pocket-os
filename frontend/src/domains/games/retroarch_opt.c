@@ -49,6 +49,7 @@ static int hidden(const char *key) {
         "reicast_emulate_bba", "reicast_upnp", "reicast_dcnet", "reicast_network_output", "reicast_oit_", "reicast_lightgun", "reicast_show_",
         "reicast_vmu1_", "reicast_vmu2_", "reicast_vmu3_", "reicast_vmu4_", "reicast_device_port", "reicast_linked_vmu", "reicast_dump_",
         "reicast_force_freeplay", "reicast_coin_limit", "reicast_screen_rotation", "reicast_texupscale",
+        "yabasanshiro_force_hle_bios", "yabasanshiro_multitap_", "yabasanshiro_sh2coretype", "yabasanshiro_resolution_mode", "yabasanshiro_rbg_",
     };
     for (size_t i = 0; i < sizeof(no) / sizeof(no[0]); ++i) if (!strncmp(key, no[i], strlen(no[i]))) return 1;
     return 0;

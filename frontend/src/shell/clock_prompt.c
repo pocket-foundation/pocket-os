@@ -8,7 +8,7 @@
  * every rendered frame, and the idle main loop still ticks once a second. It
  * is not a "busy" overlay, so a prompt that just sits there costs ~1 fps. */
 #define _POSIX_C_SOURCE 200809L
-#include "shell/shell_priv.h"
+#include "shell/shell_dots.h"
 #include "core/ui.h"
 #include "domains/settings/settings_screen.h"
 #include "domains/settings/settings_net.h"
@@ -65,7 +65,7 @@ void clock_prompt_frame(app_ctx_t *ctx) {
     Uint32 grace = dev_snapshot_active() ? 0 : (sys_hw_wifi_state() == 1 ? 25000u : 6000u);
     if (now - g_t0 < grace) return;
     const screen_vtable_t *vt = ctx->screens[ctx->current];
-    if (ctx->current != DOMAIN_HOME || ctx->quick_open || ctx->hide_brand || shell_power_pending() ||
+    if (ctx->current != DOMAIN_HOME || ctx->quick_open || ctx->prerender || shell_power_pending() ||
         (vt && vt->modal_open && vt->modal_open(ctx)))
         return;   /* only over a quiet Home; try again next frame */
     show();
@@ -98,6 +98,7 @@ void clock_prompt_render(app_ctx_t *ctx, SDL_Renderer *r) {
     font_ctx_t *f = ctx->font;
     static const char *const lbl[B_COUNT] = {"Connect to Wi-Fi", "Set manually", "Later"};
     static const kb_key_style_t st[B_COUNT] = {KEY_PRI, KEY_MOD, KEY_ESC};
+    if (ui_dots()) { clock_prompt_dots(ctx, r, lbl, has_wifi() ? B_WIFI : B_MANUAL, B_COUNT, g_sel); return; }
     if (ui_console()) {   /* Roomy dialog: 32 / 24 px type, 84 px keys sized to their words */
         const ui_metrics_t *m = ui_m();
         const int pw = 860, ph = 390, px = (SCREEN_W - pw) / 2, py = (ui_content_bot() - ph) / 2 + 20;

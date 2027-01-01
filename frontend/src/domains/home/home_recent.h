@@ -24,6 +24,12 @@ typedef struct { int type, idx, cont; } hr_row_t;   /* idx into recents_list(); 
 extern int hr_active, hr_filter, hr_sel, hr_scroll, hr_sheet, hr_sheet_sel, hr_confirm;
 extern int hr_items;   /* history entries in the current filter (set by hr_rows) */
 
+void home_recent_dots(app_ctx_t *ctx, SDL_Renderer *r, const hr_row_t *rows, int n);   /* home_recent_dots.c: the new look */
+const char *hr_verb(const recent_item_t *it, int flags, int session);
+const recent_item_t *hr_row_item(const hr_row_t *row);
+int  hr_dots_row_y(const hr_row_t *rows, int idx);
+const char *hr_dots_hint(const char *h);
+const char *hr_dots_meta(void);
 int  hr_rows(hr_row_t out[HR_MAX_ROWS]);
 void hr_clamp(const hr_row_t *rows, int n);
 int  hr_row_y(const hr_row_t *rows, int n, int idx);   /* top of row idx with the current scroll */

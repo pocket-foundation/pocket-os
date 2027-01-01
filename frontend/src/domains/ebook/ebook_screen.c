@@ -16,7 +16,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#include "domains/ebook/ebook_priv.h"
+#include "domains/ebook/ebook_dots.h"
 #include "domains/ebook/ebook_cover.h"
 #include "domains/ebook/ebook_doc.h"
 #include "domains/ebook/ebook_store.h"
@@ -201,8 +201,9 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
     if (eb_sel >= vis_cnt) eb_sel = vis_cnt - 1;
     int cols = eb_cols(), page = 2 * cols;
     if (eb_tab == EB_TAB_READING) {   /* rows: Up/Down a book, Left/Right and L2/R2 a page */
-        page = eb_now_rows();
-        if (act == ACT_UP) act = ACT_LEFT; else if (act == ACT_DOWN) act = ACT_RIGHT;
+        page = ui_dots() ? EBD_STRIP : eb_now_rows();
+        if (ui_dots()) act = act == ACT_UP ? ACT_LEFT : act == ACT_DOWN ? ACT_RIGHT : act;   /* one row of books */
+        else if (act == ACT_UP) act = ACT_LEFT; else if (act == ACT_DOWN) act = ACT_RIGHT;
         else if (act == ACT_LEFT) act = ACT_L2; else if (act == ACT_RIGHT) act = ACT_R2;
     }
     /* the shelf is a wall: Up/Down move a row, Left/Right a book, L2/R2 two rows */
@@ -245,13 +246,18 @@ static const char *hint_text(const app_ctx_t *ctx) {
     /* top level: B is "back" when a parent screen exists, else "home" */
     int ret = shell_has_return(ctx), idxs[MAX_BOOKS];
     int n = eb_tab_book_indices(idxs, MAX_BOOKS);
-    if (eb_about_is_open()) return "[B] Close";
+    if (eb_about_is_open()) return ui_dots() ? "[B] Back" : "[B] Close";
     if (n == 0) {
         if (eb_tab == EB_TAB_READING) return ret ? "[A] Shelf   [L1/R1] Tab   [B] Back" : "[A] Shelf   [L1/R1] Tab   [B] Home";
         return ret ? "[A] Open Files   [L1/R1] Tab   [B] Back" : "[A] Open Files   [L1/R1] Tab   [B] Home";
     }
     /* A says what will happen: a book in progress opens where it was left */
     int going = eb_books[idxs[eb_sel < n ? eb_sel : n - 1]].cur_page > 0;
+    if (ui_dots()) {   /* the tabs carry L1 and R1 */
+        static char h[80];
+        snprintf(h, sizeof(h), "[A] %s   %s[Y] About   [B] %s", going ? "Continue" : "Read", eb_tab == EB_TAB_READING ? "[Left/Right] Book   " : "", ret ? "Back" : "Home");
+        return h;
+    }
     if (going) return ret ? "[A] Continue   [Y] About   [L1/R1] Tab   [B] Back" : "[A] Continue   [Y] About   [L1/R1] Tab   [B] Home";
     return ret ? "[A] Read   [Y] About   [L1/R1] Tab   [B] Back" : "[A] Read   [Y] About   [L1/R1] Tab   [B] Home";
 }
@@ -269,10 +275,10 @@ static const char *hint_meta(const app_ctx_t *ctx) {
     (void)ctx; static char m[48];
     int idxs[MAX_BOOKS];
     int n = eb_tab_book_indices(idxs, MAX_BOOKS);
-    if (eb_lvl != EB_LVL_SHELF || n <= 0) return NULL;
+    if (eb_lvl != EB_LVL_SHELF || n <= 0 || (ui_dots() && eb_about_is_open())) return NULL;
     if (eb_tab == EB_TAB_SHELF && eb_book_total > eb_book_cnt)   /* the shelf is capped at MAX_BOOKS */
-        snprintf(m, sizeof(m), "%d / %d \xC2\xB7 showing %d of %d", eb_sel + 1, n, eb_book_cnt, eb_book_total);
-    else snprintf(m, sizeof(m), "%d / %d", eb_sel + 1, n);
+        snprintf(m, sizeof(m), ui_dots() ? "%d of %d, showing %d of %d" : "%d / %d \xC2\xB7 showing %d of %d", eb_sel + 1, n, eb_book_cnt, eb_book_total);
+    else snprintf(m, sizeof(m), ui_dots() ? "%d of %d" : "%d / %d", eb_sel + 1, n);
     return m;
 }
 
@@ -281,10 +287,12 @@ static int modal_open(const app_ctx_t *ctx) {
     return eb_lvl == EB_LVL_READ ? eb_menu_is_open() : eb_about_is_open();
 }
 
+static int bare(const app_ctx_t *ctx) { (void)ctx; return ui_dots(); }
+
 static const screen_vtable_t g_vtable = {
     .id = DOMAIN_EBOOK, .name = "Ebook", .on_enter = on_enter, .on_return = eb_menu_on_return,
     .on_action = on_action, .render = render, .hint_text = hint_text,
-    .breadcrumb = breadcrumb, .hint_meta = hint_meta, .modal_open = modal_open,
+    .breadcrumb = breadcrumb, .hint_meta = hint_meta, .modal_open = modal_open, .bare = bare,
 };
 
 const screen_vtable_t *ebook_screen_vtable(void) {

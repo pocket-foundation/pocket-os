@@ -42,6 +42,7 @@ int    games_state_count(void);                /* everything saved: slots, auto,
 int    games_state_quicks(void);               /* quick saves; [0] = the newest (the highest number, never the clock) */
 int    games_state_quick(int i);               /* its slot, -1 out of range */
 /* "today 14:05", "5 dec 14:05", "date not set" (clock was unset when saved), "empty". */
+time_t games_state_time(int slot);              /* when it was saved, 0 = empty */
 void   games_state_when(int slot, char *out, size_t cap);
 int    games_state_time_text(time_t t, char *out, size_t cap);   /* the same for any time; 0 = the clock was not set */
 /* This session started without its auto save: quitting keeps that one as GST_FRESH (loading it cancels). */

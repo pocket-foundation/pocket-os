@@ -33,3 +33,8 @@ void        osk_wipe(void);
 void        osk_reset(void);   /* wipe + hide the password again (panel closed) */
 void        osk_draw(app_ctx_t *ctx, SDL_Renderer *r);
 const char *osk_hint(void);
+/* New look: osk_draw() fills the page above the hint bar, so the shell leaves its top band out while it does.
+ * osk_draw_keys(): only the keys (y 448 to 704), for a page that shows the text itself (Search). */
+void        osk_draw_keys(app_ctx_t *ctx, SDL_Renderer *r);
+void        osk_frame_begin(void);   /* the shell, before a frame */
+int         osk_is_page(void);

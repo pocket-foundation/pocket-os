@@ -1,6 +1,6 @@
 # Wallpapers
 
-The picture behind the lock screen, and behind Home and the other screens in Console UI. 68 stock pictures in six collections, a photo the user crops to fit, or plain (dark, no picture). Never chosen = `hills`, on Home and the lock screen alike (user decision 2026-12-24). Modern UI shows it on the lock screen only.
+The picture behind the lock screen, and behind Home and the other screens in Console UI. 118 stock pictures in eleven collections, a photo the user crops to fit, or plain (dark, no picture). Never chosen = `hills`, on Home and the lock screen alike (user decision 2026-12-24). **The first start** puts `orbits` (`WALL_CONSOLE`, dotted) behind Console UI and keeps `hills` for Classic UI, unless a wallpaper was chosen before (`wall_first_look()`); changing the look later in Settings never changes the wallpaper (user decision 2027-01-01, `scripts/test-setup.sh`). Modern UI shows it on the lock screen only.
 
 Code: `core/wall_list.c` (names, collections, last used, surprise, daily change), `core/wallpaper.c` (files, grade, crop), `domains/settings/settings_wall.c` + `settings_wall_draw.c` (picker), `shell/lock_wall.c` (the lock's texture, the full-size view, the crop editor), `scripts/gen-wallpapers.py` + `scripts/wallpapers/*.py` (stock art).
 
@@ -15,7 +15,7 @@ Code: `core/wall_list.c` (names, collections, last used, surprise, daily change)
 
 ## Picker
 
-Never all 68 at once: one large picture with the live clock, and one row of at most 12 small ones. It opens on the picture in use.
+Never all 118 at once: one large picture with the live clock, and one row of at most 12 small ones. It opens on the picture in use.
 
 | Tab | Pictures |
 | --- | --- |
@@ -25,6 +25,11 @@ Never all 68 at once: one large picture with the live clock, and one row of at m
 | shapes (11) | rings, arches, balance, bends, bloom, cubes, drift, facets, overlap, quarters, ribbon |
 | patterns (12) | dots, stripes, contours, hive, knit, meander, plaid, quilt, reeds, scales, terrazzo, weave |
 | little things (11) | keycaps, bicycle, books, cassette, catnap, fishbowl, lamp, paperboat, socks, teacup, umbrella |
+| **For Console UI, in dots:** dials (10) | tuner, gauge, dimmer, bezel, level, mercury, metronome, hourglass, cradle, punchtape |
+| space (10) | moon, orbits, atlas, galaxy, satellite, starwhale, phases, startrails, corona, gravity |
+| signals (10) | swell, spectrum, ripple, sonar, tremor, vinyl, faders, meters, tincan, scope |
+| places (10) | peaks, skyline, lighthouse, nightdrive, bridge, firstsnow, volcano, turbines, fireflies, tide |
+| dot life (10) | wire, sheep, cactus, octopus, dandelion, ants, dominoes, ladybird, peas, cobweb |
 | games (12) | gamepad, arcade, handheld, cartridges, joystick, lives, platforms, racer, starship, bricks, dungeon, dice |
 
 | Key | Action |
@@ -35,6 +40,8 @@ Never all 68 at once: one large picture with the live clock, and one row of at m
 | `X` | Surprise me: a random picture full size, never one of the last 5 |
 | `Y` | Options: `new one every day` (off, from all, from this collection), add / choose another photo, plain; in `Yours` also remove (below) |
 | `B` | Back |
+
+Console UI shows the five dotted collections right after yours, Classic UI last (`wall_tab_at()`; the saved number of a collection stays the same). The row of names moves with the chosen one.
 
 The focused small picture grows and gets a bar under it; the one in use has a check disc.
 
@@ -98,9 +105,9 @@ Full screen, over any screen. It shows exactly what the lock screen will show: t
 
 ## Storage, memory, power
 
-- Stock: 136 PNGs (68 pictures and 68 thumbnails), 0.9 MB in `/usr/share/pocketos/wallpapers`.
+- Stock: 236 PNGs (118 pictures and 118 thumbnails), 1.5 MB in `/usr/share/pocketos/wallpapers`.
 - The user's picture: `<card>/.pocketos/lock-wallpaper.bmp`, 1024 × 768, 24-bit, 2.3 MB. The original is never changed.
-- `settings.conf`: `lock_wall` (0 never chosen, 1–68 stock, 100 the user's picture, 101 plain), `wall_daily` (0 off, 1 from all, 2–7 from one collection), `wall_day` (day of the last change, `20261224`), `wall_used1`–`wall_used5`. A number never changes its picture: new ones are appended.
+- `settings.conf`: `lock_wall` (0 never chosen, 1–99 and 102–120 stock (never 100 and 101), 100 the user's picture, 101 plain), `wall_daily` (0 off, 1 from all, 2–7 from one collection), `wall_day` (day of the last change, `20261224`), `wall_used1`–`wall_used5`. A number never changes its picture: new ones are appended.
 - Lock screen: one 1024 × 768 texture (3 MB), read when the lock screen first draws and freed on unlock.
 - Picker: only the small pictures on screen are read, one per frame (at most 11, about 1.4 MB), and one large one (3 MB) once the focus has rested 150 ms; until then the small one stands in. No redraw at rest; all freed on leaving.
 - Editor: the decoded photo (at most 2048 × 1536, 12.6 MB) plus the view (3 MB + 3 MB texture) while it is open.

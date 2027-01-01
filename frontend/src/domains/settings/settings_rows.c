@@ -6,6 +6,7 @@
 #include "domains/settings/settings_priv.h"
 #include "core/set_index.h"
 #include "core/side_switch.h"
+#include "core/ui.h"
 
 #include <stddef.h>
 
@@ -16,6 +17,8 @@ const char *const g_cat_names[SET_CAT_COUNT] = {
 /* Choices. The order is the order shown; settings_prefs.c maps it to the saved
  * numbers where they differ. */
 #define OPTS(name) static const set_opt_t name[]
+OPTS(O_IFACE)   = {{"Classic UI", "Pictures and colours over your wallpaper"}, {"Console UI", "The new look, with dots"}};
+OPTS(O_MODE)    = {{"Dark", "Black, best in the evening"}, {"Light", "Pale, best by day"}};
 OPTS(O_TEXT)    = {{"Standard", "The most rows on a screen"}, {"Large", "A little bigger"}, {"Extra large", "The biggest, fewer rows on a screen"}};
 OPTS(O_MOTION)  = {{"On", "Lists slide, sheets rise"}, {"Short", "Only quick fades"}, {"Off", "Nothing moves"}};
 OPTS(O_BRIGHT)  = {{"Low", "Suits most rooms, uses the least battery"}, {"Medium", "Easier to see by day"}, {"High", "Uses the most battery"}};
@@ -57,6 +60,8 @@ static setting_item_t g_rows[] = {
     {SID_WALLPAPER, CAT_LOOK, "Screen", "Wallpaper", "The picture behind home and the lock screen: one of ours, or a photo of yours.",
      "background picture photo image theme lock", PAGE, FAC_PAGE, 0},
     {SID_BRIGHTNESS, CAT_LOOK, NULL, "Brightness", "Below 50 % the picture itself gets darker, for the night.", "display backlight light dark dim", LEVEL, FAC_NONE, 0},
+    {SID_INTERFACE, CAT_LOOK, NULL, "Interface", "How everything looks. You can switch back at any time.", "theme style look classic console dots dark new design", PICK(O_IFACE), FAC_NONE, 0},
+    {SID_MODE, CAT_LOOK, NULL, "Mode", "The colours of every screen.", "dark light black white day night theme colours", PICK(O_MODE), 0, 0},
     {SID_TEXT_SIZE, CAT_LOOK, NULL, "Text size", "How big text and rows are. Larger sizes show fewer rows.", "font letters bigger smaller zoom eyes", PICK(O_TEXT), 0, 0},
     {SID_MOTION, CAT_LOOK, NULL, "Animations", "How lists, sheets and screens move.", "motion transitions reduced effects", PICK(O_MOTION), 0, 0},
     {SID_LIGHTS, CAT_LOOK, "Lights", "Light colours", "The lights around the left stick, on F1 and F2 and on the back.", "led leds rgb lights color colors template", PAGE, 0, 0},
@@ -79,7 +84,7 @@ static setting_item_t g_rows[] = {
     {SID_USB, CAT_NET, NULL, "Remote login over USB", "For computers on the USB-C cable, without Wi-Fi.", "usb debugging ssh cable developer", PAGE, FAC_PAGE, 0},
 
     {SID_RESUME, CAT_APPS, "Games", "Carry on where you left off", "Leaving a game saves your spot, and opening it again puts you back there.", "quick resume auto save state continue", PICK(O_RESUME), 0, 0},
-    {SID_REWIND, CAT_APPS, NULL, "Rewind", "Menu (or your shortcut button) + left in a game shows the last minutes. For NES, SNES, Mega Drive, Game Boy and GBA.", "back undo time", SWITCH, 0, 0},
+    {SID_REWIND, CAT_APPS, NULL, "Rewind", "Menu (or your shortcut button) + left in a game shows the last minutes. For NES, SNES, Mega Drive, Game Boy and GBA.", "back undo time", SWITCH, 1, 0},
     {SID_GAME_ART, CAT_APPS, NULL, "Covers", "Covers, names, years and genres for your games, from the internet.", "scraper scrape box game art details pictures metadata", PAGE, FAC_NONE, 0},
     {SID_ACHV, CAT_APPS, NULL, "RetroAchievements", "Trophies for your games, with your free account at retroachievements.org.", "achievements trophies cheevos ra account sign in login points", PAGE, FAC_NONE, 0},
     {SID_REPEAT, CAT_APPS, "Music and video", "When a playlist ends", "Also changes in the music player.", "repeat mode loop", PICK(O_REPEAT), 0, 0},
@@ -90,6 +95,7 @@ static setting_item_t g_rows[] = {
     {SID_SORT, CAT_APPS, "Files", "Sort files by", "Folders always come first.", "file sort order storage", PICK(O_SORT), 0, 0},
     {SID_HIDDEN, CAT_APPS, NULL, "Show hidden folders", "Folders that start with a dot, and folders with a file named .hidden in them.", "dot files storage", SWITCH, 0, 0},
 
+    {SID_CHECK, CAT_BUTTONS, NULL, "Check the controls", "Every button, both sticks, the lights and the buzz.", "controller test tester buttons broken stuck gamepad joystick vibration rumble lights leds", PAGE, FAC_NONE, 0},
     {SID_SWAP_AB, CAT_BUTTONS, NULL, "Confirm with", "In PocketOS only. Games keep their own buttons.", "swap a b nintendo xbox layout controls back", PICK(O_CONFIRM), 0, 0},
     {SID_REMAP, CAT_BUTTONS, NULL, "Button mapping", "What each button does everywhere, also in games. Menu, the d-pad and volume keep their job.", "remap swap a b layout controls", PAGE, FAC_PAGE, 0},
     {SID_HOTKEYS, CAT_BUTTONS, NULL, "Shortcuts", "Two buttons at once: quit a port, brightness, play and pause.", "hotkeys combo keys controls", PAGE, FAC_PAGE, 0},
@@ -98,7 +104,7 @@ static setting_item_t g_rows[] = {
     {SID_HOME_LONG, CAT_BUTTONS, NULL, "Hold", "What holding the home button for a moment does.", "home button hold long press switcher", PICK(O_HLONG), 0, 0},
     {SID_SIDE_FN, CAT_BUTTONS, "Side switch", "What it does", "What the side switch does when it is on.", "side switch silent mute lock fn slide", PICK(O_SIDE), 0, 0},
     {SID_SIDE_INVERT, CAT_BUTTONS, NULL, "Swap its on and off", "If the switch reads on in the position you think of as off.", "side switch direction flip", SWITCH, 0, 0},
-    {SID_STICKS, CAT_BUTTONS, "Sticks", "Calibrate sticks", "Fixes drift: a stick that moves by itself or does not reach the edge.", "joystick analog deadzone drift controls", PAGE, FAC_PAGE, 0},
+    {SID_STICKS, CAT_BUTTONS, "Sticks", "Calibrate sticks", "Fixes drift: a stick that moves on its own or does not reach the edge.", "joystick analog deadzone drift controls", PAGE, FAC_PAGE, 0},
 
     {SID_SCREEN_OFF, CAT_POWER, NULL, "Screen goes off after", "When you press nothing. Music keeps playing. To sleep, hold power.", "screen timeout display dark power sleep suspend standby", PICK(O_SCROFF), 1, 0},
     {SID_CPU, CAT_POWER, NULL, "Speed", "Save battery runs cooler, fastest is for heavy games.", "cpu profile performance turbo powersave fast slow heat", PICK(O_CPU), 0, 0},
@@ -133,28 +139,32 @@ setting_item_t *set_row(set_id_t id) {
     return NULL;
 }
 
+/* Dark or light is a choice of the new look only: Classic UI has one set of colours. */
+int set_row_shown(const setting_item_t *it) { return it->id != SID_MODE || ui_dots(); }
+
 int set_cat_rows(int cat) {
     int n = 0;
-    for (int i = 0; i < NROWS; ++i) n += (g_rows[i].cat == cat);
+    for (int i = 0; i < NROWS; ++i) n += (g_rows[i].cat == cat && set_row_shown(&g_rows[i]));
     return n;
 }
 
 setting_item_t *set_cat_item(int cat, int n) {
-    for (int i = 0; i < NROWS; ++i) if (g_rows[i].cat == cat && n-- == 0) return &g_rows[i];
+    for (int i = 0; i < NROWS; ++i) if (g_rows[i].cat == cat && set_row_shown(&g_rows[i]) && n-- == 0) return &g_rows[i];
     return NULL;
 }
 
 int set_row_place(const setting_item_t *it) {
     int n = 0;
-    for (const setting_item_t *p = g_rows; p < it; ++p) n += (p->cat == it->cat);
+    for (const setting_item_t *p = g_rows; p < it; ++p) n += (p->cat == it->cat && set_row_shown(p));
     return n;
 }
 
 void set_rows_publish(void) {
     static set_index_row_t ix[NROWS];
+    int n = 0;
     for (int i = 0; i < NROWS; ++i) {
         const setting_item_t *it = &g_rows[i];
-        ix[i] = (set_index_row_t){it->id, it->label, g_cat_names[it->cat], it->words, it->help};
+        if (set_row_shown(it)) ix[n++] = (set_index_row_t){it->id, it->label, g_cat_names[it->cat], it->words, it->help};
     }
-    set_index_publish(ix, NROWS);
+    set_index_publish(ix, n);
 }

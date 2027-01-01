@@ -72,7 +72,7 @@ Games wait for the next picture by reading one variable over and over. Such a lo
 ### 2.4 Sound (`core/hw/aica/`)
 
 - Only channels that play are visited, and the sound CPU reads its memory without a call.
-- **Sound CPU and generator have their own thread** (`Flycast-aica`). They may be behind only while the console does not look at them: `aica::sync()` brings them up to date before each access. They stay on the emulation thread while CD music plays or when the console waits for a sound interrupt that must be on time. An interrupt that the sound program raises itself may be up to 0.7 ms late.
+- **Sound CPU and generator have their own thread** (`Flycast-aica`). They may be behind only while the console does not look at them: `aica::sync()` brings them up to date before each access. They stay on the emulation thread when the console waits for a sound interrupt that must be on time. An interrupt that the sound program raises itself may be up to 0.7 ms late.
 - Checked: 11.8 s of the fight's sound were identical with and without the last step (`j12`).
 
 ### 2.5 The build
@@ -92,7 +92,8 @@ Only the libretro functions are exported, so calls inside the core are direct (a
 ## 4. Tried, not kept
 
 - **The same grouping for solid surfaces:** they overlap too much (280 → 257 draws), and the check costs more than it saves.
-- **Larger translated blocks with exits in the middle** ("superblocks"). Dropped.
+- **Writing vertices straight into mapped buffers** (2027-01-01): slower than `glBufferSubData` here (52 against 56 pictures/s). Careful: in this build libretro's `glUnmapBuffer` is a stub that returns false (`glsm.c`), so the buffer stays mapped, **nothing is drawn and the speed looks perfect**.
+- **Saved shader programs** (`glProgramBinary`): the driver refuses its own files.
 - **Half resolution:** only a test to find the limit. The picture stays 640 x 480.
 - **Frameskip** (`reicast_auto_skip_frame`): not used. It is in the core options for those who want it.
 
@@ -110,12 +111,52 @@ No OS setting was changed for the Dreamcast.
 - Other commercial games, CD music, games with their own frame rate such as 50 Hz.
 - The image package with this patch: it applies cleanly and gives the same sources, but it was not rebuilt with it. The package built before.
 
+## 5b. Windows CE games (2027-01-01)
+
+These games switch the console's memory unit (MMU) on, and every address is translated. All of section 2.1 was off for them. Patch `0004`, measured with a Windows CE shooter that draws 30 pictures/s by design, same save state:
+
+| Build | Speed | Emulation thread |
+|---|---|---|
+| Before | 48 % | 100 % busy, 47 % of it looking for the next block |
+| + linked blocks and a jump table | 84 to 99 % | 100 % |
+| + a jump table per address space, CD music on the sound thread | 100 % | about 90 % |
+| + short memory accesses | 100 % | 66 %, including the game's own waiting loop |
+
+Played by a script, three stages, 110 to 150 s each: 99.4 to 99.8 % on average. Single seconds at 94 to 96 % stand next to ones above 100 % (timing). Loading a stage: one second at about 83 %; the logos at the start 58 to 89 %. A heavy fighting game without the MMU runs as before.
+
+- **Linked blocks** (`RelinkMmuBlock()`): a block may go straight to another one in the same 4 KB page, or within unmapped kernel memory: both are always mapped the same way. It enters behind the check of the address (`MMU_LINK_ENTRY`). Temporary blocks (code that changes all the time) are never linked.
+- **Other jumps** use a table of 4096 entries by virtual address. Windows CE changes the address space about 900 times a second, so there is one table for each of 4 address spaces (`mmuJumpSwitch()`); everything is forgotten when the mapping changes.
+- **Memory accesses** take 5 instructions, not about 15: the table gives what to add to the virtual address to reach the memory. Unknown pages and hardware registers are handled behind the block.
+- **Registers are saved only before an exception really happens** (`LazyMemFlush` in `ssa_regalloc.h`), not before each access.
+- **CD music**: the emulation thread only reads the sector when it is due, the sound thread mixes it (`cddaSampleDue()`). This helps every game with CD music.
+
+## 5c. Steadier heavy fights (2027-01-01)
+
+Patch `0005`. Counters of the processor showed about half of its time spent waiting for memory, mostly for the next instructions. Real play from two save states, 40 s each, picture checked; speed in % (100 = 60 pictures/s), the second the state loads left out:
+
+| | Pictures/s before | now | Lowest second before | now | Seconds under 58.5 before | now | Gaps in the sound before | now |
+|---|---|---|---|---|---|---|---|---|
+| State 1, code known | 59.3 | 59.9 | 47.0 | 58.8 | 4 of 37 | 0 of 32 | 1 | 0 |
+| State 1, first time ever | 59.3 | 59.2 | 47.0 | 47.7 | 4 of 37 | 4 of 32 | 1 | 1 |
+| State 2, code known | 58.9 | 59.5 | 49.4 | 56.8 | 7 of 37 | 4 of 32 | 1 | 0 |
+
+One run each. While a state loads (the second left out) the sound breaks 2 to 4 times, before and now. Most seconds are at 97 to 102. The very first time a fight is played it still dips once (78), until its code is known. It is **not** a locked 60: single seconds drop one to four pictures. The emulation thread is still the limit.
+
+- **Memory window**: the console's address space is mapped as it is into 4 GB, so an access needs no masking (`addrspace.cpp`, `WINDOW_AREAS`).
+- **Traces** (`rdv_Profile` in `driver.cpp`): blocks that often follow each other are compiled again as one unit that keeps its values in registers. This is the "superblocks" idea that was dropped before; it pays off when only the hot paths get it.
+- **Known code**: what a game needed is kept in `bios/dc/<game id>.blocks` (code) and `.programs` (shaders) and compiled while a state is loaded, up to 0.6 s. It removes the standstill when a fight begins, from the second start of a game on. The files hold addresses and checksums, no game data; deleting them is safe. Not for Windows CE games.
+- The console's memory is the same as with the old code at twelve checkpoints in both states.
+
 ## 6. How to measure
 
 ```sh
 scripts/bench-game.sh <ip> flycast_libretro.so <game on the handheld> 50
 ```
 
-- Look at the screen before you trust a number: a message screen or the pause after loading a state runs at 60 without effort.
+- Look at the screen before you trust a number: a message screen or the pause after loading a state runs at 60 without effort. A black screen does too: **save a picture with every run and check that it is not black.**
 - Compare the same scene, start below 60 °C, and look at **speed** as well as pictures/s. Many games draw 30 or fewer on a real console.
 - Core time that stays high while the emulation thread has room means the GPU or a wait is the limit.
+
+## Fast forward (2027-01-01)
+
+Flycast patch `0003`: pictures that are never shown are not drawn, and the game no longer waits for the ones that are. A heavy game at 4x: 100 % before, 157 % now. The limit is the emulated CPU (its thread is at 100 % at 2.0 GHz), not drawing. How it works and the PSP: `docs/psp-performance.md`. Pictures a game draws for its own use (render to texture) are still all drawn.

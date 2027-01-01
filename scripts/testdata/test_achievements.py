@@ -10,7 +10,9 @@ W = "wait"
 SOME = [W] * 14
 PLAY = [W] * 300
 LONG = [W] * 400
-START = ["a", "down", "a", "a"] + SOME   # Home, Games on Favorites, the first system under it, its first game
+DOTS = os.environ.get("POCKETOS_UI_LOOK") != "classic"   # the new look: other places on the shelf of Games
+FIRST = ["down"] if DOTS else ["down", "right", "right"]
+START = ["a"] + FIRST + ["a", "a"] + SOME   # Home, Games on Favorites, the first system (one down, two right), its first game
 ROM = b"NES\x1a\x01\x01\0\0" + bytes(8) + bytes(range(256)) * 96
 HASH = hashlib.md5(ROM[16:]).hexdigest()
 SOON = "d0xH0011!=0xH0011"          # the next full second
@@ -179,7 +181,7 @@ def looks():
     many = [("First second", "Play for a second", 5, SOON), ("Not a scratch", "Beat a boss without being hit", 25, HITS % 999999), ("Treasure hunter", "Find all coins in one stage", 10, HITS % 999999),
             ("Night owl", "Finish the cave without a light", 25, HITS % 999999), ("The long way round", "Find the hidden door in the tower", 10, HITS % 999999), ("A very long name that goes on and on until it no longer fits in one line at all", "And its text does the same, on and on, much longer than anybody would ever write it down", 1, HITS % 999999)]
     had = [(2, 1797900000), (3, 1797800000)]
-    menu = ["menu"] + SOME + ["down"] * 3 + ["a"] + SOME + ["up", "up"] + SOME
+    menu = ["menu"] + SOME + ["down"] * (4 if DOTS else 3) + ["a"] + SOME + ["up", "up"] + SOME
     for n, k, p in (("card", [W] * 75, ""), ("menu", PLAY + menu, ""), ("list", PLAY + menu + ["a"] + SOME * 2 + ["down"] + SOME, ""), ("listbig", PLAY + menu + ["a"] + SOME * 2, "ui_text=2\n")):
         url, log = site(many, had)
         run("look_" + n, k, url, prefs=p)
@@ -191,13 +193,13 @@ def looks():
     url, log = site(many)
     for n, k in (("sheet", ["y"] + SOME), ("details", []), ("about", ["y"] + SOME + ["down"] * 3 + ["a"] + SOME), ("aboutlist", ["y"] + SOME + ["down"] * 3 + ["a"] + SOME + ["x"] + SOME)):
         if n != "about": shutil.copytree(d, D + "/look_" + n)
-        run("look_" + n, k, url, start=["a", "down", "a"] + SOME * 3)
+        run("look_" + n, k, url, start=["a"] + FIRST + ["a"] + SOME * 3)
     assert not log, words(log)
 
 
 def why():
     """the menu says how it stands: every reason (pictures), A asks again when the site was away, a card at the start"""
-    menu = ["menu"] + SOME + ["down"] * 3 + ["a"] + SOME + ["up", "up"] + SOME
+    menu = ["menu"] + SOME + ["down"] * (4 if DOTS else 3) + ["a"] + SOME + ["up", "up"] + SOME
     old = ACC.replace("old=0", "old=1")
     for n, kw, st in (("signin", {"acc": ""}, {}), ("again", {"acc": old}, {}), ("checking", {}, {"slow": 20}), ("nothere", {"rom": ROM + b"other"}, {}), ("empty", {}, {"none": 1})):
         url, log = site([] if st.pop("none", 0) else TWO, **st)
@@ -235,7 +237,7 @@ def account():
     assert words(log) == ["awardachievement"] * 2 and not os.path.exists(d + "/.pocketos/achievements/unsent.tsv"), words(log)
 
 
-TAB = ["a"] + SOME + ["up", "left", "left", "right", "right", "a"] + SOME + ["l1"] + SOME * 3      # Games > Emulation settings > Achievements
+TAB = ["a"] + SOME + (["right"] * 4 if DOTS else ["up", "left", "left", "right", "right", "right"]) + ["a"] + SOME + ["l1"] + SOME * 3      # Games > Emulation settings > Achievements
 
 
 def games(d, names, folder="nes"):
@@ -349,7 +351,7 @@ def road():
     dead = "http://127.0.0.1:9"
     run("look_road", [W] * 30, dead)
     if os.environ.get("KEEP"): shutil.copy(D + "/look_road.bmp", os.environ["KEEP"] + "/look_road_card.bmp")
-    run("look_road", PLAY + ["menu"] + SOME + ["down"] * 3 + ["a"] + SOME + ["up", "up"] + SOME, dead)
+    run("look_road", PLAY + ["menu"] + SOME + ["down"] * (4 if DOTS else 3) + ["a"] + SOME + ["up", "up"] + SOME, dead)
     if os.environ.get("KEEP"): shutil.copy(D + "/look_road.bmp", os.environ["KEEP"] + "/look_road_menu.bmp")
     u = text(d + "/.pocketos/achievements/unsent.tsv").split("\t")
     assert u[0] == "1" and u[2] == HASH, u
@@ -391,7 +393,7 @@ def latest():
     put(keys[2], [(5, 1797800000, "A game that is gone")])
     put("nes-0000000000000001", [(6, 1799000000, "Somebody else's")], "Other")
     open(d + "/.pocketos/playtime.tsv", "w").write("nes\tCounter.nes\t5400\t3\t1797000000\t1798000000\nnes\tTwo.nes\t600\t1\t1797900000\t1797900000\n")
-    go = ["a"] + SOME + ["up", "left", "left", "right", "a"] + SOME + ["l1"] + SOME * 3
+    go = ["a"] + SOME + (["right"] * 2 if DOTS else ["up", "left", "left", "right", "right"]) + ["a"] + SOME + ["l1"] + SOME * 3
     dead = "http://127.0.0.1:9"
     for n, k, kw in (("", [], {}), ("_open", ["down", "a"] + SOME * 2, {}), ("_back", ["down", "a"] + SOME + ["b"] + SOME, {}), ("_big", [], {"prefs": "ui_text=2\n"}), ("_none", [], {"acc": ACC.replace("Tester", "Nobody")})):
         run("look_dash" + n, k, dead, start=go, card="look_dash", **kw)
@@ -411,9 +413,9 @@ def places():
     d = D + "/look_place"
     games(d, ["A%d.nes" % i for i in range(6)])
     dead, pic = "http://127.0.0.1:9", {}
-    sys_, moved = ["a", "down", "a"] + SOME, ["down", "right"] + SOME
-    for n, k in (("first", ["a"] + SOME), ("tile", ["a", "down"] + SOME), ("back", sys_ + moved + ["b"] + SOME), ("again", sys_ + moved + ["b"] + SOME + ["b"] + SOME + ["a"] + SOME),
-                 ("game", sys_ + moved), ("kept", sys_ + moved + ["b"] + SOME + ["a"] + SOME), ("kept_home", sys_ + moved + ["b"] + SOME + ["b"] + SOME + ["a"] + SOME + ["down", "a"] + SOME), ("start", sys_)):
+    sys_, moved = ["a"] + FIRST + ["a"] + SOME, ["down", "right"] + SOME
+    for n, k in (("first", ["a"] + SOME), ("tile", ["a"] + FIRST + SOME), ("back", sys_ + moved + ["b"] + SOME), ("again", sys_ + moved + ["b"] + SOME + ["b"] + SOME + ["a"] + SOME),
+                 ("game", sys_ + moved), ("kept", sys_ + moved + ["b"] + SOME + ["a"] + SOME), ("kept_home", sys_ + moved + ["b"] + SOME + ["b"] + SOME + ["a"] + SOME + FIRST + ["a"] + SOME), ("start", sys_)):
         run("look_place_" + n, [], dead, start=k, card="look_place", acc="", POCKETOS_FAKE_CLOCK="1798400000")
         pic[n] = open("%s/look_place_%s.bmp" % (D, n), "rb").read()
     same = [(a, b) for a, b in (("tile", "back"), ("first", "again"), ("game", "kept"), ("game", "kept_home")) if pic[a] != pic[b]]

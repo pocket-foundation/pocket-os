@@ -23,7 +23,11 @@ void games_reel_corners(SDL_Renderer *r, SDL_Rect card);   /* rounds a card draw
 void games_reel_tick(void);           /* main loop: lets go of the pictures a while after the last frame */
 void games_reel_free(void);
 void games_reel_shutdown(void);       /* before the renderer goes */
-extern const SDL_Color games_reel_ground;
+SDL_Color games_reel_ground(void);
+
+/* The new look (games_reel_dots.c): the tile under the middle card and the hint bar; "Running" on the card. */
+void games_reel_words(app_ctx_t *ctx, SDL_Renderer *r, const game_rom_t *rom, int now, int shown, int sel, int n, const char *hint);
+void games_reel_running(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect card);
 
 /* ---- Switch game ---- */
 enum { REEL_STAY = 0, REEL_BACK, REEL_PICK };

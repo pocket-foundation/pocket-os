@@ -3,8 +3,10 @@
  * and the options behind Y. */
 #include "domains/games/achv_off_tab.h"
 #include "domains/games/achv_off.h"
+#include "domains/games/games_apps_dots.h"
 #include "domains/games/games_icons.h"
 #include "domains/games/games_library.h"
+#include "core/open_request.h"
 #include "core/achv_account.h"
 #include "core/achv_net.h"
 #include "core/kb.h"
@@ -52,7 +54,11 @@ static int ready_at(const achv_off_t *s) { return g_sel > 0 && g_sel <= s->n ? s
 void achv_tab_on_action(app_ctx_t *ctx, input_action_t act) {
     achv_off_t s = achv_off();
     if (g_sheet) { sheet_action(ctx, act, &s); return; }
-    if (!signed_in() || !s.n || ui_list_nav(act, &g_sel, s.n + 1, g_vis)) return;
+    if (!signed_in()) {
+        if (act == ACT_CONFIRM) { open_request_set(DOMAIN_SETTINGS, "achv", NULL); shell_push(ctx, DOMAIN_SETTINGS); }
+        return;
+    }
+    if (!s.n || ui_list_nav(act, &g_sel, s.n + 1, g_vis)) return;
     if (busy(&s)) {
         if (act == ACT_CTX) achv_off_stop();
         else if (act == ACT_CONFIRM && g_sel == 0) achv_off_pause(s.st == AO_RUN);
@@ -65,7 +71,8 @@ void achv_tab_on_action(app_ctx_t *ctx, input_action_t act) {
 const char *achv_tab_hint(void) {
     achv_off_t s = achv_off();
     if (g_sheet) return g_armed ? "[A] Remove  [B] Keep" : "[A] Select  [B] Close";
-    if (!signed_in() || !s.n) return "[B] Back";
+    if (!signed_in()) return "[A] Sign in  [B] Back";
+    if (!s.n) return "[B] Back";
     if (busy(&s)) return g_sel ? "[X] Stop  [B] Back" : s.st == AO_RUN ? "[A] Pause  [X] Stop  [B] Back" : s.st == AO_NO_NET ? "[A] Try again  [X] Stop  [B] Back" : "[A] Go on  [X] Stop  [B] Back";
     return ready_at(&s) > 0 ? "[A] Start  [Y] Options  [B] Back" : "[A] Start  [B] Back";
 }
@@ -94,6 +101,78 @@ static void footer(const achv_off_t *s, char *out, size_t cap) {
     else if (!s->ready) snprintf(out, cap, "After this, these games count achievements without Wi-Fi too");
 }
 
+static void sys_value(const achv_off_t *s, int i, char *v, size_t cap, double *part) {   /* part < 0: no bar */
+    const achv_off_sys_t *o = &s->sys[i];
+    int now = busy(s) && s->at == i, done = now && s->todo > 0 ? o->all - s->todo : o->ready;   /* got again: counts from 0 */
+    if (done < 0) done = 0;
+    *part = now && s->todo > 0 && o->all ? (double)done / o->all : -1;
+    if (s->st == AO_LOOK) v[0] = '\0';
+    else if (now && s->see > 0) snprintf(v, cap, "Checking %d of %d", s->seen + 1, s->see);
+    else if (now && !s->todo) snprintf(v, cap, "Checking");
+    else if (!o->all) snprintf(v, cap, "No achievements");
+    else snprintf(v, cap, "%d of %d", done, o->all);
+}
+
+void achv_tab_dots(const dk_t *k) {
+    const theme_t *th = k->th;
+    achv_off_t s = achv_off();
+    const SDL_Rect all = {6, 70, 1012, 628};
+    char v[160], t[96];
+    if (!signed_in()) { dk_empty(k, all, "cup", achv_acc().old ? "Sign in again" : "Sign in first", "With your free account at retroachievements.org."); return; }
+    if (!s.n) { dk_empty(k, all, "cup", "No games yet", "It works for NES to PSP and Dreamcast. Systems shows the folders."); return; }
+    if (g_sel > s.n) g_sel = s.n;
+    int h = ui_px(74) < 92 ? ui_px(74) : 92;
+    g_vis = (DK_BOT - 74) / (h + 4);
+    ui_scroll_follow(&g_top, g_sel, g_vis, s.n + 1);
+    for (int i = g_top; i <= s.n && i < g_top + g_vis; ++i) {
+        SDL_Rect q = {12, 74 + (i - g_top) * (h + 4), 622, h};
+        int foc = i == g_sel, cy = q.y + h / 2;
+        gd_ink_t c = gd_ink(k, foc);
+        double part = -1;
+        dk_row_t w = {.art_w = 82, .value = v};
+        if (i == 0) main_row(&s, &w.label, v, sizeof(v));
+        else { w.label = games_lib_console(s.sys[i - 1].con)->full_name; sys_value(&s, i - 1, v, sizeof(v), &part); }
+        if (part >= 0) w.sub = " ";
+        int x = dk_row(k, q, &w, foc, i == s.n);
+        if (part >= 0) {
+            int lit = (int)(part * 20);
+            dots_field(k->r, x, cy + 12, 20, 1, lit, 12, 0.7f, c.ink, c.off);
+            if (lit < 20) gd_dots(k, x + lit * 12, cy + 12, 1, 1, 0, 1, 12, 0.8f, s.st == AO_RUN ? DOTS_LIVE : c.mut);
+        }
+        if (!i) { dots_pic(k->r, s.st == AO_RUN ? "pause" : busy(&s) ? "play" : "save", q.x + 50, cy, 2.6f, c.ink, DOTS_CENTER); continue; }
+        const char *tag = games_lib_console(s.sys[i - 1].con)->tag;
+        float p = 3;
+        while (p > 1.8f && dots_caps_w(tag, p) > 76) p -= 0.1f;
+        dots_caps(k->r, tag, q.x + 50, cy - (int)(3.5f * p), p, c.ink, DOTS_CENTER);
+    }
+    const int x = 668, w = 328;
+    dk_tile(k, (SDL_Rect){646, 76, 372, 622});
+    if (s.st == AO_LOOK) {
+        dk_art(k, "cup", 832, 240, 6.4f);
+        dk_text(k, "Looking at the card\xE2\x80\xA6", x, 440, w, 22, 2, FONT_SEMIBOLD, th->muted);
+        return;
+    }
+    dk_art(k, "cup", 832, 176, 5.4f);
+    snprintf(t, sizeof(t), "%d", s.ready);
+    dots_text(k->r, t, 666, 276, 8, th->text, DOTS_LEFT);
+    if (busy(&s)) snprintf(t, sizeof(t), "ready without Wi-Fi so far");   /* how many there are is known at the end */
+    else snprintf(t, sizeof(t), "of %d game%s ready without Wi-Fi", s.all, s.all == 1 ? "" : "s");
+    int y = 372 + dk_text(k, t, x, 372, w, 20, 2, FONT_SEMIBOLD, th->muted) + 16;
+    if (!busy(&s)) {
+        int lit = s.all > 0 ? (s.ready * 100 + s.all / 2) / s.all : 0;
+        if (s.ready && !lit) lit = 1;
+        gd_dots(k, 664, y, 20, 5, 0, 100, 16.6f, 0.72f, th->track);
+        gd_dots(k, 664, y, 20, 5, 0, lit, 16.6f, 0.76f, th->text);
+        y += 84 + 18;
+    } else if (s.st == AO_RUN && s.left_s >= 0) {
+        if (s.left_s < 60) snprintf(t, sizeof(t), "Less than a minute left");
+        else snprintf(t, sizeof(t), "About %d min left", (s.left_s + 30) / 60);
+        y += dk_text(k, t, x, y, w, 24, 2, FONT_SEMIBOLD, th->text) + 12;
+    }
+    footer(&s, v, sizeof(v));
+    dk_text(k, v, x, y, w, 19, (690 - y) / (ui_px(19) + 7), FONT_MEDIUM, th->muted);
+}
+
 static void middle(SDL_Renderer *r, font_ctx_t *f, const theme_t *th, const char *head, const char *text) {
     int px = ui_px(32), bp = ui_px(24);
     font_draw_center(f, r, head, SCREEN_W / 2, kb_ty(350, px), px, FONT_SEMIBOLD, th->text);
@@ -104,7 +183,7 @@ void achv_tab_render(app_ctx_t *ctx, SDL_Renderer *r) {
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     achv_off_t s = achv_off();
-    if (!signed_in()) { middle(r, f, th, achv_acc().old ? "Sign in again" : "Sign in first", "Settings, Games & apps, RetroAchievements"); return; }
+    if (!signed_in()) { middle(r, f, th, achv_acc().old ? "Sign in again" : "Sign in first", "With your free account at retroachievements.org"); return; }
     if (!s.n) { middle(r, f, th, "No games for this yet", "It works for NES to PSP and Dreamcast, see Systems for the folders"); return; }
     if (g_sel > s.n) g_sel = s.n;
     const int x = 32, w = 960, big = ui_px(52), tp = ui_px(24), lp = ui_px(25), vp = ui_px(21), foot = ui_m()->meta_px + 16, rh = ui_px(84), cy0 = 192;
@@ -159,6 +238,11 @@ void achv_tab_sheet_render(app_ctx_t *ctx, SDL_Renderer *r) {
     achv_off_t s = achv_off();
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
+    if (ui_dots()) {
+        dk_row_t v[2] = {{.label = OPT[0]}, {.label = g_armed ? ui_ab("Press A again to remove") : OPT[1], .sub = "What you have unlocked always stays", .danger = 1}};
+        dk_menu(&(dk_t){r, f, th}, con_at(&s) < 0 ? "All systems" : games_lib_console(con_at(&s))->full_name, v, 2, g_y);
+        return;
+    }
     const int w = 680, pad = 20, ch = ui_px(84), hp = ui_px(28), sp = ui_px(20), lp = ui_px(24), np = ui_px(18);
     int head = 24 + hp + 10 + sp + 18, foot = np + 32, h = head + 2 * ch + 8 + foot, top = ui_content_top();
     int x = (SCREEN_W - w) / 2, y = top + (ui_content_bot() - top - h) / 2, tw = w - 2 * pad, con = con_at(&s);

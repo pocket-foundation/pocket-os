@@ -31,4 +31,5 @@ void   vblank_pace(int on);
  * frames begin at the vblank by the clock, and vblank_hold(), called by the pan thread with a
  * finished picture, waits until the one on the panel has had its time. */
 void   vblank_beat(int vblanks);
+int    vblank_beaten(void);   /* such a rhythm is on */
 void   vblank_hold(void);

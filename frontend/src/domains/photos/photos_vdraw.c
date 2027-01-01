@@ -4,7 +4,7 @@
  * canvas, a zoom chip while zoomed, (A) a minimal info panel with the
  * controls and (Y) the options sheet (photos_sheet.c). With both hidden the
  * picture is alone on screen. */
-#include "domains/photos/photos_priv.h"
+#include "domains/photos/photos_dots.h"
 #include "core/kb.h"
 #include "core/remote_pics.h"
 #include "core/types.h"
@@ -79,6 +79,12 @@ void phv_render(app_ctx_t *ctx, SDL_Renderer *r) {
         if (decided && phv_cur.err) {
             int c = ui_console(), tp = c ? ui_m()->heading_px : 26, sp = ui_value_px();
             int fetch = phv_cur.err == PH_ERR_FETCH;
+            if (ui_dots()) {
+                const char *w = fetch ? rp_why(phv_idx) : phv_cur.err == 1 ? "It is too large to open on this handheld." : "The file is damaged or not a picture.";
+                phd_cant(ctx, r, fetch ? "Can't load this photo" : "Can't show this photo", w[0] ? w : "Something went wrong talking to the server.");
+                phd_view(ctx, r);
+                return;
+            }
             const char *why = fetch ? rp_why(phv_idx) : phv_cur.err == 1 ? "It's too large to open on this device" : "The file is damaged or not a picture";
             font_draw_center(f, r, fetch ? "Can't load this photo" : "Can't show this photo", SCREEN_W / 2, kb_ty(SCREEN_H / 2 - (c ? 24 : 18), tp), tp, FONT_SEMIBOLD, INK);
             font_draw_center(f, r, why[0] ? why : "Something went wrong talking to the server",   /* nf_why copy: short */
@@ -95,6 +101,7 @@ void phv_render(app_ctx_t *ctx, SDL_Renderer *r) {
             font_draw_center(f, r, "Loading\xE2\x80\xA6", SCREEN_W / 2, kb_ty(SCREEN_H / 2, lp), lp, FONT_MEDIUM, DIM);
         }
     }
+    if (ui_dots()) { phd_view(ctx, r); return; }
     if (phv_slide) {
         char s[40];
         snprintf(s, sizeof(s), "Slideshow \xC2\xB7 %d s", ph_slide_s);

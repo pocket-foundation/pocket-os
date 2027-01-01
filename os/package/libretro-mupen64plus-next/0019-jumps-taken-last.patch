@@ -1,0 +1,106 @@
+Jumps to a computed address: a small table of the last ones in front of the large one.
+8 % of the emulation thread in Perfect Dark waited for memory there.
+Signed-off-by: PocketOS
+
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/new_dynarec.c
+@@ -360,6 +360,13 @@
+ static u_int dirty_entry_count;
+ static u_int copy_size;
+ static struct ll_entry* hash_table[65536][2];
++/* PocketOS: the jumps taken last, in front of hash_table: that is 1MB with a pointer to follow, more than the
++   processor's cache holds, and most jumps waited for memory. jump_vaddr (linkage_arm64.S) looks here first. An entry
++   is a copy of what get_addr_ht() answered and goes when that address is compiled, thrown away or looked up anew. */
++struct jump_entry { u_int vaddr; u_int unused; void *code; };
++__attribute__((visibility("hidden"))) struct jump_entry jump_cache[1024];
++#define JUMP_CACHE(v) (&jump_cache[((v)>>2)&1023])
++#define JUMP_FORGET(v) (JUMP_CACHE(v)->vaddr=0xFFFFFFFF)
+ static struct ll_entry *jump_in[4096];
+ static struct ll_entry *jump_dirty[4096];
+ static struct ll_entry *jump_out[4096];
+@@ -1893,6 +1900,7 @@
+ static void remove_hash(u_int vaddr)
+ {
+   //DebugMessage(M64MSG_VERBOSE, "remove hash: %x",vaddr);
++  JUMP_FORGET(vaddr);
+   struct ll_entry **ht_bin=hash_table[(((vaddr)>>16)^vaddr)&0xFFFF];
+   if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) {
+     ht_bin[1]=NULL;
+@@ -2714,6 +2722,7 @@
+ void *get_addr(u_int vaddr)
+ {
+   struct r4300_core* r4300 = &g_dev.r4300;
++  JUMP_FORGET(vaddr);
+   struct ll_entry *head;
+   struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
+ 
+@@ -2751,9 +2760,14 @@
+ void *get_addr_ht(u_int vaddr)
+ {
+   struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
+-  if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[0]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
+-  if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[1]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
+-  return get_addr(vaddr);
++  struct ll_entry *head=NULL;
++  if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) head=ht_bin[0];
++  else if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) head=ht_bin[1];
++  if(head==NULL) return get_addr(vaddr);
++  void *code=(void *)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
++  JUMP_CACHE(vaddr)->vaddr=vaddr;
++  JUMP_CACHE(vaddr)->code=code;
++  return code;
+ }
+ 
+ void *get_addr_32(u_int vaddr,u_int flags)
+@@ -2956,6 +2970,7 @@
+   u_int page;
+   for(page=0;page<4096;page++)
+     invalidate_page(page);
++  memset(jump_cache,-1,sizeof(jump_cache));
+   for(page=0;page<1048576;page++)
+   {
+     if(!g_dev.r4300.cached_interp.invalid_code[page]) {
+@@ -3056,6 +3071,7 @@
+               //assert(head->vaddr>>12==(page|0x80000));
+               struct ll_entry *clean_head=ll_add_32(jump_in+ppage,head->vaddr,head->reg32,head->clean_addr,head->clean_addr,head->start,head->copy,head->length);
+               struct ll_entry **ht_bin=hash_table[((head->vaddr>>16)^head->vaddr)&0xFFFF];
++              JUMP_FORGET(head->vaddr);
+               if(!head->reg32) {
+                 if(ht_bin[0]&&ht_bin[0]->vaddr==head->vaddr) {
+                   ht_bin[0]=clean_head; // Replace existing entry
+@@ -8792,6 +8808,7 @@
+     g_dev.r4300.cached_interp.invalid_code[n]=1;
+   for(n=0;n<65536;n++)
+     hash_table[n][0]=hash_table[n][1]=NULL;
++  memset(jump_cache,-1,sizeof(jump_cache));
+   memset(g_dev.r4300.new_dynarec_hot_state.mini_ht,-1,sizeof(g_dev.r4300.new_dynarec_hot_state.mini_ht));
+   memset(restore_candidate,0,sizeof(restore_candidate));
+   copy_size=0;
+@@ -11859,6 +11876,7 @@
+           // Don't add new entries.  We'll insert the
+           // ones that actually get used in check_addr().
+           struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
++          JUMP_FORGET(vaddr);
+           if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
+             ht_bin[0]=head;
+           }
+--- a/mupen64plus-core/src/device/r4300/new_dynarec/arm64/linkage_arm64.S
++++ b/mupen64plus-core/src/device/r4300/new_dynarec/arm64/linkage_arm64.S
+@@ -163,6 +163,17 @@
+     mov    w0, w7
+ 
+ GLOBAL_FUNCTION(jump_vaddr):
++    /* PocketOS: jump_cache[(vaddr >> 2) & 1023] = {vaddr, code} (new_dynarec.c) */
++    adrp   x16, jump_cache
++    add    x16, x16, :lo12:jump_cache
++    ubfx   w1, w0, #2, #10
++    add    x16, x16, x1, lsl #4
++    ldr    w2, [x16]
++    cmp    w2, w0
++    b.ne   .J1
++    ldr    x0, [x16, #8]
++    br     x0
++.J1:
+     bl     get_addr_ht
+     br     x0
+ 

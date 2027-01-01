@@ -65,7 +65,7 @@ static SDL_Texture *g_stage;
 static unsigned     g_stage_gen = 1, g_stage_key;
 
 void gp_stage_dirty(void) { ++g_stage_gen; }
-void games_pause_release(void) { if (g_stage) SDL_DestroyTexture(g_stage); g_stage = NULL; g_stage_key = 0; }
+void games_pause_release(void) { gp_dots_release(); if (g_stage) SDL_DestroyTexture(g_stage); g_stage = NULL; g_stage_key = 0; }
 
 static void stage(SDL_Renderer *r, const theme_t *th, int con, int ox, int bot) {
     int fx = (con ? 548 : 476) - ox, fw = con ? 448 : 532, fh = fw * 3 / 4, fy = con ? 40 : 36;
@@ -80,11 +80,12 @@ static unsigned stage_key(const theme_t *th, int con) {
     return key ? key : 1;
 }
 
-int gp_stage_ok(app_ctx_t *ctx) { return g_stage && g_stage_key == stage_key(app_theme(ctx), ui_m()->console); }
-SDL_Rect gp_drawer_rect(void) { return (SDL_Rect){0, 0, ui_m()->console ? 518 : 464, SCREEN_H - HINTBAR_H}; }
+unsigned gp_stage_gen(void) { return g_stage_gen; }
+int gp_stage_ok(app_ctx_t *ctx) { return ui_dots() ? gp_dots_stage_ok(g_stage_gen) : g_stage && g_stage_key == stage_key(app_theme(ctx), ui_m()->console); }
+SDL_Rect gp_drawer_rect(void) { return ui_dots() ? (SDL_Rect){0, 0, 448, SCREEN_H - HINTBAR_H} : (SDL_Rect){0, 0, ui_m()->console ? 518 : 464, SCREEN_H - HINTBAR_H}; }
 
 /* Clock and battery over the picture's right end: a running game hides the top bar. */
-SDL_Rect gp_status_rect(void) { return ui_m()->console ? (SDL_Rect){548, 0, 448, 40} : (SDL_Rect){476, 0, 532, 36}; }
+SDL_Rect gp_status_rect(void) { return ui_dots() ? (SDL_Rect){0, SCREEN_H - HINTBAR_H, SCREEN_W, HINTBAR_H} : ui_m()->console ? (SDL_Rect){548, 0, 448, 40} : (SDL_Rect){476, 0, 532, 36}; }
 
 unsigned gp_status_sig(void) {
     int batt = -1, chg = 0;
@@ -117,6 +118,7 @@ static void status(app_ctx_t *ctx, SDL_Renderer *r) {
 }
 
 void gp_frame(app_ctx_t *ctx, SDL_Renderer *r, int live) {
+    if (ui_dots()) { gp_dots_frame(ctx, r, g_stage_gen, live); return; }
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     const ui_metrics_t *m = ui_m();
@@ -155,11 +157,12 @@ void gp_frame(app_ctx_t *ctx, SDL_Renderer *r, int live) {
 }
 
 SDL_Rect gp_card_rect(void) {
+    if (ui_dots()) return (SDL_Rect){448, 442, SCREEN_W - 448, SCREEN_H - HINTBAR_H - 442};
     int con = ui_m()->console, y = con ? 392 : 451;
     return con ? (SDL_Rect){548, y, 448, 680 - y} : (SDL_Rect){476, y, 532, 700 - y};
 }
 
-void gp_card_draw(app_ctx_t *ctx, SDL_Renderer *r, int list_open) { media_card_draw(ctx, r, gp_card_rect(), list_open); }
+void gp_card_draw(app_ctx_t *ctx, SDL_Renderer *r, int list_open) { if (ui_dots()) gp_dots_card(ctx, r, list_open); else media_card_draw(ctx, r, gp_card_rect(), list_open); }
 
 static SDL_Rect help_box(void) {
     int con = ui_m()->console, fx = con ? 548 : 476, fw = con ? 448 : 532, fy = (con ? 40 : 36) + fw * 3 / 4;

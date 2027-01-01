@@ -27,6 +27,7 @@ POCKETOS_CHEATS_REPO = https://github.com/libretro/libretro-database.git
 POCKETOS_CHEATS_CACHE = $(DL_DIR)/pocketos-cheats/$(POCKETOS_CHEATS_VERSION)
 POCKETOS_CHEATS_PACKER = $(BR2_EXTERNAL_POCKETOS_PATH)/../scripts/pack-cheats.py
 POCKETOS_CHEATS_DC_PACKER = $(BR2_EXTERNAL_POCKETOS_PATH)/../scripts/pack-dreamcast-cheats.py
+POCKETOS_CHEATS_SAT_PACKER = $(BR2_EXTERNAL_POCKETOS_PATH)/../scripts/pack-saturn-cheats.py
 POCKETOS_CHEATS_PSP_REPO = https://github.com/Saramagrean/CWCheat-Database-Plus-.git
 POCKETOS_CHEATS_PSP_VERSION = c8578fc0097b25f8c0b47e86f3a88176d9a96240
 POCKETOS_CHEATS_PSP_CACHE = $(DL_DIR)/pocketos-cheats/psp-$(POCKETOS_CHEATS_PSP_VERSION)
@@ -57,6 +58,7 @@ define POCKETOS_CHEATS_BUILD_CMDS
 	rm -rf $(@D)/out
 	python3 -I $(POCKETOS_CHEATS_PACKER) $(POCKETOS_CHEATS_CACHE)/cht $(@D)/out
 	python3 -I $(POCKETOS_CHEATS_DC_PACKER) "$(POCKETOS_CHEATS_CACHE)/cht/Sega - Dreamcast" $(@D)/out
+	python3 -I $(POCKETOS_CHEATS_SAT_PACKER) "$(POCKETOS_CHEATS_CACHE)/cht/Sega - Saturn" $(@D)/out
 	python3 -I $(POCKETOS_CHEATS_PSP_PACKER) $(POCKETOS_CHEATS_PSP_CACHE)/cheat.db $(@D)/out
 	git -C $(POCKETOS_CHEATS_CACHE) show $(POCKETOS_CHEATS_VERSION):LICENSE > $(@D)/out/LICENSE
 	printf '%s\n' \
@@ -67,6 +69,8 @@ define POCKETOS_CHEATS_BUILD_CMDS
 		"<system>.idx indexes them by title (PocketOS scripts/pack-cheats.py)." \
 		"Changed: dreamcast.pak. Addresses and values became codes, lines that are not" \
 		"cheats were left out (PocketOS scripts/pack-dreamcast-cheats.py)." \
+		"Changed: saturn.pak. Codes are written one way, master codes and unfinished ones" \
+		"were left out, two slips put right (PocketOS scripts/pack-saturn-cheats.py)." \
 		"" \
 		"psp.pak, psp.idx - $(POCKETOS_CHEATS_PSP_REPO)" \
 		"commit $(POCKETOS_CHEATS_PSP_VERSION)" \

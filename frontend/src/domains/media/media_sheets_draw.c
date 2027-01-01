@@ -153,7 +153,7 @@ static void render_options_grid(const media_sheet_state_t *st, app_ctx_t *ctx, S
     int x = (SCREEN_W - w) / 2, py = (SCREEN_H - h) / 2;
     if (py < 24) py = 24;
 
-    draw_rrect(r, x, py, w, h, 32, (SDL_Color){18, 20, 30, 255});
+    draw_rrect(r, x, py, w, h, 32, ui_dots() ? app_theme(ctx)->surface_2 : (SDL_Color){18, 20, 30, 255});
     draw_ring(r, x, py, w, h, 32, 2, (SDL_Color){255, 255, 255, 44});
 
     const ui_metrics_t *m = ui_m();
@@ -241,7 +241,7 @@ static void render_options(const media_sheet_state_t *st, app_ctx_t *ctx, SDL_Re
     if (con) {
         kb_veil(r, th, 0, 0, SCREEN_W, KB_CONTENT_H);
         draw_rrect(r, x + 2, py + 10, w - 4, h, 32, (SDL_Color){0, 0, 0, 76});
-        draw_rrect(r, x, py, w, h, 30, (SDL_Color){18, 20, 30, 224});
+        draw_rrect(r, x, py, w, h, 30, ui_dots() ? app_theme(ctx)->surface_2 : (SDL_Color){18, 20, 30, 224});
         draw_ring(r, x, py, w, h, 30, 2, (SDL_Color){255, 255, 255, 42});
         draw_rect(r, x + 24, py + media_sheet_title_h() - 4, w - 48, 2, (SDL_Color){255, 255, 255, 24});
     } else kb_panel(r, th, x, py, w, h);

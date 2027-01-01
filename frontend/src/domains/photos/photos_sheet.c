@@ -5,7 +5,7 @@
  * slideshow, this photo (show or hide info / lock wallpaper) and move to
  * trash. The trash has its own keys (photos_trash.c). Over the foot of the
  * picture with its own hint row, since the viewer has no hint bar. */
-#include "domains/photos/photos_priv.h"
+#include "domains/photos/photos_dots.h"
 #include "core/kb.h"
 #include "core/kb_form.h"
 #include "core/types.h"
@@ -15,6 +15,7 @@
 void ph_slide_next_interval(void) { ph_slide_s = ph_slide_s == 3 ? 5 : ph_slide_s == 5 ? 10 : ph_slide_s == 10 ? 30 : 3; }
 
 int ph_sheet_move(int sel, input_action_t act, int nk) {
+    if (ui_dots()) return act == ACT_UP ? (sel + nk - 1) % nk : act == ACT_DOWN ? (sel + 1) % nk : sel;   /* one under the other */
     int rows = (nk + 1) / 2, row = sel / 2, col = sel & 1;
     if (act == ACT_LEFT || act == ACT_RIGHT) col ^= 1;
     else if (act == ACT_UP) row = (row + rows - 1) % rows;

@@ -58,9 +58,9 @@ static int boxes(const lm_t *L, SDL_Rect *b) {
     return y - L->gap;
 }
 
-static int opens(int row) { return row == R_OPTIONS || row == R_TURBO || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE || row == R_ACHV) && !gp_row_dead(row)); }
+int gp_row_opens(int row) { return row == R_OPTIONS || row == R_TURBO || ((row == R_SWITCH || row == R_DISPLAY || row == R_CHEATS || row == R_CORE || row == R_ACHV) && !gp_row_dead(row)); }
 
-static const char *title_of(int row) {
+const char *gp_row_title(int row) {
     static const char *const t[MAIN_LEFT] = {"Resume", "Save state", "Load state", "Change disc", "Fast forward", "Game options", "Switch game", "Reset game", "Quit game",
         "Game volume", "Display & sound", "Cheats", "Core options", "Turbo", "Achievements", "Mark as finished"};
     if (row == R_DONE && game_overlay_done()) return "Finished";
@@ -74,7 +74,7 @@ static int icon_of(int row) {
 }
 
 /* The row's value (empty = none); *accent: cheats or fast forward on, options changed, or another disc picked. */
-static void value_of(int row, char *v, size_t cap, int *accent) {
+void gp_row_value(int row, char *v, size_t cap, int *accent) {
     *accent = 0;
     v[0] = '\0';
     int n;
@@ -83,7 +83,7 @@ static void value_of(int row, char *v, size_t cap, int *accent) {
     case R_DISC:      snprintf(v, cap, "Disc %d of %d", gp_state()->disc_pick + 1, ra_disk_count());
                       *accent = gp_state()->disc_pick != ra_disk_index(); break;
     case R_FF:        *accent = games_ff_on();
-                      snprintf(v, cap, *accent ? "On \xC2\xB7 %dx" : "%dx", games_ff_speed()); break;
+                      games_ff_value(v, cap); break;
     case R_DISPLAY:   kb_copy(v, cap, ra_fx_shader_name(ra_fx_cfg()->shader)); break;
     case R_CHEATS:    snprintf(v, cap, "%s", gp_cheats_value(accent)); break;
     case R_CORE:      snprintf(v, cap, "%s", retroarch_opt_count() > 0 ? gp_core_name() : "None");
@@ -111,7 +111,7 @@ static void draw_half(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, S
     SDL_Color fg = gp_row_dead(row) ? kb_row_muted(th, foc) : kb_row_fg(th, foc);
     int top = b.y + (b.h - L->ic - 14 - L->px_t) / 2;
     icon(r, L, row, b.x + L->pad + L->ic / 2, top + L->ic / 2, fg);
-    font_draw_ellipsis(app_font(ctx), r, title_of(row), b.x + L->pad, top + L->ic + 14, b.w - L->pad - 8, L->px_t, FONT_SEMIBOLD, fg);
+    font_draw_ellipsis(app_font(ctx), r, gp_row_title(row), b.x + L->pad, top + L->ic + 14, b.w - L->pad - 8, L->px_t, FONT_SEMIBOLD, fg);
 }
 
 static void draw_opt(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SDL_Rect b, int foc) {
@@ -123,12 +123,12 @@ static void draw_opt(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SD
     if ((row == R_QUIT || row == R_RESET) && !kb_row_focused(foc)) fg = th->danger_ink;
     icon(r, L, row, b.x + L->pad + L->ic / 2, cy, fg);
     char v[48];
-    value_of(row, v, sizeof(v), &acc);
-    if (opens(row) || (step && foc)) icon_chevron_right(r, right - 6, cy, L->chev, mu);
+    gp_row_value(row, v, sizeof(v), &acc);
+    if (gp_row_opens(row) || (step && foc)) icon_chevron_right(r, right - 6, cy, L->chev, mu);
     int end = row == R_RESET || row == R_QUIT;   /* half a row, and no value */
     int vr = end ? b.x + b.w - 8 : right - (L->con ? 28 : 26), px = step ? L->px_t : L->px_v;   /* the value column ends here on every row */
     if (v[0]) {
-        const char *t = title_of(row);   /* the title wins; the value gets what is left */
+        const char *t = gp_row_title(row);   /* the title wins; the value gets what is left */
         int vw = font_measure(f, v, px, FONT_MEDIUM), lim = vr - x - font_measure(f, t, L->px_t, FONT_SEMIBOLD) - 12;
         if (lim < 64) lim = 64;
         if (vw > lim) vw = lim;
@@ -137,7 +137,7 @@ static void draw_opt(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, int row, SD
         if (step && foc) icon_chevron_left(r, vr - vw - 20, cy, L->chev, mu);
         vr -= vw + (step && foc ? 36 : 12);
     }
-    const char *name = title_of(row);
+    const char *name = gp_row_title(row);
     if (end && font_measure(f, name, L->px_t, FONT_SEMIBOLD) > vr - x) name = row == R_RESET ? "Reset" : "Quit";   /* large text */
     font_draw_ellipsis(f, r, name, x, kb_ty(cy, L->px_t), vr - x, L->px_t, FONT_SEMIBOLD, fg);
 }
@@ -180,6 +180,7 @@ static void header(app_ctx_t *ctx, SDL_Renderer *r, const lm_t *L, const char *c
 }
 
 void gp_main_list(app_ctx_t *ctx, SDL_Renderer *r, const char *con_tag, const char *game_title) {
+    if (ui_dots()) { gp_dots_list(ctx, r, con_tag, game_title); return; }
     static kb_slide_t slide;
     static motion_t scroll;
     static int scroll_t, last = -1, page = -1;

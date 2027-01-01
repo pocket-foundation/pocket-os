@@ -50,6 +50,7 @@ unsigned font_utf8_next(const char **p);
  * and prev no opening bracket (Hangul is spaced and wraps by word). */
 int font_can_break(unsigned prev, unsigned next);
 font_ctx_t *font_init(void);
+void        font_look(font_ctx_t *ctx);   /* once a frame: other letters when the interface changed */
 void        font_quit(font_ctx_t *ctx);
 /* Glyph cache (core/font_cache.c): every glyph is rasterised once per
  * (style, px) into a white-alpha texture and tinted per draw, so text costs a
@@ -78,6 +79,7 @@ enum { FONT_BOLD = 0, FONT_SERIF = 1, FONT_REGULAR = 2, FONT_SEMIBOLD = 3, FONT_
  * font_disp() returns `style` untouched unless the face is loaded, the role is on
  * and the Console UI is active, so the default rendering is unchanged. */
 enum { FONT_PIXEL = 9, FONT_PIXEL_BOLD = 10 };
+enum { FONT_MONO = 11 };   /* Geist Mono: sizes and counts in the new look (ui_dots()); Medium elsewhere */
 enum { FD_CLOCK, FD_GREETING, FD_TITLE, FD_KEYCAP, FD_BATTERY, FD_TIMECODE, FD_CC, FD_STICKER, FD_SYSTEM,
        FD_COUNT };
 int font_disp(const font_ctx_t *ctx, int role, int style);

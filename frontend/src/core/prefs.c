@@ -87,16 +87,18 @@ static const pref_key_t KEYS[] = {
     K("turbo_key", turbo_key, 0, 0, 2),
     K("game_ff_speed", game_ff_speed, 3, 2, 4),
     K("ui_mode", ui_mode, 0, 0, 0),   /* Console UI only (user decision 2026-12-27): a saved 1 (Modern) loads as 0 */
+    K("ui_look", ui_look, 1, 0, 1),   /* not saved by 1.0.4 or older: its Console UI becomes the new one (user decision 2027-01-01) */
+    K("ui_light", ui_light, 0, 0, 1),
     K("ui_text", ui_text, 0, 0, 2),
     K("ui_motion", ui_motion, 0, 0, 2),
-    K("lock_wall", lock_wall, 0, 0, 101),
-    K("wall_daily", wall_daily, 0, 0, 7),
+    K("lock_wall", lock_wall, 0, 0, 120),
+    K("wall_daily", wall_daily, 0, 0, 12),
     K("wall_day", wall_day, 0, 0, 99991231),
-    K("wall_used1", wall_recent[0], 0, 0, 68),
-    K("wall_used2", wall_recent[1], 0, 0, 68),
-    K("wall_used3", wall_recent[2], 0, 0, 68),
-    K("wall_used4", wall_recent[3], 0, 0, 68),
-    K("wall_used5", wall_recent[4], 0, 0, 68),
+    K("wall_used1", wall_recent[0], 0, 0, 120),
+    K("wall_used2", wall_recent[1], 0, 0, 120),
+    K("wall_used3", wall_recent[2], 0, 0, 120),
+    K("wall_used4", wall_recent[3], 0, 0, 120),
+    K("wall_used5", wall_recent[4], 0, 0, 120),
     K("auto_update", auto_update, 1, 0, 2),
     K("swap_ab", swap_ab, 0, 0, 1),
     K("swap_moved", swap_moved, 0, 0, 1),
@@ -171,6 +173,10 @@ void sys_hw_prefs_load(sys_prefs_t *out) {
     if (!screen_off_ok(out->screen_off_s)) out->screen_off_s = 30;
     const char *um = getenv("POCKETOS_UI_MODE");   /* snapshots / tests: console | modern */
     if (um && um[0]) out->ui_mode = (strcmp(um, "modern") == 0);
+    const char *lk = getenv("POCKETOS_UI_LOOK");   /* the same: classic | dots */
+    if (lk && lk[0]) out->ui_look = (strcmp(lk, "dots") == 0);
+    const char *lt = getenv("POCKETOS_UI_LIGHT");  /* 1 = light */
+    if (lt && lt[0]) out->ui_light = lt[0] == '1';
     g_cache = *out;
     g_cached = 1;
     sfx_boot_mirror(out->ui_sounds, out->master_vol);

@@ -1,0 +1,35 @@
+Perfect Dark, GoldenEye: no line of sky beside a room.
+Each room is clipped to the doorway it is seen through. At 512x384 the edges of that box fall between two pixels and
+were rounded to the nearest one, so a room could end one pixel early.
+Signed-off-by: PocketOS
+
+--- a/GLideN64/src/GraphicsDrawer.cpp
++++ b/GLideN64/src/GraphicsDrawer.cpp
+@@ -215,6 +215,27 @@
+ 	if (_needAdjustCoordinate(wnd))
+ 		_adjustScissorX(SX0, SX1, wnd.getAdjustScale());
+ 
++	if ((config.generalEmulation.hacks & hack_clearAloneDepthBuffer) != 0) {
++		/* PocketOS: Perfect Dark and GoldenEye clip each room to the doorway it is seen through. Between two pixels
++		   the box must grow, not be rounded: else the room ends one early, and the sky shows as a line beside it.
++		   And one pixel more: the game's doorway is a little beside the drawn one at times. Depth keeps the rest right.
++		   Never over the edge of the whole view: nothing clears what is drawn outside of that. */
++		const auto & view = gSP.viewport;
++		const f32 vx1 = view.x + view.width, vy1 = view.y + view.height, e = 0.01f;
++		s32 x0 = roundup(SX0, scaleX), y0 = roundup(SY0, scaleY), x1 = roundup(SX1, scaleX), y1 = roundup(SY1, scaleY);
++		if (gDP.scissor.ulx > view.x + e)
++			x0 = std::max(static_cast<s32>(floorf(SX0 * scaleX + e)) - 1, roundup(view.x + offsetX, scaleX));
++		if (gDP.scissor.uly > view.y + e)
++			y0 = std::max(static_cast<s32>(floorf(SY0 * scaleY + e)) - 1, roundup(view.y + offsetY, scaleY));
++		if (gDP.scissor.lrx < vx1 - e)
++			x1 = std::min(static_cast<s32>(ceilf(SX1 * scaleX - e)) + 1, roundup(vx1 + offsetX, scaleX));
++		if (gDP.scissor.lry < vy1 - e)
++			y1 = std::min(static_cast<s32>(ceilf(SY1 * scaleY - e)) + 1, roundup(vy1 + offsetY, scaleY));
++		gfxContext.setScissor(x0, y0, std::max(x1 - x0, 0), std::max(y1 - y0, 0));
++		gDP.changed &= ~CHANGED_SCISSOR;
++		return;
++	}
++
+ 	gfxContext.setScissor(roundup(SX0, scaleX), roundup(SY0, scaleY),
+ 		std::max(roundup(SX1 - SX0, scaleX), 0), std::max(roundup(SY1 - SY0, scaleY), 0));
+ 

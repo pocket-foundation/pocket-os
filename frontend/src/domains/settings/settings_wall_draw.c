@@ -8,9 +8,11 @@
  * stands in. Nothing is read or redrawn at rest; all freed on leaving. */
 #include "domains/settings/settings_wall.h"
 #include "domains/settings/settings_ctrl.h"
+#include "domains/settings/settings_dots.h"
 #include "core/ui.h"
 #include "core/clock.h"
 #include "core/dev_mode.h"
+#include "core/dots.h"
 #include "core/kb.h"
 #include "core/kb_form.h"
 #include "core/motion.h"
@@ -19,6 +21,7 @@
 #include "core/tabbar.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define WP_CACHE 11   /* Modern: 7 whole, the peeks at both ends, one more while the row slides */
 #define REST_MS  150u
@@ -97,7 +100,7 @@ static void thumb(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect q, int i, int from, 
     if (id != wall_current()) return;
     int cx = q.x + q.w - 20, cy = q.y + 20;   /* in use */
     draw_disc(r, cx, cy, 28, th->inv_fill);
-    kb_check(r, cx, cy, 18, th->inv_fg);
+    if (ui_dots()) dots_pic(r, "tick", cx, cy, 2, th->inv_fg, DOTS_CENTER); else kb_check(r, cx, cy, 18, th->inv_fg);
 }
 
 static void strip(app_ctx_t *ctx, SDL_Renderer *r, int y, int w, int h, int gap) {
@@ -139,6 +142,20 @@ static void large(app_ctx_t *ctx, SDL_Renderer *r, SDL_Rect q, int id) {
     else draw_rrect(r, q.x, q.y, q.w, q.h, 24, id == WALL_PLAIN ? (SDL_Color){6, 6, 8, 255} : th->surface);
     char hm[16];
     clock_hm(hm, sizeof(hm), prefs_get()->time_24h);
+    if (ui_dots()) {   /* as on its lock screen */
+        float p = 7.2f * (float)q.w / (float)dots_text_w(hm, 10);
+        SDL_Color ink = {0xF0, 0xE8, 0xD9, 255};
+        int w = dots_text_w(hm, p), x = q.x + (q.w - w) / 2, y = q.y + q.h * 28 / 100;
+        char *colon = strchr(hm, ':'), upto[8];
+        if (!colon) { dots_text(r, hm, x, y, p, ink, DOTS_LEFT); return; }
+        dots_text(r, colon + 1, x + w, y, p, ink, DOTS_RIGHT);
+        snprintf(upto, sizeof(upto), "%.*s", (int)(colon - hm) + 1, hm);
+        int cx = x + dots_text_w(upto, p);
+        *colon = 0;
+        dots_text(r, hm, x, y, p, ink, DOTS_LEFT);
+        dots_text(r, ":", cx, y, p, DOTS_LIVE, DOTS_RIGHT);
+        return;
+    }
     int px = q.w * (ui_console() ? 208 : 184) / SCREEN_W, cs = font_disp(app_font(ctx), FD_CLOCK, FONT_MEDIUM);
     int cw = font_measure_tnum(app_font(ctx), hm, px, cs), cy = q.y + q.h * (ui_console() ? 292 : 300) / SCREEN_H;
     font_draw_tnum(app_font(ctx), r, hm, q.x + (q.w - cw) / 2, kb_ty(cy, px), px, cs, (SDL_Color){244, 244, 248, 255});
@@ -161,7 +178,7 @@ static void facts(app_ctx_t *ctx, SDL_Renderer *r, int x, SDL_Rect pic, int id) 
     int lines = kb_wrap(r, f, line, x, y - bp * 2 / 3, w, bp, bp * 4 / 3, 2, FONT_MEDIUM, th->muted);
     y += (lines - 1) * bp * 4 / 3 + bp * 2;
     if (id == wall_current()) {
-        kb_check(r, x + bp / 2 + 2, y, bp + 4, th->accent_ink);
+        if (ui_dots()) dots_pic(r, "tick", x + bp / 2 + 2, y, 3, th->text, DOTS_CENTER); else kb_check(r, x + bp / 2 + 2, y, bp + 4, th->accent_ink);
         font_draw(f, r, "In use", x + bp + 16, kb_ty(y, bp), bp, FONT_SEMIBOLD, th->text);
     }
     y = pic.y + pic.h - bp * 3 / 2;
@@ -175,14 +192,15 @@ void wallp_page_render(app_ctx_t *ctx, SDL_Renderer *r) {
     if (g_gen != wall_gen()) { wallp_draw_reset(); g_gen = wall_gen(); }   /* "my photo" may be another picture now */
     /* The plain case colour, so the wallpaper in use does not disturb the one being judged. */
     draw_rect(r, 0, TOPBAR_H, SCREEN_W, SCREEN_H - TOPBAR_H - HINTBAR_H, th->bg);
+    if (ui_dots()) settings_dots_page(ctx, r, "Wallpaper", NULL);
     int ty = m->console ? TOPBAR_H + 12 : KB_TABS_Y, py = ty + m->tabs_h + 14;
     int w = m->console ? 144 : 124, h = w * 3 / 4, y = SCREEN_H - HINTBAR_H - 28 - h - (m->console ? 0 : -5);
     int ph = y - (m->console ? 38 : 36) - py, pw = ph * 4 / 3;
     if (pw > (m->console ? 480 : 540)) { pw = m->console ? 480 : 540; ph = pw * 3 / 4; }
     tabbar_item_t tabs[WALL_TAB_N];
-    for (int i = 0; i < WALL_TAB_N; ++i) tabs[i] = (tabbar_item_t){wall_tab_name(i), -1};
+    for (int i = 0; i < WALL_TAB_N; ++i) tabs[i] = (tabbar_item_t){wall_tab_name(wall_tab_at(i)), -1};
     int id = wallp_focus();
-    tabbar_render(r, app_font(ctx), th, ty, TABBAR_PILLS, tabs, WALL_TAB_N, wp.tab, NULL);   /* shrinks to fit at big text */
+    tabbar_render(r, app_font(ctx), th, ty, TABBAR_PILLS, tabs, WALL_TAB_N, wall_tab_pos(wp.tab), NULL);   /* more than fit: the row moves with the chosen one */
     SDL_Rect pic = {LEFT_X, py, pw, ph};
     strip(ctx, r, y, w, h, m->console ? 18 : 15);   /* first: the large picture may borrow a small one */
     large(ctx, r, pic, id);
