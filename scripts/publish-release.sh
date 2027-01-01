@@ -54,7 +54,7 @@ fi
 # The public commits carry no private mail address.
 git -C "${PUBLIC_DIR}" config user.name "${PUBLIC_NAME:-tonywei92}"
 git -C "${PUBLIC_DIR}" config user.email "${PUBLIC_MAIL:-20355806+tonywei92@users.noreply.github.com}"
-if git -C "${PUBLIC_DIR}" rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+if [ "${TAGGED}" = 1 ] && git -C "${PUBLIC_DIR}" rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
     echo "[PocketOS] ERROR: ${TAG} already exists in the public repo; bump VERSION first." >&2
     exit 1
 fi

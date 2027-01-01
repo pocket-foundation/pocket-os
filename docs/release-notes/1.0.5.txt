@@ -1,10 +1,8 @@
-Play Sega Saturn games. Put them in the folder roms/saturn. You also need the file saturn_bios.bin in the folder bios. Some heavy games may run slowly
-A new look: Console UI, dark or light. Do you prefer the look from before? Choose Classic UI in Settings, Look
-50 new wallpapers
-Perfect Dark (Nintendo 64) now runs at 60 fps, with no more rooms popping in
-Nintendo 64 games no longer close by surprise
-Dreamcast games run more smoothly, and fast forward is faster in Dreamcast and PSP games
-What to play: not sure what to start? Get suggestions from your own games, and shuffle for more. You find it in Games
-Refresh: added new games? Press Refresh in Games and watch them appear
-Check the controls: see if every button and stick works. You find it in Settings, Buttons
-Big picture: show the games of a console as large covers. Press Y in the list to change it
+Sega Saturn is here! Virtua Cop 2 runs at full speed. Games go in roms/saturn, saturn_bios.bin in bios
+A whole new look, dark or light, with lively little animations and 50 new wallpapers
+Perfect Dark on Nintendo 64 is twice as smooth: now 60 fps
+Virtua Cop 2 on Dreamcast is twice as fast: now full speed. Heavy fights run smoother too
+What to play: let PocketOS deal you a hand of your own games. Shuffle, pick one, play
+Faster fast forward in Dreamcast and PSP games
+Add games and press Refresh in Games: they appear while you watch
+Check the controls: test every button, stick and light. Settings, Buttons

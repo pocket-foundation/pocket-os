@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/hero.webp" width="100%" alt="PocketOS. Good things fit in your pocket. Three handhelds show a wall of game covers, the play time page and the music player.">
+  <img src="images/hero.webp" width="100%" alt="PocketOS. Good things fit in your pocket. Three handhelds show the home screen, a wall of game covers and the music player.">
 </p>
 
 <p align="center">
@@ -23,13 +23,16 @@
 
 ## Pick a game. Keep your place.
 
-More than 25 systems, from Game Boy to Nintendo 64, PSP and Dreamcast, plus PICO-8 and PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
+More than 25 systems, from Game Boy to Nintendo 64, Sega Saturn, PSP and Dreamcast, plus PICO-8 and PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
 
 <p>
-  <img src="images/games.webp" width="100%" alt="Left: a wall of game covers with details of the chosen game. Right: the play time page, with the last 7 days as bars and the most played games.">
+  <img src="images/games.webp" width="100%" alt="Left: all your systems on one page. Right: a wall of game covers with details of the chosen game.">
 </p>
 
-- **Can't decide?** **What to play** in Games suggests games you own. Shuffle until you like one.
+- **Tuned for this handheld.** Perfect Dark runs at 60 fps on Nintendo 64, and Virtua Cop 2 at full speed on Saturn and Dreamcast.
+- **Can't decide?** **What to play** deals you a hand of your own games. Shuffle, pick one, play.
+- **Added new games?** Press **Refresh** in Games and watch them appear.
+- **Love big covers?** Open a system, press `Y` and choose big picture.
 - **Made a mistake?** In many classic systems you can rewind and pick a moment from the last minutes.
 - **Slow part?** Hold `MENU` and `Right` to fast forward.
 - **Tired thumb?** Hold `F1` and press a button: it repeats automatically until you press `F1` again.
@@ -37,6 +40,18 @@ More than 25 systems, from Game Boy to Nintendo 64, PSP and Dreamcast, plus PICO
 - **Play Time** shows how long you played today, this week and in total. Mark a game as finished when you are done.
 - **Cheats and screen effects** are in the game menu.
 - **RetroAchievements** on ten systems, Nintendo 64 included, if you like: sign in with your own account under **Settings › Games & apps**. Get the achievements of your games once, then they also count without Wi-Fi.
+
+<p>
+  <img src="images/play.webp" width="100%" alt="Left: What to play suggests a game from a stack of covers. Right: the play time page with the most played games.">
+</p>
+
+## Dark or light
+
+Big covers, dotted icons and lively little animations. Pick dark or light in **Settings › Look**, and one of more than 100 wallpapers. Prefer the look from before? Choose **Classic UI** there.
+
+<p>
+  <img src="images/look.webp" width="100%" alt="The home screen twice: dark on the left, light on the right.">
+</p>
 
 ## Your music comes along
 
@@ -51,7 +66,7 @@ Albums, artists, playlists and an equalizer. Start a song, then start a game: th
 Videos with subtitles, photo albums, EPUB books, PDF files and comics. The same buttons work everywhere, and the bottom of the screen always shows what they do.
 
 <p align="center">
-  <img src="images/tour.webp" width="720" alt="A slow tour: Home, videos, the photo wall, one photo, the book shelf, an open book and the control center.">
+  <img src="images/tour.webp" width="720" alt="A slow tour: the games page, a wall of covers, What to play, music, a video, photos, the book shelf and an open book.">
 </p>
 
 ## Open it on your phone or computer
@@ -92,12 +107,13 @@ It shows the cards it found. You pick yours and type `ERASE`; then it downloads 
 
 ### Windows, or by hand
 
-1. **Download** the newest `.img.gz` file for the Brick Pro from [Releases](https://github.com/pocket-foundation/pocket-os/releases). A file with `.update.tar` in its name is only for updates.
+1. **Download** the `.img.gz` file for the Brick Pro from [the newest release with a card image](https://github.com/pocket-foundation/pocket-os/releases/latest). A file with `.update.tar` in its name is only for updates.
 2. **Write it to the card** with [balenaEtcher](https://etcher.balena.io) or [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom"). You don't need to unpack it first. Copying the file onto the card does not work.
 3. If Windows or macOS now says the card can't be read, or offers to format it, choose **Cancel** or **Eject**. This is normal.
 4. **Turn the handheld off**, put the card in and turn it on.
 5. **Wait for the first start.** PocketOS prepares the whole card, which takes longer than a normal start. Do not turn it off or take the card out.
 6. **Follow the short setup:** Wi-Fi, the time and the buttons. You can change all of it later in Settings.
+7. **Get the newest version:** open **Settings › System › Updates**. The card can be one version behind.
 
 PocketOS runs from the card. To use the original system again, turn the handheld off and take the card out.
 
@@ -130,7 +146,7 @@ Start PocketOS once before you copy anything: it makes the folders for you. Then
 | Master System, Game Gear, SG-1000 | `mastersystem`, `gamegear`, `sg-1000` |
 | Mega Drive, Genesis | `megadrive`, `genesis` |
 | Sega CD, 32X | `segacd`, `sega32x` |
-| Dreamcast | `dreamcast` |
+| Saturn, Dreamcast | `saturn`, `dreamcast` |
 | PlayStation, PSP | `psx`, `psp` |
 | PC Engine, PC Engine CD | `pcengine`, `pcenginecd` |
 | Neo Geo Pocket, Color | `ngp`, `ngpc` |
@@ -140,7 +156,7 @@ Start PocketOS once before you copy anything: it makes the folders for you. Then
 | PICO-8 | `pico8` |
 | PortMaster | `ports` |
 
-Nintendo 64, PSP and Dreamcast are the hardest to run. Many games play well, some are too heavy for this handheld.
+Nintendo 64, Saturn, PSP and Dreamcast are the hardest to run. Many games play well, some are too heavy for this handheld.
 
 </details>
 
@@ -153,6 +169,7 @@ Most systems work without one. These need a file in `bios`:
 | :--- | :--- |
 | Famicom Disk System | `disksys.rom` |
 | Sega CD | `bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin` (the region of your game) |
+| Sega Saturn | `saturn_bios.bin` |
 | PC Engine CD | `syscard3.pce` |
 | Atari Lynx | `lynxboot.img` |
 | Neo Geo | `neogeo.zip` |
@@ -212,7 +229,7 @@ Turn it off fully and try again. If that does not help, write the card once more
 <details>
 <summary><b>My games do not show up</b></summary>
 
-Check that each game is in the folder of its system. A system appears only when its folder has games. Then restart the handheld.
+Check that each game is in the folder of its system. A system appears only when its folder has games. Then open **Games** and press **Refresh**.
 </details>
 
 <details>
@@ -247,7 +264,7 @@ PocketOS is free. If it makes your handheld better, you can buy me a coffee. Tha
 - It is not connected with TrimUI, Nintendo, Sega, Sony or any other company named here. The names belong to their owners.
 - PocketOS is free software under the [AGPL-3.0](LICENSE). The source is in this repository ([BUILDING.md](BUILDING.md)).
 - It uses the work of many others under their own licences: [the full list, with links to every original project](SOURCES.md).
-- All games, songs, videos, photos and books in the pictures are made up.
+- The game covers in the pictures belong to their owners and only show how PocketOS looks. No games are included. The songs, videos, photos and books in the pictures are made up.
 
 ### Want to change something?
 
