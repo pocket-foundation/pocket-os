@@ -107,13 +107,12 @@ It shows the cards it found. You pick yours and type `ERASE`; then it downloads 
 
 ### Windows, or by hand
 
-1. **Download** the `.img.gz` file for the Brick Pro from [the newest release with a card image](https://github.com/pocket-foundation/pocket-os/releases/latest). A file with `.update.tar` in its name is only for updates.
+1. **Download** the `.img.gz` file for the Brick Pro from [the newest release](https://github.com/pocket-foundation/pocket-os/releases/latest). A file with `.update.tar` in its name is only for updates.
 2. **Write it to the card** with [balenaEtcher](https://etcher.balena.io) or [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom"). You don't need to unpack it first. Copying the file onto the card does not work.
 3. If Windows or macOS now says the card can't be read, or offers to format it, choose **Cancel** or **Eject**. This is normal.
 4. **Turn the handheld off**, put the card in and turn it on.
 5. **Wait for the first start.** PocketOS prepares the whole card, which takes longer than a normal start. Do not turn it off or take the card out.
 6. **Follow the short setup:** Wi-Fi, the time and the buttons. You can change all of it later in Settings.
-7. **Get the newest version:** open **Settings › System › Updates**. The card can be one version behind.
 
 PocketOS runs from the card. To use the original system again, turn the handheld off and take the card out.
 
