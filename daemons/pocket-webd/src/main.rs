@@ -24,6 +24,7 @@ mod presence;
 mod qr;
 mod rng;
 mod sandbox;
+mod songpic;
 mod state;
 mod uploads;
 

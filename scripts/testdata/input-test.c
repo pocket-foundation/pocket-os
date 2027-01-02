@@ -3,6 +3,7 @@
 #include "domains/games/retroarch_input.h"
 #include "domains/games/retroarch_abi.h"
 #include "domains/games/retroarch_turbo.h"
+#include "domains/games/retroarch_duo.h"
 #include <SDL.h>
 #include <stdio.h>
 static Uint8 K[SDL_NUM_SCANCODES];
@@ -47,6 +48,24 @@ static void turbo(void) {
     ra_in_begin("psx"); run(2, LR_X); X = 1; run(2, LR_X); want("X on PlayStation", LR_X, 1); X = 0;
     run(2, LR_A); ra_in_turbo_key(0); F1 = 1; run(2, LR_A); A = 1; run(2, LR_A); is("switched off in Settings", (int)ra_turbo_on(), 0); A = F1 = 0;
 }
+#define F2 K[SDL_SCANCODE_F2]
+#define L2 K[SDL_SCANCODE_A]   /* in a game with two screens */
+#define R2 K[SDL_SCANCODE_S]
+static int touch(void) { return ra_duo_pointer(RETRO_DEVICE_ID_POINTER_PRESSED) != 0; }
+static int lower(void) { duo_look_t l; for (int i = 0; i < 40; ++i) { ra_in_poll(); ra_duo_step(1 / 60.0); } ra_duo_look(&l); return l.cam > .5f; }
+static void f2(void) {   /* two screens: F2 slides and L2 touches; while F2 has another job L2 slides */
+    ra_in_turbo_key(1); ra_in_begin("nds"); ra_duo_f2_set(1); ra_duo_begin(1); is("DS starts on the lower screen", lower(), 1);
+    F2 = 1; ra_in_poll(); want("the game gets no L2 from F2", LR_L2, 0); F2 = 0; is("F2 tapped: the upper screen", lower(), 0); F2 = 1; ra_in_poll(); F2 = 0; is("and back", lower(), 1);
+    F2 = 1; is("F2 held: a look", lower(), 0); F2 = 0; is("let go: back", lower(), 1);
+    F2 = 1; ra_in_poll(); ra_in_stopped(); is("F2 held through the menu", lower(), lower()); F2 = 0; lower();
+    if (!lower()) { F2 = 1; ra_in_poll(); F2 = 0; } is("on the lower screen", lower(), 1);
+    L2 = 1; is("L2: no slide", lower(), 1); is("L2 touches", touch(), 1); want("the game gets no L2", LR_L2, 0); want("and no R2", LR_R2, 0);
+    R2 = 1; lower(); L2 = 0; lower(); is("R2 takes over from L2", touch(), 1); R2 = 0; lower(); is("lifts", touch(), 0);
+    L2 = 1; ra_in_poll(); ra_in_stopped(); lower(); is("L2 held through the menu: no touch", touch(), 0); L2 = 0; lower(); L2 = 1; lower(); is("pressed again: touches", touch(), 1); L2 = 0; lower();
+    ra_in_turbo_key(2); ra_duo_f2_set(0); int was = lower(); F2 = 1; ra_in_poll(); F2 = 0; is("F2 has another job: no slide", lower(), was);
+    L2 = 1; ra_in_poll(); L2 = 0; is("then L2 slides", lower(), !was); L2 = 1; lower(); is("and does not touch", touch(), 0); L2 = 0; lower();
+    ra_in_turbo_key(1); ra_in_begin("psx"); ra_in_poll(); F2 = 1; ra_in_poll(); want("other consoles: F2 is no L2", LR_L2, 0); F2 = 0;
+}
 int main(void) {
     A = 1; ra_in_begin("gba"); ra_in_poll(); want("the A that started the game", LR_A, 0);
     A = 0; ra_in_poll(); A = 1; ra_in_poll(); want("a new A", LR_A, 1); A = 0;
@@ -55,7 +74,7 @@ int main(void) {
     A = 1; ra_in_poll(); want("A while that B is still held", LR_A, 1); want("B still held", LR_B, 0);
     B = 0; ra_in_poll(); B = 1; ra_in_poll(); want("B pressed again", LR_B, 1);
     ra_in_poll(); want("B held in the game", LR_B, 1);
-    turbo();
+    turbo(); f2();
     puts(bad ? "FAILED" : "ALL PASSED");
     return bad;
 }

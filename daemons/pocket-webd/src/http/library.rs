@@ -556,13 +556,17 @@ pub fn folder_image(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
-/// Album art: the handheld's cover cache (320 or 48 px), else a cover image in
-/// the song's folder, else 404 (the page draws a placeholder).
+/// The sizes the handheld keeps (media_artwork.h), best first; up to 1.0.1 the large one had 320.
+const ART_BIG: [usize; 3] = [424, 208, 320];
+const ART_SMALL: [usize; 4] = [48, 208, 424, 320];
+
+/// Album art: the handheld's cover cache, else (an album it has not shown yet) the picture inside the song,
+/// else a cover image in its folder, else 404 (the page draws a placeholder).
 pub async fn art(State(ctx): State<Ctx>, Query(q): Query<ArtQ>, headers: HeaderMap) -> ApiResult<Response> {
     let key = art_key(&q.albumartist, &q.album, &q.artist, &q.title);
     let prefs = ctx.app.cfg.prefs_dir.clone();
-    let size = if q.small == 1 { 48 } else { 320 };
-    let cached = tokio::task::spawn_blocking(move || media::read_art(&prefs, key, size).or_else(|| media::read_art(&prefs, key, 320)))
+    let sizes: &[usize] = if q.small == 1 { &ART_SMALL } else { &ART_BIG };
+    let cached = tokio::task::spawn_blocking(move || sizes.iter().find_map(|&s| media::read_art(&prefs, key, s)))
         .await
         .ok()
         .flatten();
@@ -573,6 +577,10 @@ pub async fn art(State(ctx): State<Ctx>, Query(q): Query<ArtQ>, headers: HeaderM
         if let Ok(p) = song_path(&ctx, kind, idx, q.gen).await {
             if let (true, Some((root, path))) = (super::shelf::is_video(&p), ctx.app.roots.locate(&p)) {
                 return super::shelf::video_thumb(State(ctx), Query(super::shelf::LocQ { root, path }), headers).await;
+            }
+            let song = p.clone();
+            if let Some((b, kind)) = tokio::task::spawn_blocking(move || crate::songpic::read(&song)).await.ok().flatten() {
+                return Ok(image(b, kind));
             }
             if let Some(img) = p.parent().and_then(|d| folder_image(d, &FOLDER_ART)) {
                 if ctx.app.roots.locate(&img).is_some() {

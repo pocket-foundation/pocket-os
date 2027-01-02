@@ -23,13 +23,14 @@
 
 ## Pick a game. Keep your place.
 
-More than 25 systems, from Game Boy to Nintendo 64, Sega Saturn, PSP and Dreamcast, plus PICO-8 and PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
+More than 25 systems, from Game Boy to Nintendo DS, Nintendo 64, Sega Saturn, PSP and Dreamcast, plus PICO-8 and PortMaster. PocketOS can get the covers for you, and it remembers where you stopped.
 
 <p>
   <img src="images/games.webp" width="100%" alt="Left: all your systems on one page. Right: a wall of game covers with details of the chosen game.">
 </p>
 
 - **Tuned for this handheld.** Perfect Dark runs at 60 fps on Nintendo 64, and Virtua Cop 2 at full speed on Saturn and Dreamcast.
+- **Nintendo DS without a touch screen.** One screen large, the other one tap away with `F2`. With **SnapStylus™** the right stick is your pen: push to aim, `L2` or `R2` to touch, let go and it is back in the middle.
 - **Can't decide?** **What to play** deals you a hand of your own games. Shuffle, pick one, play.
 - **Added new games?** Press **Refresh** in Games and watch them appear.
 - **Love big covers?** Open a system, press `Y` and choose big picture.
@@ -141,6 +142,7 @@ Start PocketOS once before you copy anything: it makes the folders for you. Then
 | Game Boy, Color, Advance | `gb`, `gbc`, `gba` |
 | NES, Famicom Disk System | `nes`, `fds` |
 | Super Nintendo, Super Famicom | `snes` |
+| Nintendo DS | `nds` |
 | Nintendo 64 | `n64` |
 | Master System, Game Gear, SG-1000 | `mastersystem`, `gamegear`, `sg-1000` |
 | Mega Drive, Genesis | `megadrive`, `genesis` |

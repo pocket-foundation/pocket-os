@@ -7,7 +7,7 @@
 #include <SDL.h>
 
 /* The flat palette, dark and light, is in core/theme_con.c (docs/console-ui-mock.html); these are the tones a theme has no name for. */
-#define DOTS_LIVE   (SDL_Color){0xFF, 0x5A, 0x1F, 255}   /* the only orange: a small mark on what is live now, never a whole tile */
+#define DOTS_LIVE   (SDL_Color){0xFF, 0x5A, 0x1F, 255}   /* the only orange: one small mark of where you are or what is live now (a dot, a colon, a short line), never a whole tile */
 typedef enum { DOTS_TONE_ON, DOTS_TONE_ON_MUTED, DOTS_TONE_ON_OFF, DOTS_TONE_FOC_OFF } dots_tone_t;
 SDL_Color dots_tone(dots_tone_t t);
 #define DOTS_ON      dots_tone(DOTS_TONE_ON)         /* a tile that is playing or on */
@@ -31,6 +31,12 @@ void dots_pic(SDL_Renderer *r, const char *name, int x, int cy, float p, SDL_Col
 void dots_pic_rows(SDL_Renderer *r, const char *name, int cx, int cy, float p, SDL_Color c, const float *size, int n);
 /* A meter of cols x rows dots, the first n lit, row by row; size = dot width in parts of p. */
 void dots_field(SDL_Renderer *r, int x, int y, int cols, int rows, int n, float p, float size, SDL_Color on, SDL_Color off);
+
+/* The same, its last lit dot orange: how far it has come. */
+void dots_level(SDL_Renderer *r, int x, int y, int cols, int rows, int n, float p, float size, SDL_Color on, SDL_Color off);
+/* A time ("11:34") with an orange colon; the name "PocketOS" with an orange OS. */
+void dots_time(SDL_Renderer *r, const char *s, int x, int y, float p, SDL_Color c, int al);
+void dots_brand(SDL_Renderer *r, int x, int y, float p, SDL_Color c);
 
 /* Any other shape: if (!dots_have(key)) { dots_open(w, h); dots_put(x, y, d); ... dots_close(r, key); } dots_show(r, key, ...).
  * key: a name of its own that also holds what the shape depends on. */

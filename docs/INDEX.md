@@ -36,6 +36,7 @@
 | `docs/web-companion-v2-mock.html` | **Live** | Clickable preview of the new web companion, phone / tablet / computer |
 | `docs/web-storage-mock.html` | **Approved** | Preview: free space in the companion's Files, uploads that do not fit (built 2026-12-30, `docs/ux/web-companion-v2.md` §7) |
 | `docs/games-suggest-mock.html` | **Approved** | Preview: What to play, a hand of cards (built 2026-12-31, `docs/ux/02-content-and-utility-apps.md` §1.1) |
+| `docs/ds-screens-mock.html` | **Approved** | Preview: Nintendo DS on one screen; the view "Slide" is built (2027-01-02, `docs/ux/02-content-and-utility-apps.md` §1.7) |
 | `docs/games-browser-mock.html` | **Approved** | Preview: ways to look through a system; no. 3, big picture, is built (2026-12-31) |
 | `docs/player-keys-mock.html` | **Approved** | Preview: the players' keys laid out like the controller (built 2026-12-31, `docs/ux/01-media-apps.md` §2.2.0) |
 | `docs/player-redesign-mock.html` | **Waits for the owner** | Preview: music and video player redesigned, four directions (Instrument recommended, Poster, Sleeves, Colour), not built |
@@ -64,6 +65,7 @@
 | `docs/rom-layout.md` | **Live** | ES-DE ROM folder names, system -> libretro core -> extensions table, gamelist.xml, cover art, scan rules |
 | `docs/libretro-cores.md` | **Live** | libretro core Buildroot packages (`os/package/libretro-cores/` + one `libretro-<core>` dir each): pinned commits, build flags, licences (non-commercial cores), BIOS files in `/mnt/SD1/bios`, rootfs size |
 | `docs/psp-performance.md` | **Live** | PSP speed: before / after numbers, what each core patch, the direct drawing path, the HUD layer and `powervr.ini` gain, what did not help, how to measure (`scripts/bench-game.sh`), open ideas |
+| `docs/ds-performance.md` | **Live** | Nintendo DS speed: before / after numbers, what patch 0002 and the UI do, how to measure and make the compiler profile again, what was not tested |
 | `docs/dreamcast-performance.md` | **Live** | Dreamcast speed: before / after numbers, what each part of the Flycast patch does, fixes in our host, what is left and what was not tested |
 | `docs/empty-states.md` | **Live** | Empty-state copy, layout, per-screen triggers, and Now Playing idle rules |
 | `docs/media-os-spec.md` | **Reference** | Upstream `banana-player` media-os behavioral spec (§§1–8, Manga §9 skipped) |

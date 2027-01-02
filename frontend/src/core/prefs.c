@@ -86,6 +86,8 @@ static const pref_key_t KEYS[] = {
     K("rewind_strip", game_rewind, 1, 0, 1),   /* new name on 2026-12-26: on for everyone; "game_rewind" was off by default */
     K("turbo_key", turbo_key, 0, 0, 2),
     K("game_ff_speed", game_ff_speed, 3, 2, 4),
+    K("duo_seen", duo_seen, 0, 0, 15),
+    K("duo_pen", duo_pen, 0, 0, 1),
     K("ui_mode", ui_mode, 0, 0, 0),   /* Console UI only (user decision 2026-12-27): a saved 1 (Modern) loads as 0 */
     K("ui_look", ui_look, 1, 0, 1),   /* not saved by 1.0.4 or older: its Console UI becomes the new one (user decision 2027-01-01) */
     K("ui_light", ui_light, 0, 0, 1),

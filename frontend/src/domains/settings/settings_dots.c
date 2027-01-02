@@ -130,7 +130,7 @@ static void picture(const pic_t *c, int cat) {
     case CAT_TIME:
         clock_hm(s, sizeof(s), prefs_get()->time_24h);
         for (char *q = s; *q; ++q) if (*q == ' ') *q = '\0';   /* without am / pm: the row says it */
-        dots_text(c->r, s, c->x, c->y + 14, P, c->ink, DOTS_LEFT);
+        dots_time(c->r, s, c->x, c->y + 14, P, c->ink, DOTS_LEFT);
         break;
     default:          dots_pic(c->r, "chip", c->x, c->y + 39, P, c->ink, DOTS_LEFT); break;
     }
@@ -157,7 +157,7 @@ static void tile(void *ud, int i, SDL_Rect q, int on) {
     } else if (n) {
         snprintf(s, sizeof(s), "%d changed", n);
         int sw = font_draw_right(f, r, s, x + w - 20, kb_ty(y + 30, cp), cp, FONT_MEDIUM, mut);
-        draw_disc(r, x + w - 34 - sw, y + 31, 10, ink);
+        draw_disc(r, x + w - 34 - sw, y + 31, 10, DOTS_LIVE);
     }
     set_cat_summary(i, s, sizeof(s));
     font_draw_ellipsis(f, r, g_cat_names[i], x + pad, kb_ty(y + h - 26 - sp - np / 2, np), w - 2 * pad, np, FONT_SEMIBOLD, ink);

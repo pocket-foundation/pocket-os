@@ -23,7 +23,7 @@ PUB_KEY="${POCKETOS_UPDATE_PUB:-${OVERLAYS[0]}/usr/share/pocketos/update-signing
 # GNU tar or bsdtar (macOS: no ._ AppleDouble files or xattrs in the package).
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 if tar --version 2>/dev/null | grep -q bsdtar; then
-    TAR_OPTS=(--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-mac-metadata)
+    TAR_OPTS=(--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-mac-metadata --no-read-sparse)   # a file with holes would be packed in a way BusyBox tar cannot read
     export COPYFILE_DISABLE=1
 else
     TAR_OPTS=(--owner=0 --group=0)

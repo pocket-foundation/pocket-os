@@ -29,6 +29,8 @@ static const game_console_t CONSOLES[GAMES_CON_COUNT] = {
      ".gbc|.gb|.dmg|.zip", GAME_LAUNCH_LIBRETRO, C(0, 184, 148)},
     {"gba", "GBA", "Game Boy Advance", "", "mGBA", "mgba_libretro.so",
      ".gba|.agb|.gb|.gbc|.zip", GAME_LAUNCH_LIBRETRO, C(91, 79, 207)},
+    {"nds", "NDS", "Nintendo DS", "DS", "melonDS DS", "melondsds_libretro.so",
+     ".nds|.zip", GAME_LAUNCH_LIBRETRO, C(150, 160, 175)},
     {"gamegear", "GG", "Sega Game Gear", "GG", "Genesis Plus GX", "genesis_plus_gx_libretro.so",
      ".gg|.bin|.zip", GAME_LAUNCH_LIBRETRO, C(50, 110, 190)},
     {"ngp", "NGP", "Neo Geo Pocket", "NEOGEOPOCKET", "Beetle NeoPop", "mednafen_ngp_libretro.so",

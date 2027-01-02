@@ -69,7 +69,7 @@ static void battery_tile(const pen_t *p) {
         snprintf(s, sizeof(s), "%d%%", pct);
         dots_text(p->r, s, 856, 30, pct > 99 ? 5.4f : 6, t.ink, DOTS_LEFT);
         int n = (pct + 2) / 5;
-        dots_field(p->r, 854, 104, 10, 2, n < 1 ? 1 : n, 14.6f, 0.8f, chg || pct < 15 ? DOTS_LIVE : t.ink, t.off);
+        dots_level(p->r, 854, 104, 10, 2, n < 1 ? 1 : n, 14.6f, 0.8f, chg || pct < 15 ? DOTS_LIVE : t.ink, t.off);
     }
     int wifi = home_fact(HOME_WIFI);
     if (wifi != -1) { dots_pic(p->r, "wifi", x, 160, 2.4f, wifi > 0 && wifi <= 4 ? t.ink : t.off, DOTS_LEFT); x += 48; }
@@ -149,7 +149,7 @@ static void last_tile(const pen_t *p) {
     if (tag) dots_caps(p->r, g.tag, x + w - 22, cy - 14, 4, t.ink, DOTS_RIGHT);
     font_draw_right(p->f, p->r, when, x + w - 22, kb_ty(y + h - 24, sp), sp, FONT_MEDIUM, t.mut);
     int n = hd_games();
-    for (int i = 0; n > 1 && i < n; ++i) dots_field(p->r, x + 22 + i * 16, y + h - 32, 1, 1, i == hd_game_at(), 14, 0.8f, t.ink, t.off);
+    for (int i = 0; n > 1 && i < n; ++i) dots_field(p->r, x + 22 + i * 16, y + h - 32, 1, 1, i == hd_game_at(), 14, 0.8f, DOTS_LIVE, t.off);
 }
 
 static void games_tile(const pen_t *p) {

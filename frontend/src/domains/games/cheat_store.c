@@ -153,8 +153,8 @@ static void auto_match(void) {
             S.cand[S.ncand++].close = !sure;
             rows[b] = rows[left - 1];
         }
-        /* dreamcast and saturn codes are places in memory, other ones in each region: only the same region is taken automatically */
-        if ((sat || strcmp(S.sys, "dreamcast") == 0) && !cheat_db_same_release(stem, S.cand[0].name)) sure = 0;
+        /* dreamcast, ds and saturn codes are places in memory, other ones in each region: only the same region is taken automatically */
+        if ((sat || strcmp(S.sys, "dreamcast") == 0 || strcmp(S.sys, "nds") == 0) && !cheat_db_same_release(stem, S.cand[0].name)) sure = 0;
         for (int i = 0; !sure && i < S.ncand; ++i) S.cand[i].close = 1;
         if (sure) snprintf(S.file, sizeof(S.file), "%s", S.cand[0].name);
         return;
@@ -164,7 +164,7 @@ static void auto_match(void) {
 
 const char *cheat_store_other_region(void) {
     static const char *const R[3][2] = {{"(USA", "American"}, {"(Europe", "European"}, {"(Japan", "Japanese"}};
-    const char *own = strcmp(S.sys, "saturn") == 0 ? cheat_sat_region(S.path) : strcmp(S.sys, "dreamcast") == 0 ? strchr(S.stem, '(') : "";
+    const char *own = strcmp(S.sys, "saturn") == 0 ? cheat_sat_region(S.path) : strcmp(S.sys, "dreamcast") == 0 || strcmp(S.sys, "nds") == 0 ? strchr(S.stem, '(') : "";
     for (int r = 0; own && S.ncand && r < 3; ++r) {
         if (!strstr(own, R[r][0])) continue;
         for (int i = 0; i < S.ncand; ++i) if (strstr(S.cand[i].name, R[r][0] + 1) || strstr(S.cand[i].name, "(World")) return NULL;
@@ -208,13 +208,9 @@ void cheat_store_begin(const char *base, const char *tag, const char *stem, cons
     snprintf(S.sys, sizeof(S.sys), "%s", cheat_sys_for_tag(tag));
     S.supported = supported;
     S.active = 1;
-    S.ask = 1;
+    S.ask = S.start = 1;
     cs_read_state();            /* one small file; nothing else at game start */
-    if (S.start && supported) {
-        cheat_store_ensure();
-        int on = cheat_store_on_count();
-        if (on > 0) snprintf(S.start_msg, sizeof(S.start_msg), on == 1 ? "1 cheat on from last time" : "%d cheats on from last time", on);
-    }
+    if (supported && S.pending_on && S.pending_on[0]) cs_begin_on();
 }
 
 void cheat_store_ensure(void) {
@@ -234,7 +230,7 @@ void cheat_store_ensure(void) {
 }
 
 void cheat_store_end(void) {
-    if (S.active) cheat_store_save_state();
+    if (S.active) { cheat_store_save_state(); cs_try_end(); }
     clear_entries();
     free(S.e);
     free(S.pending_on);

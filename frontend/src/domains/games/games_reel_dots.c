@@ -22,7 +22,7 @@ void games_reel_words(app_ctx_t *ctx, SDL_Renderer *r, const game_rom_t *rom, in
     snprintf(pos, sizeof(pos), "%d of %d", sel + 1, n);
     int dots = n < 15 ? n : 15, at = n > 1 ? sel * (dots - 1) / (n - 1) : 0, x = rx - dots * 13;
     gd_dots(&k, x, 662, dots, 1, 0, dots, 13, 0.76f, th->track);
-    gd_dots(&k, x + at * 13, 662, 1, 1, 0, 1, 13, 0.9f, th->text);
+    gd_dots(&k, x + at * 13, 662, 1, 1, 0, 1, 13, 0.9f, DOTS_LIVE);
     if (hint[0]) gd_hints(ctx, r, hint, pos);
     if (!shown) return;
     dk_title(&k, rom->title, 174, 570, 490, 40, 28, 2, th->text);

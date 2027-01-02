@@ -8,7 +8,9 @@
 #include "domains/games/games_state.h"
 #include "domains/games/games_turbo.h"
 #include "domains/games/retroarch.h"
+#include "domains/games/retroarch_duo.h"
 #include "core/hold.h"
+#include "core/prefs.h"
 
 
 static Uint32 g_saved_at;              /* last quick save, 0 = none since the game moved on by a load or reset */
@@ -19,8 +21,17 @@ static unsigned g_since_reset = SPOT_FRAMES;   /* frames played since the last r
 static int g_ff_held;                  /* fast forward by the shortcut */
 static unsigned g_ff_rel;              /* hold_releases() at the press: fast forward lasts while held */
 
+/* The hints beside a game with two screens go after a few uses, for good. */
+static void duo_keep(void) {
+    sys_prefs_t p = *prefs_get();
+    if (!ra_duo_on() || ra_duo_seen() == p.duo_seen) return;
+    p.duo_seen = ra_duo_seen();
+    sys_hw_prefs_save(&p);
+}
+void games_hk_session_begin(void) { ra_duo_seen_set(prefs_get()->duo_seen); ra_duo_pointer_set(prefs_get()->duo_pen); }
+
 /* Quit: fast forward ends, held or left on: the next game starts at normal speed (GM-7). */
-void games_hk_session_end(void) { g_reset_wait = 0; g_reset_bare = 0; g_saved_at = 0; g_since_reset = SPOT_FRAMES; g_ff_held = 0; games_ff_set_on(NULL, 0); games_ff_frame(0, 0); games_turbo_end(); games_rw_end(); }
+void games_hk_session_end(void) { duo_keep(); g_reset_wait = 0; g_reset_bare = 0; g_saved_at = 0; g_since_reset = SPOT_FRAMES; g_ff_held = 0; games_ff_set_on(NULL, 0); games_ff_frame(0, 0); games_turbo_end(); games_rw_end(); }
 
 /* The game went back to an earlier moment: the next quick save is a new one. */
 void games_hk_rewound(void) { g_saved_at = 0; }
@@ -36,6 +47,7 @@ static int still_down(int btn, unsigned rel_at) {
 
 int games_hk_frame(int playing) {
     if (!playing) g_ff_held = 0;
+    else ra_duo_pointer_set(prefs_get()->duo_pen);   /* changed in Settings meanwhile */
     if (g_ff_held && !still_down(HK_BTN_FFWD, g_ff_rel)) g_ff_held = 0;   /* right let go */
     games_ff_frame(g_ff_held, playing);   /* left on: goes on after a pause or a rewind */
     if (g_reset_wait) return 1;   /* the picture stands still until the spot is safe */

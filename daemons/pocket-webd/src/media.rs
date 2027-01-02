@@ -2,7 +2,7 @@
 //! Read-only helpers over what the handheld already keeps on the card, so the
 //! companion never scans, indexes or decodes on its own:
 //!
-//! * album art: the UI's cover cache `<prefs>/music-art/<key>-<size>.art`
+//! * album art: the UI's cover cache `<prefs>/music-art/<key>-<size>.art`, 424, 208 and 48 px
 //!   (frontend/src/domains/media/media_artwork_load.c, "PMA1" + RGB24);
 //! * video thumbnails: `<prefs>/video-thumbs/<fnv(path)>.vth` ("PVT1" + ARGB,
 //!   video_thumb.c) or a poster file next to the video;

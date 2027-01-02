@@ -15,6 +15,9 @@
 #define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY    31
 #define RETRO_ENVIRONMENT_SET_GEOMETRY          37
 #define RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE (47 | 0x10000)   /* int: bit 0 video, bit 1 audio */
+#define RA_ENVIRONMENT_PICTURE_STAYS             (1 | 0x20000)    /* ours (melonDS DS patch 0002): the next picture stays where it is until the core draws again or goes */
+#define RA_ENVIRONMENT_PICTURE_GOES              (2 | 0x20000)    /* ours: the core is about to draw over such a picture; returns when nobody reads it any more */
+#define RA_ENVIRONMENT_UNTIL_SHOWN              (3 | 0x20000)    /* ours: int *, frames until one is shown (0 = this one); false = no fast forward, every frame counts */
 #define RETRO_ENVIRONMENT_GET_THROTTLE_STATE     (71 | 0x10000)   /* how fast the frontend wants to run */
 #define RETRO_THROTTLE_FAST_FORWARD 2
 struct retro_throttle_state { unsigned mode; float rate; };
@@ -62,6 +65,10 @@ struct retro_variable {
 #define RETRO_DEVICE_INDEX_ANALOG_RIGHT 1
 #define RETRO_DEVICE_ID_ANALOG_X        0
 #define RETRO_DEVICE_ID_ANALOG_Y        1
+#define RETRO_DEVICE_POINTER            6
+#define RETRO_DEVICE_ID_POINTER_X       0
+#define RETRO_DEVICE_ID_POINTER_Y       1
+#define RETRO_DEVICE_ID_POINTER_PRESSED 2
 #define RETRO_MEMORY_SAVE_RAM 0
 
 enum {

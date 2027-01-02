@@ -5,6 +5,7 @@
 #include "domains/games/games_icons.h"
 #include "domains/games/games_mark_dots.h"
 #include "domains/games/retroarch_abi.h"
+#include "domains/games/retroarch_duo.h"
 #include "domains/games/retroarch_input.h"
 #include "domains/games/retroarch_turbo.h"
 #include "core/draw.h"
@@ -57,6 +58,7 @@ static void say(int event) { g_say = event; g_say_until = SDL_GetTicks() + (even
 void games_turbo_frame(app_ctx_t *ctx, int playing) {
     (void)ctx;
     ra_in_turbo_key(games_turbo_key());
+    ra_duo_f2_set(games_turbo_key() != 2 && !(hold_fkeys_busy() >> 1 & 1u));
     if (ra_turbo_on() && !games_turbo_key()) ra_turbo_set(0);   /* switched off in Settings meanwhile */
     int e = ra_turbo_event();
     if (playing && (e == RA_TB_CHANGED || ra_turbo_pressed())) g_remind = (SDL_GetTicks() + REMIND_MS) | 1u;   /* it starts, or is pressed although it repeats: forgotten? */

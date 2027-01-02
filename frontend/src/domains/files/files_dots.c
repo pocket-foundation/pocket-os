@@ -115,6 +115,7 @@ static void card_tile(const dk_t *k, const fs_card_t *c) {
     if (u < 28) u = 28;
     if (u > w) u = w;
     draw_rrect(k->r, x, 142, u, 28, 14, th->text);
+    if (!c->low) draw_disc(k->r, x + u - 14, 156, 12, DOTS_LIVE);   /* how far it is filled */
     if (c->low) { draw_rrect(k->r, x + u - 40, 142, 40, 28, 14, th->danger); draw_rect(k->r, x + u - 40, 142, 20, 28, th->danger); }
     int cols = (w - u - 9) / 9;
     if (cols > 0) dots_field(k->r, x + u + 9, 143, cols, 3, 0, 9, 0.5f, th->muted, th->muted);

@@ -85,6 +85,7 @@ Headings inside a category are in brackets. The keys and numbers in `settings.co
 | confirm with | **A right** · B bottom (PocketOS only, games keep their own buttons; user decision 2026-12-27) | `swap_ab` |
 | button mapping | opens a page (also in games) |  |
 | shortcuts | opens a page |  |
+| pen in nintendo ds games *(sticks)* | **SnapStylus™** · mouse style | `duo_pen` |
 | a and b in ports | **a right** · a bottom | `port_buttons` |
 | short press *(home button)* | **Recents** · pause menu only · nothing · go home | `home_short` |
 | hold | **app switcher** · control center · screenshot · nothing | `home_long` |

@@ -151,7 +151,11 @@ static void fact(app_ctx_t *ctx, SDL_Renderer *r, int y, const char *k, const ch
     const theme_t *th = app_theme(ctx);
     font_ctx_t *f = app_font(ctx);
     int lp = pn_label_px(), vp = pn_value_px(), x = PNL_X + 32, rx = PNL_X + PNL_W - 32 - kofi_qr_size(QR_PX) - 24;
-    font_draw(f, r, k, x, kb_ty(y, lp), lp, FONT_SEMIBOLD, th->text);
+    int kw = font_draw(f, r, k, x, kb_ty(y, lp), lp, FONT_SEMIBOLD, th->text);
+    if (!strcmp(k, "PocketOS")) {   /* the OS of the name, as in the logo */
+        int os = font_measure(f, "OS", lp, FONT_SEMIBOLD);
+        font_draw(f, r, "OS", x + kw - os, kb_ty(y, lp), lp, FONT_SEMIBOLD, th->accent_ink);
+    }
     font_draw_ellipsis(f, r, v, x + (ui_console() ? 300 : 240), kb_ty(y, vp), rx - x - (ui_console() ? 300 : 240), vp,
                        FONT_MEDIUM, th->muted);
 }
@@ -188,7 +192,7 @@ static void draw_dots(app_ctx_t *ctx, SDL_Renderer *r) {
     }
     int tx = 644, tw = 374, cx = tx + tw / 2, q = 8, qs = kofi_qr_size(q);
     draw_rrect(r, tx, PNL_LIST_Y - 4, tw, KB_CONTENT_H - PNL_LIST_Y - 6, 20, th->surface);
-    dots_text(r, "PocketOS", tx + 24, 100, 6, th->text, DOTS_LEFT);
+    dots_brand(r, tx + 24, 100, 6, th->text);
     dots_text(r, g_ver, tx + 24, 164, 6, th->muted, DOTS_LEFT);
     kofi_qr(r, cx - qs / 2, 236, q);
     font_draw_center(f, r, KOFI_TEXT, cx, kb_ty(236 + qs + 36, lp), lp, FONT_SEMIBOLD, th->text);

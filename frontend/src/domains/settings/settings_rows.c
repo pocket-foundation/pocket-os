@@ -34,6 +34,7 @@ OPTS(O_VDARK)   = {{"Pause", "The video waits for you"}, {"Keep the sound", "Lik
 OPTS(O_FONT)    = {{"Serif", "Letters with feet, like a printed book"}, {"Plain", "Clean letters, like the menus"}};
 OPTS(O_BSIZE)   = {{"Small", "The most words on a page"}, {"Medium", "Comfortable for most"}, {"Large", "Easier on the eyes"}, {"Extra large", "The fewest words on a page"}};
 OPTS(O_SORT)    = {{"Name", "A to z"}, {"Newest", "The last changed on top"}, {"Size", "The biggest on top"}};
+OPTS(O_DSPEN)   = {{"SnapStylus\xE2\x84\xA2", "Follows the stick, springs to the middle"}, {"Mouse style", "Moves like a mouse, stays where you stop"}};
 OPTS(O_CONFIRM) = {{"A right", "B goes back"}, {"B bottom", "A goes back"}};
 OPTS(O_PORTS)   = {{"A right", "As it says on the buttons"}, {"A bottom", "What most ports were made for"}};
 OPTS(O_HSHORT)  = {{"Recents", "In a game: switch game"}, {"Pause menu only", "In a game; nothing elsewhere"}, {"Nothing", "A press does nothing"}, {"Go home", "In a game: pause first, then home"}};
@@ -105,6 +106,7 @@ static setting_item_t g_rows[] = {
     {SID_SIDE_FN, CAT_BUTTONS, "Side switch", "What it does", "What the side switch does when it is on.", "side switch silent mute lock fn slide", PICK(O_SIDE), 0, 0},
     {SID_SIDE_INVERT, CAT_BUTTONS, NULL, "Swap its on and off", "If the switch reads on in the position you think of as off.", "side switch direction flip", SWITCH, 0, 0},
     {SID_STICKS, CAT_BUTTONS, "Sticks", "Calibrate sticks", "Fixes drift: a stick that moves on its own or does not reach the edge.", "joystick analog deadzone drift controls", PAGE, FAC_PAGE, 0},
+    {SID_DS_PEN, CAT_BUTTONS, NULL, "Pen in Nintendo DS games", "How the right stick moves the pen on the lower screen.", "nintendo ds touch screen snapstylus snap stylus mouse pointer cursor analog stick", PICK(O_DSPEN), 0, 0},
 
     {SID_SCREEN_OFF, CAT_POWER, NULL, "Screen goes off after", "When you press nothing. Music keeps playing. To sleep, hold power.", "screen timeout display dark power sleep suspend standby", PICK(O_SCROFF), 1, 0},
     {SID_CPU, CAT_POWER, NULL, "Speed", "Save battery runs cooler, fastest is for heavy games.", "cpu profile performance turbo powersave fast slow heat", PICK(O_CPU), 0, 0},

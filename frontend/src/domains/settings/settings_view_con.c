@@ -4,6 +4,7 @@
  * page's arrow. A changed value has a dot and full ink. */
 #include "domains/settings/settings_priv.h"
 #include "domains/settings/settings_dots.h"
+#include "core/dots.h"
 #include "domains/settings/settings_screen.h"
 #include "core/kb.h"
 #include "core/moves.h"
@@ -24,7 +25,7 @@ static void arrow(const ctl_t *c, int x, int dir) {
 }
 
 static int dot(const ctl_t *c, int right) {
-    draw_disc(c->r, right - DOT / 2, c->cy, DOT, kb_row_focused(c->foc) ? c->th->accent : c->th->accent_ink);
+    draw_disc(c->r, right - DOT / 2, c->cy, DOT, ui_dots() ? DOTS_LIVE : kb_row_focused(c->foc) ? c->th->accent : c->th->accent_ink);
     return right - DOT;
 }
 
@@ -90,5 +91,5 @@ void set_line_draw(app_ctx_t *ctx, SDL_Renderer *r, const set_line_t *ln, int x,
     lw = font_draw_ellipsis(f, r, it->label, lx, kb_ty(c.cy, lp), left - 16 - lx, lp, FONT_SEMIBOLD,
                             inert ? kb_row_muted(th, foc) : kb_row_fg(th, foc));
     if (it->id == SID_UPDATES && settings_update_waiting())   /* an update waits */
-        draw_disc(r, lx + lw + 16, c.cy + 1, DOT, kb_row_focused(foc) ? th->inv_fg : th->accent_ink);
+        draw_disc(r, lx + lw + 16, c.cy + 1, DOT, ui_dots() ? DOTS_LIVE : kb_row_focused(foc) ? th->inv_fg : th->accent_ink);
 }

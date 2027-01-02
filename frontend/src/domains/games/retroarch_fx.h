@@ -32,6 +32,7 @@ typedef struct {
     int         bezel;   /* show the system's bezel when it has one (retroarch_bezel.h) */
     int         green;   /* dot matrix and gentle lcd show a grey picture in green (the first game boy) */
     int         tone;    /* sound filter: RA_TONE_* (retroarch_tone.h) */
+    int         high;    /* "High" resolution, for a core that offers it (ra_fx_has_res()) */
 } ra_fx_cfg_t;
 
 ra_fx_cfg_t *ra_fx_cfg(void);
@@ -43,6 +44,7 @@ const char  *ra_fx_aspect_desc(ra_aspect_t a);
 
 /* What a look asks of a core option left at its default (NULL = nothing). */
 const char  *ra_fx_core_opt(const char *key);
+int          ra_fx_has_res(void);             /* the running core can draw at the original and at a higher resolution */
 
 /* One source row (row number y) with the effect; soft is a scaler setting, not a pixel effect. */
 void ra_fx_row(const uint32_t *src, uint32_t *dst, unsigned w, unsigned y, ra_shader_t s);

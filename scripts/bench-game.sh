@@ -9,6 +9,7 @@
 # settings of the card are not used) and without sound, prints the result, and starts the normal UI again. It refuses while a
 # game is open. Env, all optional:
 #   LOOK=<n>    picture: 0 sharp (default), 1 lcd, 2 scanlines, 4 soft (retroarch_fx.h)
+#   RES=1       the high resolution (Nintendo DS), else the original
 #   FROM=<n>    the average starts at this second (default 9: loading and the first seconds are listed, not counted)
 #   STATE=<f>   a save state on the handheld to go on from
 #   UI=<f>      another pocketos-ui on the handheld. It has to be called pocketos-ui: /etc/powervr.ini goes by program name
@@ -18,12 +19,12 @@
 # "shown" counts pictures put on the screen, repeated ones too. Compare builds in turn, at the same second of the
 # same scene, and start each run below 60 C: from 70 C on the CPU is slowed down (docs/psp-performance.md).
 set -euo pipefail
-[ $# -ge 3 ] || { sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -ge 3 ] || { sed -n "3,24p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 IP="$1"; CORE="$2"; GAME="$3"; SECS="${4:-25}"; LOOK="${LOOK:-0}"; FROM="${FROM:-9}"
 for n in "$SECS" "$LOOK" "$FROM"; do case "$n" in ''|*[!0-9]*) echo "not a number: $n" >&2; exit 2;; esac; done
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }   # for the shell on the other side
 
-ssh -o ConnectTimeout=5 "root@${IP}" "CORE=$(q "$CORE") GAME=$(q "$GAME") SECS=$SECS LOOK=$LOOK STATE=$(q "${STATE:-}") UI=$(q "${UI:-/usr/bin/pocketos-ui}") CORES=$(q "${CORES:-/usr/lib/libretro}") OPTS=$(q "${OPTS:+$OPTS,}") CACHE=$(q "${CACHE:-}") sh -s" <<'EOS' | awk -v from="$FROM" '
+ssh -o ConnectTimeout=5 "root@${IP}" "CORE=$(q "$CORE") GAME=$(q "$GAME") SECS=$SECS LOOK=$LOOK RES=$([ "${RES:-0}" = 1 ] && echo 1 || echo 0) STATE=$(q "${STATE:-}") UI=$(q "${UI:-/usr/bin/pocketos-ui}") CORES=$(q "${CORES:-/usr/lib/libretro}") OPTS=$(q "${OPTS:+$OPTS,}") CACHE=$(q "${CACHE:-}") sh -s" <<'EOS' | awk -v from="$FROM" '
 /^#/ { print; next }
 /second:/ {
     n++; sp = sh = co = mx = "?"
@@ -43,7 +44,7 @@ U=""
 done_() { trap - EXIT; [ -z "$U" ] || { kill "$U"; wait "$U"; } 2> /dev/null; rm -rf /tmp/pocket-bench; service start; }
 trap done_ EXIT; trap 'exit 1' HUP INT TERM
 rm -rf /tmp/pocket-bench; mkdir -p $D/run $D/roms $D/states/ports
-printf 'ports\t%s\t0\t1\t0\n' "$LOOK" > $D/game-display.tsv
+printf 'ports\t%s\t0\t1\t0\t%s\n' "$LOOK" "$RES" > $D/game-display.tsv
 printf 'ui_mode=0\ngame_resume=1\nscreen_off=0\nmaster_vol=0\ngame_volume=0\n' > $D/settings.conf; echo 1 > $D/setup-done   # no first-boot question; go on from STATE
 [ -z "$CACHE" ] || { mkdir -p "$CACHE" $D/.pocketos; ln -s "$CACHE" $D/.pocketos/cache; }
 printf 'domain=games\n' > $D/run/resume                  # the games screen starts POCKET_DIRECT_CORE

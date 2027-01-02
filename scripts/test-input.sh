@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 cc -std=c11 -Wall -Wextra -Werror $(pkg-config --cflags sdl2) -Ifrontend/src -DSDL_GetKeyboardState=fake_keys -DSDL_NumJoysticks=fake_none \
-    -o "$D/t" scripts/testdata/input-test.c frontend/src/domains/games/retroarch_input.c frontend/src/domains/games/retroarch_turbo.c $(pkg-config --libs sdl2)
+    -o "$D/t" scripts/testdata/input-test.c frontend/src/domains/games/retroarch_input.c frontend/src/domains/games/retroarch_turbo.c frontend/src/domains/games/retroarch_duo.c $(pkg-config --libs sdl2) -lm
 "$D/t"
 # The lists in retroarch_input.c go by folder name: the game has to be started with that one, and each must be a system.
 G=frontend/src/domains/games

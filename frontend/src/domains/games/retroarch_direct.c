@@ -10,8 +10,10 @@
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/retroarch.h"
 #include "domains/games/retroarch_bezel.h"
+#include "domains/games/retroarch_duo_art.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_lcd.h"
+#include "domains/games/retroarch_paint.h"
 #include "domains/games/retroarch_hw.h"
 #include "domains/games/retroarch_show.h"
 #include "core/vblank.h"
@@ -19,133 +21,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __ARM_NEON
-#include <arm_neon.h>
-#endif
 
 #define MAX_W RA_LCD_MAX_W
-
-static const uint32_t *g_hud;
-static int g_hud_pitch, g_hud_rows, g_hud_x0, g_hud_x1;
-
-void retroarch_direct_hud(const uint32_t *px, int pitch_px, int rows, int x0, int x1) {
-    g_hud = px; g_hud_pitch = pitch_px; g_hud_rows = rows; g_hud_x0 = x0; g_hud_x1 = x1;
-}
-
-static void hud_row(uint32_t *d, int y) {
-    const uint32_t *s = g_hud + (size_t)y * (size_t)g_hud_pitch;
-    for (int x = g_hud_x0; x < g_hud_x1; ++x)
-        if (s[x] >= 0x80000000u) d[x] = s[x] | 0xFF000000u;
-}
-
-/* One band of the picture. Two threads share it (the UI thread and one helper): the copy
- * into framebuffer memory is most of the work after the core, and other cores are idle. */
-typedef struct {
-    uint8_t *base; int stride;
-    const uint32_t *src; unsigned w, h;
-    SDL_Rect d;
-    int fw, y0, y1;
-    int lcd, bezel;   /* a handheld screen look; the bezel's shadow falls on the picture */
-} band_t;
-
-static int g_xmap[MAX_W];
-static uint8_t g_xf[MAX_W];   /* soft: x of the left pixel is g_xsoft, weight of the right one 0..127 */
-static int g_xsoft[MAX_W];
-
-static uint32_t mix(uint32_t a, uint32_t b, uint32_t f) {   /* f / 128 of b */
-    uint32_t rb = ((a & 0xFF00FFu) * (128 - f) + (b & 0xFF00FFu) * f) >> 7 & 0xFF00FFu;
-    uint32_t g = ((a & 0x00FF00u) * (128 - f) + (b & 0x00FF00u) * f) >> 7 & 0x00FF00u;
-    return 0xFF000000u | rb | g;
-}
-
-/* Position of destination pixel i of n on a source of m, centres aligned: pixel and weight. */
-static int soft_pos(int i, int n, int m, unsigned *f) {
-    int p = (int)((((int64_t)(2 * i + 1) * m * 128) / n - 128) / 2);
-    if (p < 0) p = 0;
-    if (p > (m - 1) * 128) p = (m - 1) * 128;
-    *f = (unsigned)p & 127u;
-    return p >> 7;
-}
-
-static void mix_rows(uint32_t *d, const uint32_t *a, const uint32_t *b, int n, unsigned f) {
-    int x = 0;
-#ifdef __ARM_NEON
-    const uint8x8_t fa = vdup_n_u8((uint8_t)(128 - f)), fb = vdup_n_u8((uint8_t)f);
-    for (; x + 4 <= n; x += 4) {
-        uint8x16_t p = vld1q_u8((const uint8_t *)(a + x)), q = vld1q_u8((const uint8_t *)(b + x));
-        uint8x8_t lo = vshrn_n_u16(vmlal_u8(vmull_u8(vget_low_u8(p), fa), vget_low_u8(q), fb), 7);
-        uint8x8_t hi = vshrn_n_u16(vmlal_u8(vmull_u8(vget_high_u8(p), fa), vget_high_u8(q), fb), 7);
-        vst1q_u8((uint8_t *)(d + x), vcombine_u8(lo, hi));
-    }
-#endif
-    for (; x < n; ++x) d[x] = mix(a[x], b[x], f);
-}
-
-static void soft_stretch(const band_t *b, int sy, uint32_t *out) {
-    const uint32_t *s = b->src + (size_t)sy * b->w;
-    for (int x = 0; x < b->d.w; ++x) {
-        int i = g_xsoft[x];
-        out[x] = g_xf[x] ? mix(s[i], s[i + 1], g_xf[x]) : s[i];
-    }
-}
-
-/* Each source row is stretched once; a screen row is a mix of the two around it. */
-static void soft_row(const band_t *b, int y, uint32_t *line, uint32_t keep[2][MAX_W], int have[2]) {
-    unsigned f;
-    int sy = soft_pos(y, b->d.h, (int)b->h, &f);
-    for (int k = sy; k <= sy + (f != 0); ++k)
-        if (have[k & 1] != k) { soft_stretch(b, k, keep[k & 1]); have[k & 1] = k; }
-    if (f) mix_rows(line, keep[sy & 1], keep[(sy + 1) & 1], b->d.w, f);
-    else memcpy(line, keep[sy & 1], (size_t)b->d.w * 4);
-}
-
-static void draw_band(const band_t *b) {
-    uint32_t line[MAX_W], fx[MAX_W], cut[MAX_W];
-    ra_shader_t sh = ra_fx_cfg()->shader;
-    uint32_t keep[2][MAX_W];
-    int last_sy = -1, have[2] = {-1, -1};
-    ra_lcd_lines_t lcd;
-    ra_lcd_begin(&lcd);
-    for (int y = b->y0; y < b->y1; ++y) {
-        int sy = (int)((unsigned)y * b->h / (unsigned)b->d.h);
-        if (b->lcd) ra_lcd_row(b->src, b->w, b->h, y, line, &lcd);
-        else if (sh == RA_SHADER_SOFT) soft_row(b, y, line, keep, have);
-        else if (sy != last_sy) {   /* build each source row once; repeated rows reuse it (fb memory is slow to read) */
-            const uint32_t *row = b->src + (size_t)sy * b->w;
-            if (sh != RA_SHADER_SHARP) { ra_fx_row(row, fx, b->w, (unsigned)sy, sh); row = fx; }
-            for (int x = 0; x < b->d.w; ++x) line[x] = row[g_xmap[x]];
-            last_sy = sy;
-        }
-        uint8_t *row = b->base + (size_t)(b->d.y + y) * (size_t)b->stride;
-        uint32_t *to = (uint32_t *)row + b->d.x;
-        if (b->bezel) {   /* sharp rows are reused: shade a copy */
-            uint32_t *shaded = b->lcd ? line : cut;
-            if (!b->lcd) memcpy(cut, line, (size_t)b->d.w * 4);
-            ra_bezel_shade(shaded, b->d.x, b->d.y + y, b->d.w);
-            memcpy(to, shaded, (size_t)b->d.w * 4);
-        } else memcpy(to, line, (size_t)b->d.w * 4);
-        if (g_hud && b->d.y + y < g_hud_rows && g_hud_x1 <= b->fw) hud_row((uint32_t *)row, b->d.y + y);
-    }
-}
-
-static SDL_sem *g_go, *g_done;   /* the helper sleeps on g_go; it lives as long as the UI */
-static band_t   g_help;
-static int      g_helper = -1;   /* -1 = not started yet, 0 = could not */
-
-static int helper(void *arg) {
-    (void)arg;
-    for (;;) { SDL_SemWait(g_go); draw_band(&g_help); SDL_SemPost(g_done); }
-    return 0;
-}
-
-static int helper_ready(void) {
-    if (g_helper >= 0) return g_helper;
-    g_helper = 0;
-    g_go = SDL_CreateSemaphore(0); g_done = SDL_CreateSemaphore(0);
-    SDL_Thread *t = g_go && g_done ? SDL_CreateThread(helper, "gamedraw", NULL) : NULL;
-    if (t) { SDL_DetachThread(t); g_helper = 1; }
-    return g_helper;
-}
 
 /* Where the picture goes on a fw x fh screen: the bezel's opening, or all of it. */
 static int place(unsigned w, unsigned h, float ar, int fw, int fh, SDL_Rect *d) {
@@ -153,34 +30,6 @@ static int place(unsigned w, unsigned h, float ar, int fw, int fh, SDL_Rect *d) 
     int bezel = ra_bezel_open(fw, fh, &o);
     *d = ra_fx_calc_dst(o.x, o.y, o.w, o.h, w, h, ar, ra_fx_cfg()->aspect);
     return bezel;
-}
-
-/* The whole picture into mem. wipe: also what lies around it, and the maps. */
-static void paint(uint8_t *base, int stride, int fw, int fh, const uint32_t *src, unsigned w, unsigned h,
-                  SDL_Rect d, int bezel, int wipe) {
-    const ra_fx_cfg_t *fx = ra_fx_cfg();
-    if (wipe) {
-        for (int y = 0; y < fh; ++y) {
-            if (bezel) ra_bezel_row((uint32_t *)(void *)(base + (size_t)y * (size_t)stride), y, fw);
-            else memset(base + (size_t)y * (size_t)stride, 0, (size_t)fw * 4);
-        }
-        for (int x = 0; x < d.w; ++x) {
-            unsigned f;
-            g_xmap[x] = (int)((unsigned)x * w / (unsigned)d.w);
-            g_xsoft[x] = soft_pos(x, d.w, (int)w, &f);
-            g_xf[x] = (uint8_t)f;
-        }
-    }
-    band_t b = {.base = base, .stride = stride, .src = src, .w = w, .h = h, .d = d, .fw = fw, .y0 = 0, .y1 = d.h, .bezel = bezel};
-    b.lcd = ra_lcd_setup(fx->shader, w, h, d.w, d.h);
-    if (b.lcd) ra_lcd_frame(src, w, h, fx->green && (fx->shader == RA_SHADER_DOT || fx->shader == RA_SHADER_GENTLE));
-    if (helper_ready()) {
-        g_help = b;
-        g_help.y0 = b.y1 = d.h / 2;
-        SDL_SemPost(g_go);
-        draw_band(&b);
-        SDL_SemWait(g_done);
-    } else draw_band(&b);
 }
 
 static int fits(SDL_Rect d, int fw, int fh) { return d.w > 0 && d.h > 0 && d.x >= 0 && d.y >= 0 && d.x + d.w <= fw && d.y + d.h <= fh; }
@@ -194,7 +43,7 @@ static struct { unsigned w, h; float ar; } g_pic;   /* the gpu's last picture */
 void retroarch_direct_aim(void *mem, long off, int stride, int fw, int fh, int over, int full) {
     ra_show_target(off);
     g_small.w = 0;
-    if (off < 0 || over || g_hud || !g_pic.w || ra_fx_cfg()->shader != RA_SHADER_SOFT) return;
+    if (off < 0 || over || ra_paint_hud() || !g_pic.w || ra_fx_cfg()->shader != RA_SHADER_SOFT) return;
     SDL_Rect d;
     place(g_pic.w, g_pic.h, g_pic.ar, fw, fh, &d);
     int w = (int)g_pic.w, h = (int)g_pic.h, rows = w * fh / fw, top = (rows - h) / 2;
@@ -212,6 +61,55 @@ void retroarch_direct_left(void) {
 }
 void retroarch_direct_view(int *w, int *h) { *w = g_small.w; *h = g_small.w ? g_small.rows : 0; }
 
+static int g_later, g_painted;   /* this turn's picture may wait; it was the cpu's */
+
+/* A console with two screens: the picture holds both, and the page is this large. */
+static int duo(unsigned w, unsigned h, int fw, int fh) { return ra_duo_on() && w * 3 == h * 2 && fw == DUO_FW && fh == DUO_FH; }
+
+#define DUO_PAGES 8   /* more than the panel has in turn (fbdev.c: 5) */
+#define DOTS_US 66000   /* the dots of the strip follow the picture 15 times a second: enough for them, and nearly free */
+#define STILL_US 150000   /* no new picture for so long: an extra one of ours takes nobody's turn (at 60 a second it did: 73 % speed) */
+static Uint64 g_dots_at, g_pic_at;
+static int    g_dots_late;   /* they are behind the picture that is shown */
+
+int retroarch_duo_turn(void) {
+    static Uint64 last;
+    static int was[5];
+    Uint64 now = vblank_now_us();
+    ra_duo_step(last && now - last < 200000 ? (double)(now - last) / 1e6 : 1 / 60.0);
+    last = now;
+    duo_look_t l;
+    ra_duo_look(&l);
+    int is[5] = {(int)(l.cam * DUO_WAY * 2), l.pen, l.pen ? (int)(l.px * 3.5f) : 0, l.pen ? (int)(l.py * 3.5f) : 0, l.down * 32 + l.key * 16 + l.say};
+    int moved = memcmp(is, was, sizeof(is)) != 0;
+    memcpy(was, is, sizeof(is));
+    return moved || (g_dots_late && now - g_pic_at >= STILL_US);   /* a picture that stays: they catch up once */
+}
+
+static void draw_duo(void *mem, int stride, const uint32_t *src, unsigned w, unsigned h, int fresh, int later) {
+    /* What each page's strip holds. Not "the next few pages": a page that is only used in a heavy moment comes up long
+     * after the strip changed, and the words in it blinked. */
+    static struct { const void *mem; unsigned all, some; } page[DUO_PAGES];
+    static int spare;
+    duo_look_t l;
+    unsigned all, some;
+    Uint64 now = vblank_now_us();
+    int due = fresh || now - g_dots_at >= DOTS_US;
+    if (due) g_dots_at = now;
+    g_dots_late = !due;
+    g_pic_at = now;
+    ra_paint_wait();   /* it may still be copying the strip */
+    ra_duo_look(&l);
+    const uint32_t *strip = ra_duo_strip(&l, due ? src : NULL, w, h, &all, &some);
+    int at = 0;
+    while (at < DUO_PAGES && page[at].mem != mem) ++at;
+    int known = at < DUO_PAGES;
+    if (!known) { at = spare; spare = (spare + 1) % DUO_PAGES; }
+    int whole = fresh || !known || page[at].all != all || ra_paint_hud();
+    ra_paint_duo(mem, stride, src, w, h, &l, whole || page[at].some != some ? strip : NULL, !whole, fresh, later);
+    page[at].mem = mem; page[at].all = all; page[at].some = some;
+}
+
 int retroarch_direct_draw(void *mem, int stride, int fw, int fh, int full, int force) {
     static unsigned lw, lh;
     static SDL_Rect ld;
@@ -219,18 +117,28 @@ int retroarch_direct_draw(void *mem, int stride, int fw, int fh, int full, int f
     unsigned w, h; float ar; int dirty;
     const uint32_t *src = retroarch_frame(&w, &h, &ar, &dirty);
     if (!mem || !src || fw <= 0 || fh <= 0 || fw > MAX_W || w > MAX_W) return 0;
-    SDL_Rect d;
-    int bezel = place(w, h, ar, fw, fh, &d);
-    if (!fits(d, fw, fh)) return 0;
+    SDL_Rect d = {0, 0, 0, 0};
+    int two = duo(w, h, fw, fh), bezel = two ? 0 : place(w, h, ar, fw, fh, &d);
+    if (!two && !fits(d, fw, fh)) return 0;
+    if (two && retroarch_duo_turn()) dirty = 1;
     int geom = w != lw || h != lh || bezel != lb || g_small.last || memcmp(&d, &ld, sizeof(d)) != 0;
     g_small.w = g_small.last = 0;
     if (!dirty && !full && !geom && !force) return 1;   /* nothing new: the page on screen already shows it */
     Uint64 t0 = vblank_now_us();
-    paint(mem, stride, fw, fh, src, w, h, d, bezel, full || geom);
+    int wipe = full || geom, later = g_later && !force && !wipe && ra_paint_can_wait();
+    if (two) draw_duo(mem, stride, src, w, h, wipe, later);
+    else ra_paint(mem, stride, fw, fh, src, w, h, d, bezel, wipe, later);
     lw = w; lh = h; ld = d; lb = bezel;
-    retroarch_draw_cost(vblank_now_us() - t0);
+    g_painted = 1;
+    Uint64 us = vblank_now_us() - t0;
+    retroarch_draw_cost(us, later ? ra_paint_took() : us);
     return geom ? 3 : 2;   /* a stale page is only this one: 3 for it would wipe both pages for ever */
 }
+
+/* A heavy game drawn by the cpu: its picture is copied while the core goes on, and waits in the queue of pages. */
+int retroarch_direct_later(void) { return g_later = retroarch_heavy() && ra_paint_can_wait(); }
+void *retroarch_direct_fence(void) { return g_painted ? ra_paint_fence() : ra_show_fence(); }
+void retroarch_direct_wait(void *fence) { if (!ra_paint_fence_wait(fence)) ra_show_wait(fence); }
 
 int retroarch_direct_gpu(int fw, int fh) {
     SDL_Rect o;
@@ -259,18 +167,20 @@ int retroarch_direct_draw_gpu(void *mem, int stride, int fw, int fh, int full, i
         for (int y = 0; (full || geom) && y < g_small.rows; ++y)
             if (y < g_small.top || y >= g_small.top + g_small.h) memset(base + (size_t)y * (size_t)stride, 0, (size_t)g_small.w * 4);
         ld = d; g_small.last = 1;
-        retroarch_draw_cost(vblank_now_us() - t0);
+        g_painted = 0;
+        retroarch_draw_cost(vblank_now_us() - t0, 0);
         return geom ? 3 : 2;
     }
-    if (full || geom || g_hud)
+    if (full || geom || ra_paint_hud())
         for (int y = 0; y < fh; ++y)
             if (y < d.y || y >= d.y + d.h) memset(base + (size_t)y * (size_t)stride, 0, (size_t)fw * 4);
     if (ra_show_draw(stride, fw, d, ra_fx_cfg()->shader == RA_SHADER_SOFT) != 0) return 0;
-    if (g_hud || force) ra_show_wait(ra_show_fence());   /* the caller lays its hud over the page too */
-    if (g_hud)
-        for (int y = 0; y < g_hud_rows && y < fh; ++y) hud_row((uint32_t *)(void *)(base + (size_t)y * (size_t)stride), y);
+    if (ra_paint_hud() || force) ra_show_wait(ra_show_fence());   /* the caller lays its hud over the page too */
+    ra_paint_hud_over(base, stride, fh);
     ld = d; g_small.last = 0;
-    retroarch_draw_cost(vblank_now_us() - t0);
+    g_painted = 0;
+    Uint64 us = vblank_now_us() - t0;
+    retroarch_draw_cost(us, us);
     return geom ? 3 : 2;
 }
 
@@ -278,13 +188,10 @@ int retroarch_direct_draw_gpu(void *mem, int stride, int fw, int fh, int full, i
 int retroarch_paint(uint32_t *px, int fw, int fh) {
     unsigned w, h; float ar;
     const uint32_t *src = retroarch_peek_frame(&w, &h, &ar);
-    SDL_Rect d;
+    SDL_Rect d = {0, 0, 0, 0};
     if (!src || !px || fw > MAX_W || w > MAX_W) return 0;
-    int bezel = place(w, h, ar, fw, fh, &d);
-    if (!fits(d, fw, fh)) return 0;
-    const uint32_t *hud = g_hud;
-    g_hud = NULL;
-    paint((uint8_t *)px, fw * 4, fw, fh, src, w, h, d, bezel, 1);
-    g_hud = hud;
+    int two = duo(w, h, fw, fh), bezel = two ? 0 : place(w, h, ar, fw, fh, &d);
+    if (!two && !fits(d, fw, fh)) return 0;
+    ra_paint_plain(px, fw, fh, src, w, h, d, bezel);
     return 1;
 }

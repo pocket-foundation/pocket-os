@@ -21,6 +21,7 @@ SYSTEMS = {
     "gb": "Nintendo - Game Boy",
     "gbc": "Nintendo - Game Boy Color",
     "gba": "Nintendo - Game Boy Advance",
+    "nds": "Nintendo - Nintendo DS",
     "megadrive": "Sega - Mega Drive - Genesis",
     "mastersystem": "Sega - Master System - Mark III",
     "gamegear": "Sega - Game Gear",

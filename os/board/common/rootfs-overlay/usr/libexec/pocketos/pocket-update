@@ -579,7 +579,7 @@ cmd_apply() {
     [ ! -f "$BOOT/pocket-boot-try" ] || fail_apply "the last update is still being checked: restart, then try again in a minute"
 
     # Unpack on the SD card, not in RAM (/run): the package can carry
-    # ~125 MiB of cores next to the 320 MiB rootfs image.
+    # ~125 MiB of cores next to the 352 MiB rootfs image.
     work="$UPDATES/.unpack"
     # A power cut can leave a folder on the card that can't be deleted any more (seen on
     # exFAT): put it aside, or no update could ever be installed again.

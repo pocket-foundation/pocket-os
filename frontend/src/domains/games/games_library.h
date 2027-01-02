@@ -8,7 +8,7 @@
  * games_systems.c (one row per ES-DE system name); ROMs are scanned from the
  * ROMS partition (see docs/rom-layout.md). */
 
-#define GAMES_CON_COUNT   36      /* rows in the system table */
+#define GAMES_CON_COUNT   37      /* rows in the system table */
 #define GAMES_MAX_ROMS    4096    /* per system; ROM arrays are heap-allocated on demand */
 int games_pico8_cart(const char *path);   /* a PNG that is a PICO-8 cart (games_pico8.c) */
 #define GAMES_MAX_TOTAL   12000   /* across all systems (bounds wall refs + memory) */

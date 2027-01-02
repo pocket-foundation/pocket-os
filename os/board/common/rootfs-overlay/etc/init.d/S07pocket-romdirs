@@ -10,7 +10,7 @@ MNT="/mnt/SD1"
 ROMS="$MNT/roms"
 
 SYSTEMS="gba gbc gb nes fds snes n64 mastersystem sg-1000 megadrive genesis gamegear \
-sega32x segacd pcengine pcenginecd psx psp dreamcast ngp ngpc wonderswan wonderswancolor \
+sega32x segacd pcengine pcenginecd psx psp saturn dreamcast nds ngp ngpc wonderswan wonderswancolor \
 atari2600 atari7800 atarilynx arcade mame fbneo neogeo cps1 cps2 cps3 pico8 ports"
 
 write_readme() {
@@ -21,6 +21,7 @@ PocketOS ROM folders (EmulationStation-DE layout)
 Put games in the folder named after the system, e.g.
   gba/    Game Boy Advance         snes/   Super Nintendo
   psx/    PlayStation              megadrive/  Sega Mega Drive
+  nds/    Nintendo DS              saturn/ Sega Saturn
   arcade/ mame/ fbneo/ neogeo/     ports/  PortMaster ports (.sh)
   cps1/ cps2/ cps3/  Capcom CPS boards (FBNeo romsets)
   pcengine/ pcenginecd/  PC Engine   wonderswan/ wonderswancolor/  WonderSwan

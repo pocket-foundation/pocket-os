@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Per-system picture and shape (games_fx_sys.h). */
+/* Per-system picture, shape and resolution (games_fx_sys.h). */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/games_fx_sys.h"
 #include "domains/games/retroarch.h"
@@ -37,6 +37,7 @@ void games_fx_sys_defaults(void) {
     fx->shader = RA_SHADER_SHARP;
     fx->aspect = RA_ASPECT_ORIG;
     fx->bezel = 1;
+    fx->high = 0;
     fx->tone = !strcmp(g_folder, "gb") || !strcmp(g_folder, "gbc") ? RA_TONE_LIGHT : RA_TONE_OFF;
     for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); ++i) if (!strcmp(g_folder, own[i].folder)) fx->shader = own[i].s;
     retroarch_mark_fx_dirty();
@@ -65,6 +66,8 @@ void games_fx_sys_load(const char *folder) {
         const char *t4 = t3 ? strchr(t3 + 1, '\t') : NULL;   /* nor older ones a fourth: the sound filter */
         int tone = t4 ? atoi(t4 + 1) : -1;
         if (tone >= 0 && tone < RA_TONE_COUNT) fx->tone = tone;
+        const char *t5 = t4 ? strchr(t4 + 1, '\t') : NULL;   /* nor a fifth: the resolution */
+        if (t5) fx->high = atoi(t5 + 1) != 0;
     }
     if (fp) fclose(fp);
     retroarch_mark_fx_dirty();
@@ -86,6 +89,6 @@ void games_fx_sys_save(void) {
     FILE *out = fsx_begin(&o, p);
     if (!out) return;
     for (int i = 0; i < n; ++i) fputs(keep[i], out);
-    fprintf(out, "%s\t%d\t%d\t%d\t%d\n", g_folder, (int)fx->shader, (int)fx->aspect, fx->bezel, fx->tone);
+    fprintf(out, "%s\t%d\t%d\t%d\t%d\t%d\n", g_folder, (int)fx->shader, (int)fx->aspect, fx->bezel, fx->tone, fx->high);
     fsx_commit(&o, 0);
 }

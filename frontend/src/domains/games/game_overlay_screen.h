@@ -19,7 +19,9 @@ int                    game_overlay_direct_frame(app_ctx_t *ctx, void *mem, long
 /* The gpu draws the next frame into the page itself (then off = the page's place in the
  * framebuffer, else -1). After the frame: what must be waited for before the page may show. */
 int                    game_overlay_direct_gpu(int w, int h);
+int                    game_overlay_direct_later(void);   /* the same by helper threads, for a heavy game of the cpu */
 void                   game_overlay_direct_view(int *w, int *h);   /* the page's size when it is smaller than the panel, else 0 */
+void                   game_overlay_direct_ready(app_ctx_t *ctx, SDL_Renderer *r);   /* before it: what the fast path can't draw without a renderer */
 void                   game_overlay_direct_left(void);   /* after the last direct frame, before the ui draws again */
 void                  *game_overlay_direct_fence(void);
 void                   game_overlay_direct_wait(void *fence);

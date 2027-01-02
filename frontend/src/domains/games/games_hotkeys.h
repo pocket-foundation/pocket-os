@@ -22,4 +22,5 @@ int  games_hk_reset_waiting(void);
 /* Every finished save / load: 0 = not about a reset, 1 = handled (no reset), 2 = the game was reset. */
 int  games_hk_state_event(app_ctx_t *ctx, const gst_event_t *ev);
 void games_hk_rewound(void);       /* the game went back to an earlier moment */
+void games_hk_session_begin(void);   /* a game was started */
 void games_hk_session_end(void);   /* game quit: rewind buffer freed, fast forward off */

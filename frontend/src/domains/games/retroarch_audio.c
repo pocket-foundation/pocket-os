@@ -23,14 +23,16 @@ static ra_drc_t g_drc;
 static int16_t g_one[ONE_CAP * 2];
 static size_t g_one_n;
 static double g_ahead;           /* sound frames given beyond the time that passed (ra_aud_ahead) */
+static int g_heard;              /* the game has made sound since the device was opened */
 static int g_slow_ok;            /* a core that may be too slow: stretch when short of sound */
 static ra_stretch_t g_st;
 
 /* A queue that starts (or ran) empty would only refill by the 0.5 % of rate
- * control: start it at half the target with silence instead. */
-static void prime(void) {
+ * control: start it at half the target with silence instead, or at all of it: a new
+ * game, whose first picture takes long, and a slow core, which would not fill it up. */
+static void prime(int all) {
     static const int16_t zero[512 * 2];
-    for (Uint32 left = g_slow_ok ? g_target : g_target / 2; left > 0;) {   /* a slow core would not fill it up */
+    for (Uint32 left = all ? g_target : g_target / 2; left > 0;) {
         Uint32 n = left > 512 ? 512 : left;
         SDL_QueueAudio(g_dev, zero, n * 4);
         left -= n;
@@ -47,7 +49,7 @@ static void dev_open(void) {
     g_rate = have.freq;
     g_target = (Uint32)(g_rate * 6 / 100);   /* 60 ms (plus the device's 1024-frame buffer) */
     if (g_target < 2048) g_target = 2048;
-    prime();
+    prime(1); g_heard = 0;
     SDL_PauseAudioDevice(g_dev, 0);
 }
 
@@ -57,6 +59,7 @@ static void dev_close(void) {
 }
 
 void ra_aud_open(int rate, int heavy) { g_rate = g_core_rate = rate; g_open = 1; g_held = 0; g_skew = 1.0; g_one_n = 0; g_ahead = 0; g_slow_ok = g_drc.learn = heavy; g_drc.trim = 0; dev_open(); }
+void ra_aud_slow(void) { if (!g_slow_ok) { g_slow_ok = g_drc.learn = 1; ra_stretch_reset(&g_st); } }
 void ra_aud_close(void) { dev_close(); g_open = g_held = 0; }
 void ra_aud_skew(double skew) { g_skew = skew > 0.9 && skew < 1.1 ? skew : 1.0; }
 
@@ -92,7 +95,12 @@ size_t ra_aud_batch(const int16_t *data, size_t frames) {
     if (ra_fx_cfg()->ff_mult > 1) return frames;   /* fast forward: no sound */
     Uint32 q = SDL_GetQueuedAudioSize(g_dev) / 4;
     if (q > g_target * (g_slow_ok ? 5 : 3)) return frames;   /* far behind (a stall caught up on wall-clock pacing): drop */
-    if (q == 0) { ra_perf_dry(); prime(); q = g_slow_ok ? g_target : g_target / 2; }   /* ran dry (fast forward, a long stall) */
+    if (q == 0) {   /* ran dry (fast forward, a long stall), or the game took long to start */
+        int all = g_slow_ok || !g_heard;
+        if (g_heard) ra_perf_dry();
+        prime(all); q = all ? g_target : g_target / 2;
+    }
+    g_heard = 1;
     double ratio = ra_drc_ratio(&g_drc, (double)q, (double)g_target, g_skew);
     for (size_t off = 0; g_slow_ok && off < frames;) {
         static int16_t longer[(RA_STRETCH_IN + RA_STRETCH_MAX) * 2];

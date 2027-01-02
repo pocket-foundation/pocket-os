@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/retroarch_fx.h"
+#include "domains/games/retroarch_opt.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static ra_fx_cfg_t g_cfg = {RA_SHADER_SHARP, RA_ASPECT_ORIG, 1, 0, 0, 0};
+static ra_fx_cfg_t g_cfg = {RA_SHADER_SHARP, RA_ASPECT_ORIG, 1, 0, 0, 0, 0};
 
 ra_fx_cfg_t *ra_fx_cfg(void) { return &g_cfg; }
 void ra_fx_reset_defaults(void) { g_cfg.shader = RA_SHADER_SHARP; g_cfg.aspect = RA_ASPECT_ORIG; g_cfg.ff_mult = 1; }
@@ -45,7 +46,10 @@ const char *ra_fx_aspect_desc(ra_aspect_t a) {
 
 /* Gambatte already gives game boy color games that screen's colors; the rgb lcd's grid takes
  * light away, so the front light moves up (the same response as the shader gbc-color.glsl). */
+int ra_fx_has_res(void) { return !strncmp(ra_opt_core(), "melondsds", 9); }
+
 const char *ra_fx_core_opt(const char *key) {
+    if (!strcmp(key, "melonds_opengl_resolution")) return g_cfg.high ? "2" : "1";
     return g_cfg.shader == RA_SHADER_RGB && !strcmp(key, "gambatte_gbc_frontlight_position") ? "Above screen" : NULL;
 }
 

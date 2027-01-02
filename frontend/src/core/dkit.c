@@ -19,6 +19,11 @@ void dk_bar(const dk_t *k, int x, int y, int w) {
     draw_rrect(k->r, x, y, w, 5, 2, kb_focus_suppressed() ? k->th->track : k->th->inv_fill);
 }
 
+/* The same under the tab one is on, in orange. */
+static void tab_line(const dk_t *k, int x, int y, int w) {
+    draw_rrect(k->r, x, y, w, 5, 2, kb_focus_suppressed() ? k->th->track : DOTS_LIVE);
+}
+
 void dk_head(const dk_t *k, const char *name, const char *right) {
     dots_text(k->r, name, 24, 16, 5, k->th->text, DOTS_LEFT);
     if (!right || !right[0]) return;
@@ -41,7 +46,7 @@ void dk_tabs(const dk_t *k, const char *const *names, int n, int sel) {
     for (int i = 0; i < n; ++i) {
         int cx = 66 + i * w + w / 2, tw = font_measure(k->f, names[i], px, FONT_SEMIBOLD);
         if (tw > w - 14) tw = w - 14;
-        if (i == sel) dk_bar(k, cx - tw / 2, 58, tw);
+        if (i == sel) tab_line(k, cx - tw / 2, 58, tw);
         font_draw_ellipsis(k->f, k->r, names[i], cx - tw / 2, kb_ty(34, px), tw + 1, px, FONT_SEMIBOLD, i == sel ? k->th->text : k->th->muted);
     }
 }
@@ -65,7 +70,7 @@ static void tag_bar(const dk_t *k, int x, int w) {
         tx = x; tw = w; seen = now;
     }
     float e = mv_on(&m) ? motion_ease(mv_at(&m)) : 1;
-    dk_bar(k, x + (int)((float)(fx - x) * (1 - e)), 58, w + (int)((float)(fw - w) * (1 - e)));
+    tab_line(k, x + (int)((float)(fx - x) * (1 - e)), 58, w + (int)((float)(fw - w) * (1 - e)));
 }
 
 void dk_tags(const dk_t *k, const char *const *tags, int n, int sel) {

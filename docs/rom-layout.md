@@ -27,6 +27,7 @@ Extensions are ES-DE's list for the system, filtered to what the core can load. 
 | `pcenginecd` | `mednafen_pce_fast_libretro` | cue ccd chd m3u |
 | `psx` | `pcsx_rearmed_libretro` | cue chd pbp iso img mdf ccd m3u toc cbn bin |
 | `psp` | `ppsspp_libretro` (draws with the GPU) | iso cso chd pbp elf prx |
+| `nds` | `melondsds_libretro` (software picture) | nds zip |
 | `dreamcast` (also `dc`) | `flycast_libretro` (draws with the GPU) | chd gdi cdi cue m3u elf |
 | `n64` | `mupen64plus_next_libretro` (draws with the GPU) | z64 n64 v64 zip |
 | `saturn` | `yabasanshiro_libretro` (draws with the GPU; needs a BIOS) | ccd chd cue iso mds |
@@ -43,7 +44,7 @@ Extensions are ES-DE's list for the system, filtered to what the core can load. 
 | `cps1` / `cps2` / `cps3` | `fbneo_libretro` (Capcom boards as their own systems; sort the romsets yourself, user decision 2026-12-12) | zip 7z |
 | `ports` | none (PortMaster, launched via the supervisor handoff, `docs/portmaster-integration.md` §10; needs the GPU SDL driver) | sh (top level only) |
 
-Not offered: `nds` and other systems without a core package. The in-process libretro host can run cores that draw with OpenGL ES (`retroarch_hw.c`, since 2026-12-24 for `psp`, then `dreamcast`), not Vulkan or desktop OpenGL ones.
+Not offered: systems without a core package. The in-process libretro host can run cores that draw with OpenGL ES (`retroarch_hw.c`, since 2026-12-24 for `psp`, then `dreamcast`), not Vulkan or desktop OpenGL ones.
 
 ## Scanning rules
 

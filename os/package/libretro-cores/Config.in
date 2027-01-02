@@ -20,4 +20,5 @@ menu "libretro cores"
 	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-mupen64plus-next/Config.in"
 	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-fake08/Config.in"
 	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-yabasanshiro/Config.in"
+	source "$BR2_EXTERNAL_POCKETOS_PATH/package/libretro-melondsds/Config.in"
 endmenu

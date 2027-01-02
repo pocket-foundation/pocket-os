@@ -288,7 +288,7 @@ SRCS = \
 	src/domains/games/retroarch_pace.c src/domains/games/retroarch_perf.c src/domains/games/retroarch_plan.c src/domains/games/retroarch_even.c src/domains/games/retroarch_pix.c src/domains/games/games_clock.c \
 	src/domains/games/retroarch_input.c \
 	src/domains/games/games_cover_port.c \
-	src/domains/games/games_pico8.c src/domains/games/games_turbo.c src/domains/games/games_turbo_page.c src/domains/games/retroarch_turbo.c src/domains/games/games_ports.c src/domains/games/games_ports_page.c \
+	src/domains/games/games_pico8.c src/domains/games/games_turbo.c src/domains/games/games_turbo_page.c src/domains/games/retroarch_turbo.c src/domains/games/retroarch_duo.c src/domains/games/retroarch_duo_art.c src/domains/games/games_ports.c src/domains/games/games_ports_page.c \
 	src/domains/games/games_direct.c \
 	src/domains/games/games_pm_install.c \
 	src/domains/games/games_art.c \
@@ -303,7 +303,7 @@ SRCS = \
 	src/domains/games/art_fix_big.c \
 	src/domains/games/games_opts.c \
 	src/domains/games/retroarch_fx.c \
-	src/domains/games/retroarch_direct.c src/domains/games/retroarch_lcd.c src/domains/games/retroarch_bezel.c src/domains/games/retroarch_view.c \
+	src/domains/games/retroarch_direct.c src/domains/games/retroarch_paint.c src/domains/games/retroarch_area.c src/domains/games/retroarch_lcd.c src/domains/games/retroarch_bezel.c src/domains/games/retroarch_view.c \
 	src/domains/games/retroarch.c \
 	src/domains/games/retroarch_disk.c src/domains/games/retroarch_hw.c src/domains/games/retroarch_show.c src/domains/games/retroarch_opt.c \
 	src/domains/games/games_m3u.c \

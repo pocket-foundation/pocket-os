@@ -102,6 +102,7 @@ int game_overlay_bg_tick(app_ctx_t *ctx) {
     if (GO.sram_at && (GO.state == STATE_LIBRARY || (Sint32)(SDL_GetTicks() - GO.sram_at) >= 0)) { GO.sram_at = 0; retroarch_save_sram(); }
     if (GO.state == STATE_CLOSES && games_leave_due()) game_overlay_quit(ctx);
     if (games_leave_active() && GO.state == STATE_LIBRARY && shell_current(ctx) != DOMAIN_GAMES) games_leave_free();
+    if (GO.state == STATE_PLAYING && !g_away) cheat_store_played();
     games_time_tick(GO.state == STATE_PLAYING && !g_away); achv_tick(GO.state == STATE_PLAYING && !g_away);
     retroarch_audio_hold(GO.state != STATE_PLAYING || games_open_active());   /* its sound starts when it stands alone; paused: no silence streamed to ALSA */
     if (games_art_bg(GO.state != STATE_LIBRARY)) {   /* new names / art in gamelist.xml */
@@ -163,7 +164,7 @@ void game_overlay_start_fresh(app_ctx_t *ctx) {
 int game_overlay_play(app_ctx_t *ctx, int con, const char *core, const char *path, const char *title) {
     const game_console_t *c = games_lib_console(con); char err[128] = "";
     if (retroarch_start(core, c->tag, c->folder, path, err, sizeof(err)) != 0) { shell_toast(ctx, err[0] ? err : "Could not load core", 1); return -1; }
-    games_rw_begin(c->folder); games_state_bind(c->folder); games_fx_sys_load(c->folder);   /* the system's picture and shape (D10) */
+    games_hk_session_begin(); games_rw_begin(c->folder); games_state_bind(c->folder); games_fx_sys_load(c->folder);   /* the system's picture and shape (D10) */
     const char *cm = cheat_store_take_start_msg();   /* "2 cheats on from last time" (start=1 only) */
     if (cm) shell_toast(ctx, cm, 0);
     game_overlay_music_started();
@@ -274,7 +275,7 @@ static void on_action(app_ctx_t *ctx, input_action_t act) {
 }
 
 static void render_playing(app_ctx_t *ctx, SDL_Renderer *r) {
-    games_shot_renderer(r);
+    games_shot_renderer(r); game_overlay_direct_ready(ctx, r);
     if (GO.state != STATE_PLAYING && games_open_active()) games_open_free();   /* the menu came up while the game faded in */
     int moved = games_hk_frame(GO.state == STATE_PLAYING);   /* fast forward end, a moment for rewind (games_hotkeys.c) */
     retroarch_tick(GO.state != STATE_PLAYING || moved || games_open_fades());

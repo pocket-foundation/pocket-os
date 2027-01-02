@@ -13,7 +13,8 @@ typedef struct {
     char picked[CDB_NAME];       /* source=builtin:<name> */
     char file[CDB_NAME];         /* built-in file in use ("" none) */
     int  user;                   /* the list came from an SD-card .cht */
-    int  start, ask;             /* per game */
+    int  start, ask;             /* per game, both 1 unless switched off */
+    int  trying;                 /* frames until a start with cheats counts as survived, 0 = not watched */
     int  warn, codes;            /* global (cheats.conf) */
     cs_entry_t *e;
     int  n, cap, total, file_entries;
@@ -32,5 +33,7 @@ int  cs_read_user_file(void);    /* 1 = an SD-card .cht was parsed */
 void cs_read_mine(void);
 void cs_write_mine(void);
 void cs_read_state(void);
+void cs_begin_on(void);          /* game start with cheats remembered as on */
+void cs_try_end(void);
 void cs_read_conf(void);
 void cs_write_conf(void);

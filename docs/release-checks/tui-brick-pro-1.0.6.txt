@@ -1,0 +1,12 @@
+sha256=c199bce485dc15c38893257ed4de181974767f883d135d4b715ff07d70762312
+date=2027-01-02
+yes Installed from Settings on a real handheld that ran the last public version
+yes The handheld restarted automatically and the picture came up
+yes Home looks right
+yes Brightness lowest and highest: the picture can be seen
+yes Screen off for 10 seconds, then on again: the picture is back
+yes Screen off for 3 minutes, then on again: the picture is back
+yes A game starts, plays with sound and quits back to PocketOS
+yes Restart from the power menu: the picture is back
+yes Go back to the version before, then forward again: both work
+note Steps done and reported by the owner on 2027-01-02 ("already install 1.0.6, go back to 1.0.5 and go back to 1.0.6 again", then "all good" to the other five). The 1.0.5 they came from had test files of ours on it. Not checked: a new SD card.

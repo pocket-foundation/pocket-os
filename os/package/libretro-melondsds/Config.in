@@ -1,0 +1,11 @@
+config BR2_PACKAGE_LIBRETRO_MELONDSDS
+	bool "libretro-melondsds"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	help
+	  libretro core: Nintendo DS (melonDS DS, ARM64 JIT, drawn by the
+	  CPU). Installs /usr/lib/libretro/melondsds_libretro.so for the
+	  PocketOS in-process libretro host. Has a free BIOS built in.
+	  Systems: nds.
+
+	  https://github.com/JesseTG/melonds-ds

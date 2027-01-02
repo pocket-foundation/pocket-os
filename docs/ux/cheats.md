@@ -27,7 +27,7 @@
 | Applied when? | **At once** (`retro_cheat_reset` + set all), visible when you resume. Cores on the restart list (§7) say so per row and offer `restart now`. | One rule for the user: "it's on when you go back to the game". |
 | Search? | **Yes, `X` opens the on-screen keyboard** (`core/osk.h`) and filters live. | Database files often have 50–300 entries. |
 | Groups? | **Only groups the file already has** (section entries). Plus three tabs: `all · on · mine`. No invented categories. | Guessing "lives / items / money" from free text is wrong too often. |
-| Remember after quit? | **Remembered as a list, not applied**, unless the user turns on `start with these on` (default **off**). | A cheat that crashes at boot must not trap the user in a loop. |
+| Remember after quit? | **Remembered and applied at the next start** (since 1.0.6; `start with these on` is **on** by default). With it off, the list shows them as off. | What the list shows as on must be on. A cheat that crashes at boot is caught by the crash guard (§5.3). |
 | Built-in vs SD card? | **A user `.cht` on the SD card replaces the built-in file**; the user's own codes are always added on top. | User files are deliberate; own codes must survive any file swap. |
 | Advanced doors? | **None** in either look. Every action is a row in the list or in the `Y` sheet. | Console UI rule: nothing hidden behind `advanced`. |
 
@@ -154,7 +154,7 @@ Bottom sheet, 2 px `control` edge. Rows (all visible, no doors):
 | `turn all off` | `3 on`. A turns all off at once; toast `all cheats off` (undo: `Y` again shows `turn back on (3)` for this screen visit). |
 | `add a code` | opens the form (§6) |
 | `edit this code` / `delete this code` | only when the focused row is `mine`; delete is red icon + verb, needs a second `A` (`press a again to delete`) |
-| `start with these on` | toggle, default off. Sub: `cheats turn on when the game starts.` |
+| `start with these on` | toggle, default on. Sub: `cheats turn on when the game starts.` |
 | `cheat file` | value `Super Mario World (USA)` / `sd card` / `none`. A opens the match picker (§4.5) |
 | `show codes in the list` | toggle, default off; adds the code as the sub-label |
 | `warn before the first cheat` | toggle, default on (§5.1) |
@@ -259,7 +259,7 @@ Shown in the list area (`empty_state` `COMPACT`), keys are focusable:
 ### 5.3 Persistence
 
 - Always remembered per game: the picked file, the on-list, `ask`, `start`.
-- Applied at launch only with `start with these on`. A crash within 10 s of launch with cheats applied (UI sees the core return early / process restarts) clears `start` and shows at next launch `cheats were turned off because the game stopped at start.`
+- Applied at launch unless `start with these on` is off; then they are also shown as off. **Crash guard:** `<stem>.try` is written before the game gets its cheats and removed after ten seconds of play or when the game is left. Still there at the next start: the cheats are turned off for good and a message says `Cheats are off: the game stopped at its last start`.
 - `turn all off` clears the on-list; `start` stays as set.
 
 ## 6. Own codes
@@ -308,7 +308,7 @@ State file (key=value, written on leaving the cheats screen and on quit, never p
 
 ```
 source=builtin:Super Mario World (USA)   # or: user | none | auto
-start=0
+atstart=1
 ask=1
 on=7E0DBE09|Infinite Lives
 on=mine:Moon Jump
@@ -340,7 +340,7 @@ Ship only systems whose core applies cheats (expected: nes, snes, md/sms/gg, gb/
 
 ### 8.5 Performance and power
 
-- No scanning at idle or at library browse. Nothing is read at game start unless the state file says `start=1` (then: state file + one `.cht`).
+- No scanning at idle or at library browse. Nothing is read at game start unless the state file has cheats that are on (then: state file + one `.cht`).
 - First drawer open per session: read the state file, try the user file, read one `index.tsv` (match) — result cached for the session; the drawer value comes from the cache.
 - Opening the cheats screen parses the chosen `.cht` once. Static screen: redraw on input only.
 - `retroarch_apply_cheats()` only on toggle, `turn all off`, reset and game start.
@@ -425,9 +425,11 @@ Floors: Modern ≥ 16 px, Console ≥ 20 px everywhere.
 
 **`start with these on` (fixed 2026-12-25, all systems):** `retroarch_start()` applied the list before the game counted as active, which did nothing, while the toast said `2 cheats on from last time`. It is applied right after now.
 
+**On again at the next start (fixed 2027-01-01, for 1.0.6, all systems):** up to 1.0.5 `start` was 0 unless somebody switched it on, yet the list showed the remembered cheats as on: on in the list, not in the game. The state file says `atstart=` now; the old `start=` is not read, since its 0 was nobody's choice. `scripts/test-cheats.sh`.
+
 **Files.** Own codes and state live under `<POCKET_FILES_ROOT>/.pocketos/cheats/<sys>/` (`/mnt/SD1` on the device). The state file is written only when something changed, when the cheats screen closes and in `retroarch_stop()` (covers every quit path), never in snapshot mode. The two global toggles (`warn before the first cheat`, `show codes in the list`) are stored in `.pocketos/cheats/cheats.conf`, not in `settings.conf`; `settings › games & apps` does not show the warn toggle yet.
 
-**Power.** Nothing is read at library browse or idle. At game start only `<stem>.state` is read (one small file) to learn `start=`; with `start=1` the list is built and applied before the first frame. The first drawer open builds the list (state, user file chain, one index lookup, one inflate); the drawer value is cached per open.
+**Power.** Nothing is read at library browse or idle. At game start only `<stem>.state` is read (one small file) to learn which cheats are on; if there are any the list is built and applied before the first frame. The first drawer open builds the list (state, user file chain, one index lookup, one inflate); the drawer value is cached per open.
 
 **Saves (§5.2).** `before cheats` is a seventh state file `<rom>.state.cheats` (`GST_CHEATS` in `games_state.h`), written once per session just before the first cheat turns on (also when the warning is off), without a toast. The load picker shows it as a seventh cell (the grid scrolls by rows); loading it turns cheats off. States saved with cheats on carry `'C'` in byte 8 of the thumbnail header and show a `cheats were on` chip on the picture.
 
@@ -437,6 +439,5 @@ Floors: Modern ≥ 16 px, Console ≥ 20 px everywhere.
 - **Hardcore (§4.8):** not built; needs RetroAchievements first. `cheat_store_value()` has no `off in hardcore` state yet.
 - **Restart table (§7):** not built; the `restart_on_cheat` table needs each shipped core verified on the device. No `needs a restart` sub-labels or banner yet.
 - **Library entry (§2.2):** the `cheats` row in the library options sheet (`games_opts.c`) and its `2 at start` value are not built.
-- **Crash guard (§5.3):** clearing `start` after a crash within 10 s of launch is not built.
 - **Start toast (§2.3):** `cheat_store_take_start_msg()` returns `2 cheats on from last time` once; `game_overlay_screen.c` must show it after `retroarch_start()`.
 - **Load toast:** loading `before cheats` still toasts `loaded slot 6` (`poll_states()` in `game_overlay_screen.c` should say `loaded before cheats`).

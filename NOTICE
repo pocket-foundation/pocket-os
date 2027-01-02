@@ -49,8 +49,8 @@ Components under other licences
   OTA packages as Knulli and MustardOS do; not published in source form in the
   public repository.
 - Patches (os/package/*/*.patch, os/patches/*): our changes to other projects,
-  among them the PSP (PPSSPP, GPL-2.0-or-later) and Dreamcast (Flycast,
-  GPL-2.0) speed work. Each is under the licence of the project it changes.
+  among them the PSP (PPSSPP, GPL-2.0-or-later), Dreamcast (Flycast,
+  GPL-2.0) and Nintendo DS (melonDS DS, GPL-3.0-or-later) speed work. Each is under the licence of the project it changes.
 - Bundled fonts in frontend/assets/fonts keep their own licences (Inter,
   Literata, Geist, Geist Mono: SIL OFL 1.1; Phosphor icons: MIT).
 - frontend/vendor/rcheevos: the RetroAchievements library, MIT, (c) 2018

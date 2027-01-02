@@ -34,6 +34,7 @@ static const struct { const char *sys, *label, *hint, *shapes[6]; } FMT[] = {
     {"gba", "GBA", "GameShark, Action Replay or CodeBreaker (xxxxxxxx yyyyyyyy)", {"HHHHHHHH HHHHHHHH", "HHHHHHHHHHHHHHHH", "HHHHHHHH HHHH"}},
     {"psx", "PlayStation", "GameShark (xxxxxxxx yyyy)", {"HHHHHHHH HHHH"}},
     {"dreamcast", "Dreamcast", "GameShark or CodeBreaker (xxxxxxxx yyyyyyyy)", {"HHHHHHHH HHHHHHHH", "HHHHHHHHHHHHHHHH"}},
+    {"nds", "Nintendo DS", "Action Replay (xxxxxxxx yyyyyyyy)", {"HHHHHHHH HHHHHHHH", "HHHHHHHHHHHHHHHH"}},
     {"saturn", "Saturn", "Action Replay (xxxxxxxx yyyy)", {"HHHHHHHH HHHH", "HHHHHHHHHHHH"}},
     {"psp", "PSP", "CWCheat (0xXXXXXXXX 0xYYYYYYYY)", {"0XHHHHHHHH 0XHHHHHHHH", "HHHHHHHH HHHHHHHH", "_L 0XHHHHHHHH 0XHHHHHHHH"}},
 };

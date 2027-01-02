@@ -33,6 +33,19 @@ static const struct { const char *key, *val; } OWN[] = {
     {"fbneo-hiscores", "disabled"},                         /* they would sit in the save states with addresses of this run */
     {"reicast_per_content_vmus", "VMU A1"},                 /* a memory card per game, with the other saves */
     {"reicast_anisotropic_filtering", "off"},               /* like the psp one */
+    {"melonds_opengl_resolution", "1"},                     /* the GPU draws it, ours (patch 0002); "High" on the Display page: 2 */
+    {"melonds_console_mode", "ds"},                         /* DSi mode needs files of a real one */
+    {"melonds_sysfile_mode", "builtin"},                    /* the free BIOS inside the core: nothing to look for */
+    {"melonds_show_cursor", "disabled"},                    /* the pen is ours (retroarch_duo.h) */
+    {"melonds_boot_mode", "direct"},                        /* straight into the game: the free firmware has no menu */
+    {"melonds_homebrew_sdcard", "disabled"}, {"melonds_dsi_sdcard", "disabled"},
+    {"melonds_show_unsupported_features", "disabled"}, {"melonds_show_bios_warnings", "disabled"},   /* its notes on the picture */
+    {"melonds_show_current_layout", "disabled"}, {"melonds_show_mic_state", "disabled"},
+    {"melonds_show_camera_state", "disabled"}, {"melonds_show_sensor_reading", "disabled"}, {"melonds_show_lid_state", "disabled"},
+    {"melonds_network_mode", "disabled"},                   /* the DS's Wi-Fi: no use for it here */
+    {"melonds_touch_mode", "touch"},                        /* the place comes from us */
+    {"melonds_mic_input", "blow"},                          /* no microphone: L3 blows into it */
+    {"melonds_number_of_screen_layouts", "1"},              /* always both, one below the other: we show one of them large */
     {"reicast_analog_stick_deadzone", "0%"},                /* pocket-inputd has one */
 };
 
@@ -49,6 +62,10 @@ static int hidden(const char *key) {
         "reicast_emulate_bba", "reicast_upnp", "reicast_dcnet", "reicast_network_output", "reicast_oit_", "reicast_lightgun", "reicast_show_",
         "reicast_vmu1_", "reicast_vmu2_", "reicast_vmu3_", "reicast_vmu4_", "reicast_device_port", "reicast_linked_vmu", "reicast_dump_",
         "reicast_force_freeplay", "reicast_coin_limit", "reicast_screen_rotation", "reicast_texupscale",
+        "melonds_console_mode", "melonds_sysfile_", "melonds_boot_mode", "melonds_dsi_", "melonds_firmware_nds", "melonds_firmware_dsi", "melonds_firmware_wfc", "melonds_firmware_alarm",
+        "melonds_firmware_enable_alarm", "melonds_network_", "melonds_direct_network", "melonds_mac_", "melonds_touch_mode", "melonds_render_mode", "melonds_opengl_",
+        "melonds_compute_", "melonds_homebrew_", "melonds_start_time_", "melonds_sync_time", "melonds_solar_", "melonds_show_", "melonds_battery_", "melonds_ds_battery",
+        "melonds_rumble_", "melonds_number_of_screen", "melonds_screen_", "melonds_hybrid_", "melonds_joystick_", "melonds_cursor_timeout",
         "yabasanshiro_force_hle_bios", "yabasanshiro_multitap_", "yabasanshiro_sh2coretype", "yabasanshiro_resolution_mode", "yabasanshiro_rbg_",
     };
     for (size_t i = 0; i < sizeof(no) / sizeof(no[0]); ++i) if (!strncmp(key, no[i], strlen(no[i]))) return 1;
@@ -72,6 +89,7 @@ void ra_opt_begin(const char *core_so) {
     snprintf(g_core, sizeof(g_core), "%.79s", core_so ? core_so : "");
 }
 void ra_opt_touch(void) { g_dirty = 1; }
+const char *ra_opt_core(void) { return g_core; }
 
 const char *ra_opt_system_dir(const char *bios_dir) {
     char own[320];
@@ -123,6 +141,8 @@ int ra_opt_env(unsigned cmd, void *data) {
         return 1;
     }
     if (v->key && !strcmp(v->key, "mupen64plus-EnableShadersStorage")) { v->value = "True"; return 1; }   /* not offered, but not off */
+    for (size_t i = 0; v->key && i < sizeof(OWN) / sizeof(OWN[0]); ++i)
+        if (!strcmp(v->key, OWN[i].key)) { const char *look = ra_fx_core_opt(v->key); v->value = look ? look : OWN[i].val; return 1; }   /* one we don't show: ours all the same */
     return 0;
 }
 

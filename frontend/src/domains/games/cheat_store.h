@@ -33,6 +33,7 @@ typedef struct {
 /* Session (retroarch.c): begin after the core loaded the game, end before unload. */
 void  cheat_store_begin(const char *base, const char *tag, const char *stem, const char *path, int supported);
 void  cheat_store_end(void);
+void  cheat_store_played(void);          /* every frame of play: a start with cheats went well after ten seconds */
 void  cheat_store_ensure(void);          /* lazy load + match, once per session */
 const char *cheat_store_take_start_msg(void);   /* "2 cheats on from last time" once, else NULL */
 

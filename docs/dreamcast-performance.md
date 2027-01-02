@@ -142,7 +142,7 @@ Patch `0005`. Counters of the processor showed about half of its time spent wait
 
 One run each. While a state loads (the second left out) the sound breaks 2 to 4 times, before and now. Most seconds are at 97 to 102. The very first time a fight is played it still dips once (78), until its code is known. It is **not** a locked 60: single seconds drop one to four pictures. The emulation thread is still the limit.
 
-- **Memory window**: the console's address space is mapped as it is into 4 GB, so an access needs no masking (`addrspace.cpp`, `WINDOW_AREAS`).
+- **Memory window**: the console's address space is mapped as it is into 4 GB, so an access needs no masking (`addrspace.cpp`, `WINDOW_AREAS`). Only three of the eight areas are mapped. An access to another one must reach `rewrite()`; until patch `0006` the fault handler took it for main memory and the game stood still for ever, with the emulation thread at 100 % in the kernel (1.0.5: a game stuck on the Sega logo). That pattern in `/proc/<pid>/task/*/stat` means a fault loop.
 - **Traces** (`rdv_Profile` in `driver.cpp`): blocks that often follow each other are compiled again as one unit that keeps its values in registers. This is the "superblocks" idea that was dropped before; it pays off when only the hot paths get it.
 - **Known code**: what a game needed is kept in `bios/dc/<game id>.blocks` (code) and `.programs` (shaders) and compiled while a state is loaded, up to 0.6 s. It removes the standstill when a fight begins, from the second start of a game on. The files hold addresses and checksums, no game data; deleting them is safe. Not for Windows CE games.
 - The console's memory is the same as with the old code at twelve checkpoints in both states.

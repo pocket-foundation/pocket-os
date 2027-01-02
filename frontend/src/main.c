@@ -303,8 +303,9 @@ int main(void) {
         if (!dark && !same && use_fbdev && game_overlay_direct_ok(shell)) {
             if (!was_direct || (was_hud && !hud)) fbdev_direct_reset();   /* wipe a gone HUD */
             int stale = 1;
+            game_overlay_direct_ready(shell, r);
             int gpu = game_overlay_direct_gpu(fw, fh);
-            void *page = fbdev_direct_begin(&fb, fh, &stale, gpu);
+            void *page = fbdev_direct_begin(&fb, fh, &stale, gpu || game_overlay_direct_later());
             long off = gpu && page ? (long)((Uint8 *)page - (Uint8 *)fb.mem) : -1;
             int rc = page ? game_overlay_direct_frame(shell, page, off, fb.stride, fw, fh, stale, hud) : 0;
             if (rc >= 2) {

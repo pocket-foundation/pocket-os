@@ -25,9 +25,11 @@ static void report(const char *what, const acc_t *a, Uint32 now) {
     if (a->sound && g_rate > 0) snprintf(speed, sizeof(speed), " speed %.0f %%,", (double)a->sound * 100.0 / g_rate / s);
     char snd[48] = "";
     if (a->dry || a->longer) snprintf(snd, sizeof(snd), ", sound dry %u, stretched %u", a->dry, a->longer);
+    char ff[40] = "";
+    if (a->ff) snprintf(ff, sizeof(ff), ", fast forward %.2fx", g_ff.speed);
     fprintf(stderr, "[games] %s: %.0f s,%s %.1f shown/s, %u skipped, core %.1f ms (max %.1f), draw %.1f ms (max %.1f)%s%s\n",
             what, s, speed, a->shown / s, a->skipped, (double)a->core / a->ran / 1000.0, a->core_max / 1000.0,
-            a->drawn ? (double)a->draw / a->drawn / 1000.0 : 0.0, a->draw_max / 1000.0, a->ff ? ", fast forward used" : "", snd);
+            a->drawn ? (double)a->draw / a->drawn / 1000.0 : 0.0, a->draw_max / 1000.0, ff, snd);
 }
 
 static void add_core(acc_t *a, int n, Uint64 us, Uint32 now) {

@@ -9,6 +9,7 @@
 #include "domains/games/retroarch_audio.h"
 #include "domains/games/retroarch_bezel.h"
 #include "domains/games/retroarch_disk.h"
+#include "domains/games/retroarch_duo.h"
 #include "domains/games/retroarch_fx.h"
 #include "domains/games/retroarch_hw.h"
 #include "domains/games/games_code.h"
@@ -16,6 +17,7 @@
 #include "domains/games/retroarch_turbo.h"
 #include "domains/games/retroarch_opt.h"
 #include "domains/games/retroarch_pace.h"
+#include "domains/games/retroarch_paint.h"
 #include "domains/games/retroarch_perf.h"
 #include "domains/games/retroarch_pix.h"
 #include "domains/games/retroarch_even.h"
@@ -34,15 +36,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
-
 static struct {
     void *dl;
     int   active, pix_fmt, fx_dirty, last_soft;
     int   own_pace, ran;         /* ra_aud_ahead(); it has run a frame */
-    int   slim;                  /* loading a state of before 1.0.1: GET_AUDIO_VIDEO_ENABLE gets no answer */
-    int   gave_up;               /* the core asked to stop: it could not start this game */
+    int   slim, gave_up;         /* loading a state of before 1.0.1: GET_AUDIO_VIDEO_ENABLE gets no answer; the core asked to stop: it could not start this game */
     unsigned hw_w, hw_h;         /* a gpu frame not read back yet */
-    int   hidden, got_pic;       /* running a frame nobody sees; the core sent a picture */
+    int   hidden, until, knows, got_pic, stays;       /* running a frame nobody sees; the core sent a picture */
     int   always_draw, repeats;  /* this core repeats frames after a hidden one: let it draw them all */
     ra_plan_t plan; ra_even_t even;
     float aspect;
@@ -70,6 +70,7 @@ static struct {
     void   (*cheat_set)(unsigned, bool, const char *);
 
     uint32_t          *fb, *fx_fb;
+    const uint32_t    *view;       /* the newest picture: fb, or memory of the core (store) */
     unsigned           fb_w, fb_h, fb_cap, rot;
     int                fb_dirty;
     int                on_gpu;     /* the newest frame is kept on the gpu: fb is older (settle) */
@@ -108,13 +109,10 @@ static bool cb_env(unsigned cmd, void *data) {
     if (cmd == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY)   { if (data) *(const char **)data = g.save_dir; return true; }
     /* FBNeo takes no answer for online play, and its states then lack the pictures of CPS3 games (gone backgrounds). */
     if (cmd == RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE) { if (g.slim) return false; if (data) *(int *)data = g.hidden && !g.always_draw ? 2 : 3; return true; }
-    if (cmd == RETRO_ENVIRONMENT_SET_ROTATION && data) {
-        unsigned rot = *(const unsigned *)data;
-        if (rot <= 3) { g.rot = rot; g.fb_dirty = 1; return true; }
-    }
+    if (cmd == RETRO_ENVIRONMENT_SET_ROTATION && data && *(const unsigned *)data <= 3) { g.rot = *(const unsigned *)data; g.fb_dirty = 1; return true; }
     if (cmd == RETRO_ENVIRONMENT_SET_GEOMETRY && data) {
-        const struct retro_game_geometry *geo = (const struct retro_game_geometry *)data;
-        if (geo->aspect_ratio > 0.1f) g.aspect = geo->aspect_ratio;
+        float ar = ((const struct retro_game_geometry *)data)->aspect_ratio;
+        if (ar > 0.1f) g.aspect = ar;
         return true;
     }
     if (cmd == RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO && data) {   /* another picture size or frame rate; the sound rate stays */
@@ -125,15 +123,13 @@ static bool cb_env(unsigned cmd, void *data) {
         return true;
     }
     if (cmd == RETRO_ENVIRONMENT_SHUTDOWN) { g.gave_up = 1; return true; }
-    if (cmd == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT && data) {
-        int fmt = *(const int *)data;
-        if (fmt >= 0 && fmt <= 2) { g.pix_fmt = fmt; return true; }
-    }
+    if (cmd == RA_ENVIRONMENT_UNTIL_SHOWN) { if (data) *(int *)data = g.until; g.knows = 1; return data && ra_fx_cfg()->ff_mult > 1; }
+    if (cmd == RA_ENVIRONMENT_PICTURE_STAYS) { g.stays = 1; return true; } if (cmd == RA_ENVIRONMENT_PICTURE_GOES) { ra_paint_wait(); return true; }
+    if (cmd == RETRO_ENVIRONMENT_SET_PIXEL_FORMAT && data && *(const unsigned *)data <= 2) { g.pix_fmt = *(const int *)data; return true; }
     return false;
 }
 
 static void store(const void *data, unsigned w, unsigned h, size_t pitch, int fmt);
-
 static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch) {
     int fmt = g.pix_fmt;
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {   /* on the gpu: read back only when somebody sees it */
@@ -152,11 +148,11 @@ static void cb_video(const void *data, unsigned w, unsigned h, size_t pitch) {
     g.fb_dirty = 1;
 }
 
-/* A core picture into g.fb. */
+/* A core picture into g.fb, or left where it is when the core says that it stays there (1.6 ms for 512 x 768). */
 static void store(const void *data, unsigned w, unsigned h, size_t pitch, int fmt) {
     unsigned need = w * h;
     if (need > g.fb_cap) {
-        uint32_t *nb = realloc(g.fb, (size_t)need * sizeof(uint32_t));
+        ra_paint_wait(); uint32_t *nb = realloc(g.fb, (size_t)need * sizeof(uint32_t));
         if (nb) g.fb = nb;   /* each kept at once: the old block is gone even if the other one fails */
         uint32_t *nf = realloc(g.fx_fb, (size_t)need * sizeof(uint32_t));
         if (nf) g.fx_fb = nf;
@@ -164,7 +160,9 @@ static void store(const void *data, unsigned w, unsigned h, size_t pitch, int fm
         g.fb_cap = need;
     }
     unsigned rot = g.rot, dw = (rot & 1) ? h : w, dh = (rot & 1) ? w : h;
-    ra_pix_frame(g.fb, data, w, h, pitch, fmt, rot);
+    g.view = g.stays && !rot && fmt == RETRO_PIXEL_FORMAT_XRGB8888 && pitch == (size_t)w * 4 ? data : g.fb;
+    if (g.view == g.fb) ra_paint_wait(), ra_pix_frame(g.fb, data, w, h, pitch, fmt, rot);
+    g.stays = 0;
     g.fb_w = dw; g.fb_h = dh; g.on_gpu = 0;
 }
 
@@ -269,7 +267,7 @@ static int start(const char *core_so, const char *con_tag, const char *system, c
              : (av.geometry.base_height > 0 ? (float)av.geometry.base_width / (float)av.geometry.base_height : 4.0f / 3.0f);
     ra_aud_open(av.timing.sample_rate > 8000.0 ? (int)av.timing.sample_rate : 44100, ra_hw_on());
     ra_pace_reset(); g.active = 1; g.fx_dirty = 1;
-    retroarch_apply_cheats();   /* "start with these on": does nothing before the game is active */
+    retroarch_apply_cheats();   /* the ones on from last time: does nothing before the game is active */
     return 0;
 }
 int retroarch_start(const char *core_so, const char *con_tag, const char *system, const char *rom_path, char *err_out, size_t err_cap) {
@@ -283,8 +281,9 @@ int retroarch_start(const char *core_so, const char *con_tag, const char *system
 void retroarch_stop(void) {
     achv_end();
     if (!g.active && !g.dl) return;
+    ra_paint_wait();   /* helpers may still read the picture */
     if (g.active) { sram_io(1); ra_hw_context_gone(); if (g.unload_game) g.unload_game(); if (g.deinit) g.deinit(); }
-    ra_hw_end(); ra_opt_begin(NULL);
+    ra_hw_end(); ra_opt_begin(NULL); ra_duo_end();
     ra_aud_close();   /* device + bluetooth sink back to music */
     ra_pace_reset();   /* lets go of the vblank */
     games_clock_release(0); ra_perf_pause();
@@ -299,22 +298,22 @@ void retroarch_reset(void) { if (g.active && g.reset) { g.reset(); achv_reset();
 static float display_aspect(void) {
     return g.aspect > 0.1f ? g.aspect : (g.fb_h ? (float)g.fb_w / (float)g.fb_h : 4.0f / 3.0f);
 }
-int  retroarch_active(void) { return g.active; }
-int  retroarch_gave_up(void) { return g.active && g.gave_up; }
-const uint32_t *retroarch_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return (g.active && g.fb && g.fb_w && g.fb_h) ? g.fb : NULL; }
+int  retroarch_active(void) { return g.active; } int retroarch_gave_up(void) { return g.active && g.gave_up; }
+const uint32_t *retroarch_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return (g.active && g.view && g.fb_w && g.fb_h) ? g.view : NULL; }
 void retroarch_mark_fx_dirty(void) { g.fx_dirty = 1; ra_opt_touch(); }   /* a look may ask for a core option */
 
 static double period_us(void) { double hz = vblank_hz(); return 1e6 / (hz > 0 ? hz : 60.0); }
 static void run_one(void) {
     int had = g.got_pic; Uint64 t = vblank_now_us();
     g.ran = 1; g.got_pic = 0; ra_turbo_tick(); g.run();
-    ra_even_ran(&g.even, g.got_pic, (double)(vblank_now_us() - t), period_us());
+    /* A picture of the cpu is also copied to the panel in its turn. */
+    ra_even_ran(&g.even, g.got_pic, (double)(vblank_now_us() - t) + (g.got_pic && !ra_hw_on() ? g.plan.draw_us : 0), period_us());
     g.got_pic |= had; achv_frame(); ra_aud_frame_end();
 }
 /* Before the shown one. A 30 fps game may repeat its picture in that one, the new one hidden: such a core draws every frame. */
 static void run_hidden(int n) {
     g.hidden = 1;
-    for (int i = 0; i < n; ++i) run_one();
+    for (g.until = n; g.until > 0; --g.until) { Uint64 t = vblank_now_us(); run_one(); ra_plan_hid(&g.plan, n, g.until, (double)(vblank_now_us() - t)); }
     g.hidden = 0;
 }
 
@@ -325,9 +324,9 @@ void retroarch_tick(int paused) {   /* vsync or wall-clock pacing: retroarch_pac
     if (!g.active || due <= 0 || !g.run) return;
     if (g.own_pace && ra_aud_ahead(g.fps)) return;
     int ff = ra_fx_cfg()->ff_mult, beat = 0; if (ff < 1) ff = 1; else if (ff > FF_MAX) ff = FF_MAX;
-    if (ff > 1 || !ra_hw_on() || g.own_pace) ra_even_reset(&g.even);
-    else if ((beat = ra_even_turn(&g.even, due)) < 0) return;
-    vblank_beat(ra_even_stay(&g.even)); ra_aud_skew(skew);
+    if (ff > 1 || g.own_pace) ra_even_reset(&g.even);
+    else if (!ra_duo_busy() && (beat = ra_even_turn(&g.even, due)) < 0) return;
+    vblank_beat(ra_duo_busy() ? 0 : ra_even_stay(&g.even)); ra_aud_skew(skew);
     games_clock_play(ra_hw_on());
     SDL_PumpEvents();   /* input as late as possible: the core polls it in its frame */
     double period = period_us();
@@ -340,18 +339,19 @@ void retroarch_tick(int paused) {   /* vsync or wall-clock pacing: retroarch_pac
     g.got_pic = 0; run_one();
     while (n + 1 < beat) { run_one(); ++n; }
     Uint64 t2 = vblank_now_us();
-    if (n && !beat && !g.got_pic && !drew_hidden && ++g.repeats >= 2) g.always_draw = 1;
+    if (n && !beat && !g.knows && !g.got_pic && !drew_hidden && ++g.repeats >= 2) g.always_draw = 1;
     ra_plan_cost(&g.plan, n, (double)(t1 - t0), (double)(t2 - t1), ra_hw_on());
-    ra_perf_core(n + 1, t2 - t0);
+    ra_plan_load(&g.plan, (double)(t2 - t0) / (n + 1), g.got_pic, period); if (g.plan.heavy) ra_aud_slow(); ra_perf_core(n + 1, t2 - t0);
     ra_perf_shown(beat ? 0 : n, ff > 1, g.fps);   /* on the beat: no picture is lost */
     if (ff == 1) games_clock_turn(((double)(t2 - t0) + g.plan.draw_us) / period, due > 1);
-    else games_clock_turn(1.0, 0);   /* fast forward uses all the clock there is */
+    else games_clock_turn(1.0, 3);   /* fast forward uses all the clock there is, at once: the plan learns from its first turns */
 }
-void retroarch_draw_cost(Uint64 us) { ra_perf_draw(us); ra_plan_draw(&g.plan, (double)us); }
+void retroarch_draw_cost(Uint64 us, Uint64 busy_us) { ra_perf_draw(us); ra_plan_draw(&g.plan, (double)us); g.plan.busy_us = (double)busy_us; g.plan.queued = busy_us != us; }
+int  retroarch_heavy(void) { return g.active && (g.plan.heavy || g.plan.span > 1) && !ra_hw_on(); }   /* or fast forward that has no time left */
 
 void retroarch_render(SDL_Renderer *r, int x, int y, int w, int h) {
     settle();
-    if (!g.active || !g.fb || !g.fx_fb || g.fb_w == 0 || g.fb_h == 0) return;
+    if (!g.active || !g.view || !g.fx_fb || g.fb_w == 0 || g.fb_h == 0) return;
     const ra_fx_cfg_t *fx = ra_fx_cfg();
     if (ra_view_wanted() && ra_view_render(r, (SDL_Rect){x, y, w, h}, g.fb_dirty || g.fx_dirty)) { g.fb_dirty = g.fx_dirty = 0; return; }
     int soft = (fx->shader == RA_SHADER_SOFT);
@@ -363,7 +363,7 @@ void retroarch_render(SDL_Renderer *r, int x, int y, int w, int h) {
     }
     if (!g.tex) return;
     if (g.fb_dirty || g.fx_dirty) {
-        ra_fx_apply_pixels(g.fb, g.fx_fb, g.fb_w, g.fb_h, fx->shader);
+        ra_fx_apply_pixels(g.view, g.fx_fb, g.fb_w, g.fb_h, fx->shader);
         SDL_UpdateTexture(g.tex, NULL, g.fx_fb, (int)(g.fb_w * sizeof(uint32_t)));
         g.fb_dirty = 0; g.fx_dirty = 0;
     }
@@ -394,7 +394,7 @@ int retroarch_unserialize(const void *buf, size_t n) {
 }
 int retroarch_gpu_frame(unsigned *w, unsigned *h, float *ar, int *dirty) { *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); *dirty = g.fb_dirty; g.fb_dirty = 0; g.fx_dirty = 1; return g.active && g.on_gpu; }
 int retroarch_gpu_ok(void) { return g.active && !(g.rot & 3) && ra_show_can(); }
-const uint32_t *retroarch_peek_frame(unsigned *w, unsigned *h, float *ar) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); return (g.active && g.fb && g.fb_w && g.fb_h) ? g.fb : NULL; }
+const uint32_t *retroarch_peek_frame(unsigned *w, unsigned *h, float *ar) { settle(); *w = g.fb_w; *h = g.fb_h; *ar = display_aspect(); return (g.active && g.view && g.fb_w && g.fb_h) ? g.view : NULL; }
 const char *retroarch_rom_stem(void) { return g.rom_stem; }
 
 void retroarch_apply_cheats(void) { if (g.active && g.cheat_reset && g.cheat_set) { g.cheat_reset(); cheat_store_give(g.cheat_set); } }

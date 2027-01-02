@@ -52,6 +52,7 @@ static const pref_bind_t BINDS[] = {
     B(SID_SORT, sort_order, NULL),
     B(SID_HIDDEN, show_hidden, apply_hidden),
     B(SID_SWAP_AB, swap_ab, NULL),                   /* read on each press (main_input.c); games never see it */
+    B(SID_DS_PEN, duo_pen, NULL),                    /* read while a game runs (games_hotkeys.c) */
     B(SID_PORT_BUTTONS, port_buttons, NULL),         /* read by pocket-port-run at each port launch */
     B(SID_HOME_SHORT, home_short, NULL),             /* read on each press (shell/shell_keys.c) */
     B(SID_HOME_LONG, home_long, NULL),

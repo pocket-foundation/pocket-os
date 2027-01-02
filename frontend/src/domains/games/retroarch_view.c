@@ -3,6 +3,7 @@
 #include "domains/games/retroarch_view.h"
 #include "domains/games/retroarch.h"
 #include "domains/games/retroarch_bezel.h"
+#include "domains/games/retroarch_duo.h"
 #include "domains/games/retroarch_lcd.h"
 #include "core/types.h"
 
@@ -16,7 +17,7 @@ void ra_view_free(void) { if (g_tex) SDL_DestroyTexture(g_tex); g_tex = NULL; g_
 
 int ra_view_wanted(void) {
     SDL_Rect o;
-    return ra_lcd_is(ra_fx_cfg()->shader) || ra_bezel_open(SCREEN_W, SCREEN_H, &o);
+    return ra_duo_on() || ra_lcd_is(ra_fx_cfg()->shader) || ra_bezel_open(SCREEN_W, SCREEN_H, &o);
 }
 
 /* Every output pixel is the mean of the area it covers (weights in 1/256 of a pixel). */
@@ -48,6 +49,7 @@ static void shrink(const uint32_t *s, int sw, int sh, uint32_t *d, int w, int h)
 
 int ra_view_render(SDL_Renderer *r, SDL_Rect box, int dirty) {
     if (box.w <= 0 || box.h <= 0) return 0;
+    if (ra_duo_on() && retroarch_duo_turn()) dirty = 1;
     if (!g_tex || g_w != box.w || g_h != box.h) {
         ra_view_free();
         g_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, box.w, box.h);

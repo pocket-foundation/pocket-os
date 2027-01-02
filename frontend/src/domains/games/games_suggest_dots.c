@@ -70,7 +70,7 @@ void sd_page(app_ctx_t *ctx, SDL_Renderer *r, const pick_t *p, int n, int i, int
     int m = n - 1, dots = m > 24 ? 24 : m, at = m > 1 ? i * (dots - 1) / (m - 1) : 0, x = 320 - dots * 9;   /* the last card has no dot */
     if (dots > 1 && !busy) {
         gd_dots(&k, x, 664, dots, 1, 0, dots, 18, 0.76f, th->track);
-        if (i < m) gd_dots(&k, x + at * 18, 664, 1, 1, 0, 1, 18, 0.9f, th->text);
+        if (i < m) gd_dots(&k, x + at * 18, 664, 1, 1, 0, 1, 18, 0.9f, DOTS_LIVE);
     }
     dk_tile(&k, a);
     dk_tile(&k, b);

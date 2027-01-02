@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Cheat files on the SD card: the user's .cht chain, own codes (.mine.cht),
  * the per-game state file and the global cheats.conf (docs/ux/cheats.md §8.1).
- * Snapshot runs never write. */
+ * Snapshot runs never write (POCKETOS_SNAPSHOT_STATES=1 allows it for tests). */
 #define _POSIX_C_SOURCE 200809L
 #include "domains/games/cheat_store_priv.h"
 #include "core/dev_mode.h"
@@ -48,7 +48,7 @@ static void own_path(char *out, size_t cap, const char *ext, int mk) {
     snprintf(out, cap, "%.320s/%.160s%s", d, S.stem, ext);
 }
 
-static int writes_ok(void) { return S.active && S.stem[0] && !dev_snapshot_active(); }
+static int writes_ok(void) { return S.active && S.stem[0] && (!dev_snapshot_active() || getenv("POCKETOS_SNAPSHOT_STATES")); }
 
 static int write_text(const char *path, const char *text) { return fsx_write(path, text, strlen(text), NULL, 0, 0); }
 
@@ -124,7 +124,7 @@ void cs_read_state(void) {
             if (strncmp(v, "builtin:", 8) == 0 && v[8]) { S.src = CS_SRC_PICK; snprintf(S.picked, sizeof(S.picked), "%s", v + 8); }
             else if (strcmp(v, "none") == 0) S.src = CS_SRC_NONE;
             else S.src = CS_SRC_AUTO;
-        } else if (strcmp(k, "start") == 0) S.start = atoi(v) != 0;
+        } else if (strcmp(k, "atstart") == 0) S.start = atoi(v) != 0;   /* up to 1.0.5 "start", 0 without anybody choosing it: not read */
         else if (strcmp(k, "ask") == 0) S.ask = atoi(v) != 0;
         else if (strcmp(k, "on") == 0 && on) {
             size_t l = strlen(v) + 1;
@@ -137,6 +137,41 @@ void cs_read_state(void) {
     free(b);
 }
 
+/* What the list shows as on is on in the game, also after a new start. A cheat that stops the game right at its start
+ * must not do so forever: a small file says "trying" until ten seconds were played or the game was left. */
+#define TRY_FRAMES 600
+
+void cs_begin_on(void) {
+    char p[520];
+    own_path(p, sizeof(p), ".try", 0);
+    int crashed = access(p, F_OK) == 0;
+    if (!S.start || crashed) { free(S.pending_on); S.pending_on = NULL; }   /* shown as off, because they are */
+    if (crashed) {
+        cheat_store_ensure();
+        S.dirty = 1;
+        cheat_store_save_state();
+        if (!S.dirty) unlink(p);
+        snprintf(S.start_msg, sizeof(S.start_msg), "Cheats are off: the game stopped at its last start");
+        return;
+    }
+    if (!S.start) return;
+    cheat_store_ensure();
+    int on = cheat_store_on_count();
+    if (on == 0) return;
+    snprintf(S.start_msg, sizeof(S.start_msg), on == 1 ? "1 cheat on from last time" : "%d cheats on from last time", on);
+    if (writes_ok() && write_text(p, "1\n") == 0) S.trying = TRY_FRAMES;
+}
+
+void cs_try_end(void) {
+    if (!S.trying) return;
+    char p[520];
+    own_path(p, sizeof(p), ".try", 0);
+    unlink(p);
+    S.trying = 0;
+}
+
+void cheat_store_played(void) { if (S.trying == 1) cs_try_end(); else if (S.trying) --S.trying; }
+
 void cheat_store_save_state(void) {
     if (!S.dirty || !writes_ok() || !S.loaded) return;
     char p[520];
@@ -148,7 +183,7 @@ void cheat_store_save_state(void) {
     if (S.src == CS_SRC_PICK)      w += sprintf(w, "source=builtin:%s\n", S.picked);
     else if (S.src == CS_SRC_NONE) w += sprintf(w, "source=none\n");
     else                           w += sprintf(w, "source=%s\n", S.user ? "user" : "auto");
-    w += sprintf(w, "start=%d\nask=%d\n", S.start, S.ask);
+    w += sprintf(w, "atstart=%d\nask=%d\n", S.start, S.ask);
     for (int i = 0; i < S.n; ++i)
         if (S.e[i].on && S.e[i].kind == CS_CHEAT) w += sprintf(w, "on=%s|%s\n", S.e[i].code, S.e[i].desc);
     if (write_text(p, t) == 0) S.dirty = 0;

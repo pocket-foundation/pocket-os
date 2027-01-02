@@ -69,6 +69,7 @@ const char *cheat_sys_for_tag(const char *tag) {
         {"sms", "mastersystem"}, {"gg", "gamegear"}, {"scd", "segacd"}, {"pce", "pcengine"},
         {"pcecd", "pcenginecd"}, {"psx", "psx"}, {"psp", "psp"}, {"ngp", "ngp"}, {"ngpc", "ngpc"}, {"ws", "wonderswan"},
         {"wsc", "wonderswancolor"}, {"2600", "atari2600"}, {"7800", "atari7800"}, {"lynx", "atarilynx"}, {"dc", "dreamcast"}, {"sat", "saturn"},
+        {"nds", "nds"},
     };
     char lt[16] = "";
     for (size_t i = 0; tag && tag[i] && i + 1 < sizeof(lt); ++i) { lt[i] = (char)tolower((unsigned char)tag[i]); lt[i + 1] = '\0'; }

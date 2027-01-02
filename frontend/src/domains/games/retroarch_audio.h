@@ -10,6 +10,7 @@
 /* retroarch_start: the core's sample rate; heavy = it may run below full speed (the cores that draw
  * with the GPU): its sound is made longer when the queue gets short (retroarch_stretch.h). */
 void   ra_aud_open(int rate, int heavy);
+void   ra_aud_slow(void);         /* another core that turned out to be heavy: as `heavy`, until the game ends */
 void   ra_aud_close(void);        /* retroarch_stop */
 size_t ra_aud_batch(const int16_t *data, size_t frames);   /* retro_audio_sample_batch */
 void   ra_aud_sample(int16_t l, int16_t r);                /* retro_audio_sample (gathered) */

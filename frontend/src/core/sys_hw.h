@@ -43,6 +43,8 @@ typedef struct {
     int game_rewind;  /* 1 = rewind in NES, SNES, Mega Drive, GB, GBC and GBA games (modifier + left; default on, games_rewind.h) */
     int turbo_key;    /* turbo in games: 0 = F1, 1 = F2, 2 = off (domains/games/games_turbo.h) */
     int game_ff_speed;/* fast forward speed in games: 2, 3 (default) or 4 times (domains/games/games_ff.h) */
+    int duo_seen;     /* how often the keys of a console with two screens were used, until their hints go (domains/games/retroarch_duo.h) */
+    int duo_pen;      /* Nintendo DS, the right stick: 0 = its position is the pen's place, back in the middle when let go (default), 1 = it pushes the pen, which stays */
     int ui_mode;      /* interface: 0 = console ui (Roomy, default), 1 = modern ui (Keybed); core/ui.h */
     int ui_look;      /* 1 = Console UI, dots on black (default, ui_dots()), 0 = Classic UI (the Console UI of 1.0.4) */
     int ui_light;     /* the new Console UI only: 0 = dark (default), 1 = light (ui_light()) */

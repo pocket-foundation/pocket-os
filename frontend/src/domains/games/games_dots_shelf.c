@@ -128,7 +128,7 @@ static void system_words(const dk_t *k, int con) {
     font_draw_ellipsis(k->f, k->r, games_wall_label(con), TX, kb_ty(y, px), TW, px, FONT_SEMIBOLD, k->th->text);
     y += 14 + ui_px(28);
     if (!g->games) { words(k, con == games_ports_con() ? "Free games made for handhelds. PortMaster finds and installs them." : "No games yet", y - 14, 21, 3, k->th->muted); return; }
-    dots_field(k->r, 30, y - 11, 10, 1, tenth(g->played, g->games), 22, 0.8f, k->th->text, k->th->track);
+    dots_level(k->r, 30, y - 11, 10, 1, tenth(g->played, g->games), 22, 0.8f, k->th->text, k->th->track);
     snprintf(s, sizeof(s), "%d of %d played", g->played, g->games);
     font_draw_ellipsis(k->f, k->r, s, 266, kb_ty(y, sp), PX - 280, sp, FONT_MEDIUM, k->th->text);
     y += 20 + ui_px(27);
@@ -152,7 +152,7 @@ static void about(const dk_t *k, int con, int rest) {
     char s[96];
     dk_tile(k, (SDL_Rect){6, 6, 1012, 308});
     clock_hm(s, sizeof(s), prefs_get()->time_24h);
-    dots_text(k->r, s, 996, 26, 2.8f, k->th->text, DOTS_RIGHT);
+    dots_time(k->r, s, 996, 26, 2.8f, k->th->text, DOTS_RIGHT);
     if (con >= 0) system_words(k, con);
     else {
         int y = 44 + dk_say(k, games_wall_label(con), TX, 44, TW + 20, 8, 5, 2, k->th->text) + 30;

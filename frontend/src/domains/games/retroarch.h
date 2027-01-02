@@ -48,6 +48,9 @@ int                retroarch_direct_draw(void *mem, int stride, int fw, int fh, 
  * chosen now. aim, before the core runs: the page's offset (-1 = none), over = something is laid
  * over the picture, full = the page holds something else yet. draw: into that page, at mem. view: the page's size if that is not fw x fh, else 0. */
 int                retroarch_direct_gpu(int fw, int fh);
+int                retroarch_direct_later(void);   /* this turn's picture may be copied while the core goes on (retroarch_paint.h) */
+void              *retroarch_direct_fence(void);
+void               retroarch_direct_wait(void *fence);
 void               retroarch_direct_aim(void *mem, long off, int stride, int fw, int fh, int over, int full);
 void               retroarch_direct_view(int *w, int *h);
 void               retroarch_direct_left(void);   /* the ui draws the pages again: the core's picture may be in one */
@@ -56,10 +59,12 @@ int                retroarch_direct_draw_gpu(void *mem, int stride, int fw, int 
  * row is still in cache (NULL = none): pixels with alpha >= 0x80 in rows
  * 0..rows-1, columns x0..x1-1 replace the game's. */
 void               retroarch_direct_hud(const uint32_t *px, int pitch_px, int rows, int x0, int x1);
+int                retroarch_duo_turn(void);   /* two screens (retroarch_duo.h): once a turn; 1 = what is ours looks different now */
 /* The picture as the fast path draws it, bezel and all, into a fw x fh ARGB image (retroarch_view.c). 0 = no frame. */
 int                retroarch_paint(uint32_t *px, int fw, int fh);
 void               retroarch_tick(int paused);
-void               retroarch_draw_cost(Uint64 us);   /* what drawing the last frame took (pacing, log) */
+void               retroarch_draw_cost(Uint64 us, Uint64 busy_us);   /* what drawing the last frame took (pacing, log); with what helpers did */
+int                retroarch_heavy(void);   /* drawn by the cpu, and a frame with its copy needs most of a vblank */
 void               retroarch_render(SDL_Renderer *r, int x, int y, int w, int h);
 void               retroarch_mark_fx_dirty(void);
 

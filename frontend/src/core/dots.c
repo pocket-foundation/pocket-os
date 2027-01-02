@@ -224,6 +224,34 @@ void dots_field(SDL_Renderer *r, int x, int y, int cols, int nrows, int n, float
     part(r, x, y, cols, all, 0, n, p, size, on);
 }
 
+void dots_level(SDL_Renderer *r, int x, int y, int cols, int nrows, int n, float p, float size, SDL_Color on, SDL_Color off) {
+    int all = cols * nrows;
+    n = n < 0 ? 0 : n > all ? all : n;
+    part(r, x, y, cols, all, n, all, p, size, off);
+    if (n > 1) part(r, x, y, cols, all, 0, n - 1, p, size, on);
+    if (n > 0) part(r, x, y, cols, all, n - 1, n, p, size, DOTS_LIVE);
+}
+
+/* s with the n letters from `at` in orange. */
+static void sparked(SDL_Renderer *r, const char *s, int at, int n, int x, int y, float p, SDL_Color c) {
+    char t[32], mid[8];
+    int w = dots_text_w(s, p);
+    snprintf(t, sizeof(t), "%.*s", at, s);
+    dots_text(r, t, x, y, p, c, DOTS_LEFT);
+    snprintf(t, sizeof(t), "%.*s", at + n, s);
+    snprintf(mid, sizeof(mid), "%.*s", n, s + at);
+    dots_text(r, mid, x + dots_text_w(t, p) - dots_text_w(mid, p), y, p, DOTS_LIVE, DOTS_LEFT);
+    if (s[at + n]) dots_text(r, s + at + n, x + w - dots_text_w(s + at + n, p), y, p, c, DOTS_LEFT);
+}
+
+void dots_time(SDL_Renderer *r, const char *s, int x, int y, float p, SDL_Color c, int al) {
+    const char *colon = strchr(s, ':');
+    if (!colon || colon == s) { dots_text(r, s, x, y, p, c, al); return; }
+    sparked(r, s, (int)(colon - s), 1, al == DOTS_LEFT ? x : x - dots_text_w(s, p) / (al == DOTS_CENTER ? 2 : 1), y, p, c);
+}
+
+void dots_brand(SDL_Renderer *r, int x, int y, float p, SDL_Color c) { sparked(r, "PocketOS", 6, 2, x, y, p, c); }
+
 /* ---- edges ---- */
 
 void dots_round(SDL_Renderer *r, SDL_Rect q, int rad, SDL_Color c) {

@@ -107,7 +107,7 @@ static void menu(const dk_t *k, const char *con_tag, const char *title) {
 static const char *about(int row) {
     switch (row) {
     case R_AUDIO:   return "How loud the game is. Your music keeps its own level.";
-    case R_DISPLAY: return "Picture, shape and sound, for all games of this system.";
+    case R_DISPLAY: return ra_fx_has_res() ? "Picture, resolution and sound, for all games of this system." : "Picture, shape and sound, for all games of this system.";
     case R_CHEATS:  return "The spot before the first cheat is kept as a save state of its own.";
     case R_CORE:    return "The settings of the emulator itself.";
     case R_TURBO:   return "Buttons that repeat automatically. It ends with the game.";
